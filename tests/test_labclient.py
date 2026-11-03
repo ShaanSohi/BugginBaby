@@ -201,7 +201,7 @@ def test_only_get_exists():
 # someone deliberately adds it here. Network-capable imports are confined to one file each.
 COMMON = {
     # stdlib (no network capability)
-    "argparse", "collections.abc", "contextlib", "dataclasses", "datetime", "enum", "ipaddress",
+    "argparse", "collections", "collections.abc", "contextlib", "dataclasses", "datetime", "enum", "ipaddress",
     "json", "logging", "os", "pathlib", "re", "secrets", "sqlite3", "sys", "threading", "time",
     "typing", "urllib.parse",
     # third-party (no network capability as used)

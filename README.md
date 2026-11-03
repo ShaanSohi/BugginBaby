@@ -4,7 +4,7 @@ A multi-agent pentest **learning** tool: watch local-model agents reason about
 security against a lab you own. Spec: [`DESIGN.md`](DESIGN.md) · rationale:
 [`CHAT_REFERENCE.md`](CHAT_REFERENCE.md).
 
-**Status:** Milestone 1. Lab + governor only; nothing attacks yet.
+**Status:** Milestone 2. One ideator recons Juice Shop and writes a reasoned hypothesis. Nothing attacks yet.
 
 ## Setup (any machine)
 
@@ -51,17 +51,46 @@ that, never the raw input.
 Anything else, including any error, is **REFUSE** with the reason printed.
 The field tier (registered bug-bounty programs) arrives in milestone 8.
 
-> **LAB is an authorization, not a route.** On Docker Desktop, the host cannot reach
-> labnet addresses directly; the host's routing table may send `172.30.0.10` out to the
-> LAN. Nothing connects to targets in milestone 1. How lab traffic reaches labnet is an
-> open decision for milestone 2 (governor returns the gateway endpoint, or the lab
-> executor runs inside labnet).
+For a LAB URL the governor also returns `endpoint`: the loopback gateway address
+(`http://127.0.0.1:3000/...`). That is the **only** address anything may dial. On Docker
+Desktop the host can't reach labnet, and Windows would route `172.30.0.10` out to the LAN.
+The gateway counts only if Docker reports every one of its bindings on `127.0.0.1`.
+
+## LabClient: the single network chokepoint
+
+All traffic to lab targets goes through `LabClient.get(target_url)`. On every call it:
+
+1. re-runs the governor (never caches an answer);
+2. refuses unless the answer is LAB with an endpoint;
+3. re-checks that the endpoint is exactly `127.0.0.1:<port>`, even if the governor says LAB;
+4. dials only that endpoint, GET only, ignoring proxy env vars, never following redirects.
+
+The connection underneath refuses any request that `get()` didn't authorize in that call.
+A structural test fails if any module other than `labclient.py` imports networking code.
+
+## Running one ideator
+
+```bash
+python -m bugginbaby ideate http://172.30.0.10:3000/ --vuln-class broken_access_control --persona insider
+```
+
+Recon is GET-only and capped at 25 requests (root page, scripts, `robots.txt`, then paths
+found there). Other-origin links are logged, never fetched. The model then forms one
+hypothesis with its reasoning and evidence. It has no network access at that step.
+Output goes to `$BUGGINBABY_DATA` (default `./data`):
+
+- `bugginbaby.db`: runs, the replayable event stream (every request with timing), reports
+- `notebook/<target>/<run_id>/<vuln_class>.<persona>.md`: the report, YAML front-matter + fixed sections
+
+Vuln classes and personas are listed in `config/matrix.yaml`. Expect a few minutes per run
+on CPU inference.
 
 ## Tests
 
 ```bash
-pytest              # unit tests (no Docker needed)
-pytest -m live -v   # live lab checks — needs `docker compose up -d --wait`
+pytest                          # unit tests (no Docker, no model)
+pytest -m "live and not llm"    # live lab checks: needs `docker compose up -d --wait`
+pytest -m llm -s                # real-model end-to-end (lab + Ollama; minutes)
 ```
 
 ## Config

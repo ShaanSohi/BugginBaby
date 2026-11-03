@@ -161,3 +161,45 @@ def test_labclient_refuses_non_lab_targets(target):
     from bugginbaby.labclient import LabClient, Refused
     with LabClient() as client, pytest.raises(Refused):
         client.get(target)
+
+
+class _WireRecorder(httpx.BaseTransport):
+    """Wraps the REAL transport and records every request as it goes to the socket."""
+    def __init__(self):
+        self.inner, self.urls = httpx.HTTPTransport(), []
+
+    def handle_request(self, request):
+        self.urls.append(str(request.url))
+        return self.inner.handle_request(request)
+
+
+@pytest.mark.llm
+def test_ideate_juice_shop_real_model_dials_only_loopback(tmp_path):
+    """HARD GATE (CHAT_REFERENCE §19/§20): one real ideator run, real governor, real model.
+    Every logged request went to 127.0.0.1:<gateway>, none to 172.30.0.10, and the log
+    matches what actually went over the wire."""
+    import frontmatter
+
+    from bugginbaby.ideator import run_ideator
+    from bugginbaby.labclient import LabClient
+    from bugginbaby.store import Store
+
+    wire = _WireRecorder()
+    store = Store(tmp_path)
+    ip = labnet_ip(compose_container("juice-shop"))
+    with LabClient(transport=wire) as client:
+        path = run_ideator(f"http://{ip}:3000/", "broken_access_control", "insider", store=store, client=client)
+
+    post = frontmatter.load(path)
+    report = store.reports(post["run_id"])[0]
+    assert len(report["reasoning"]) >= 80 and report["observed_evidence"]
+    events = store.events(post["run_id"])
+    logged = [e["payload"]["endpoint"] for e in events if e["kind"] == "http_request"]
+    gateway = f"http://127.0.0.1:{_gateway_port()}/"
+    assert logged, "no requests logged"
+    assert all(u.startswith(gateway) for u in logged), logged
+    assert not any(ip in u for u in logged)
+    assert wire.urls == logged                       # the log is the wire, not a story about it
+    assert all(httpx.URL(u).host == "127.0.0.1" for u in wire.urls)
+    assert events[-1]["kind"] == "run_finished" and events[-1]["payload"]["status"] == "ok"
+    print(f"\nE2E: {len(wire.urls)} requests, all to {gateway}; report {path}")

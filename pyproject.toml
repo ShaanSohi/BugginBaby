@@ -1,0 +1,5 @@
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = ["live: needs the Docker lab running (docker compose up -d --wait)"]
+addopts = "-m 'not live' -p no:langsmith_plugin"

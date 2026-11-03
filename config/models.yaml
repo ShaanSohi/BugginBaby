@@ -1,0 +1,8 @@
+# Role -> model. The ONLY place model names live (DESIGN §3 swap seam).
+# Swapping a role's model is a one-line edit here; roles can mix models freely.
+ideator:     {backend: ollama, model: "qwen2.5-coder:7b", params: {temperature: 0.2}}
+clusterer:   {backend: ollama, model: "qwen2.5-coder:7b", params: {temperature: 0.2}}
+prioritizer: {backend: ollama, model: "llama3.1:8b",      params: {temperature: 0.2}}
+planner:     {backend: ollama, model: "llama3.1:8b",      params: {temperature: 0.2}}
+lead:        {backend: ollama, model: "llama3.1:8b",      params: {temperature: 0.2}}
+attack_pair: {backend: ollama, model: "qwen2.5-coder:7b", params: {temperature: 0.2}}

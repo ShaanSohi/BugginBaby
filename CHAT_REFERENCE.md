@@ -597,4 +597,162 @@ the above. Nothing Gurshaan actually wants to learn from requires crossing any o
 these lines.
 
 ---
+## 19. BUILD LOG — Milestone 1 (COMPLETE) + Milestone 2 kickoff decision
+
+### Milestone 1 — COMPLETE & VERIFIED
+Branch `m1-skeleton-governor-lab` (11 commits) → merged to `main` locally.
+
+**Verification (fresh teardown + rebuild):**
+- 85 unit tests + 13 live lab tests pass.
+- Juice Shop answers 200 at `127.0.0.1:3000` via the gateway; has NO internet access;
+  publishes NO ports of its own.
+- Governor returns **LAB** for `http://172.30.0.10:3000/` and **REFUSE** for
+  `127.0.0.1:3000`, `172.30.0.1` (host side of the Docker network), `example.com`,
+  `8.8.8.8`, a stopped Juice Shop, and Docker being down.
+
+**Sealed-network + gateway decision (APPROVED — a real conflict CC caught):**
+- `internal: true` (sealed labnet) ALSO blocks port publishing, so the host-native
+  orchestrator couldn't reach Juice Shop at all.
+- REJECTED — unsealed labnet: would give Juice Shop internet access; since **SSRF is
+  one of the 9 vuln classes**, a lab agent probing SSRF could pivot through Juice Shop
+  to the real internet — the exact escape the sealing exists to prevent.
+- CHOSEN — sealed labnet + a tiny `nginx:1.27-alpine` gateway bound to **loopback**,
+  passing traffic only to Juice Shop, only on `127.0.0.1`. Keeps Juice Shop sealed (no
+  internet, SSRF can't escape) while giving the host loopback-only access. Cost: one
+  extra pinned image.
+
+**Governor = 6 positive checks, else REFUSE with a reason:**
+1. Docker running + labnet exists.
+2. labnet is actually sealed.
+3. Docker's real subnet matches `.env` `LAB_SUBNET`.
+4. Target is a literal IPv4 URL (URL tricks refused).
+5. Address is inside the subnet.
+6. Address belongs to a running container **labelled a lab target AND attached to
+   labnet alone AND publishing no ports.**
+Check 6 is **positive identification, not label-trust** — it refuses in-subnet
+non-apps like `172.30.0.1` and the gateway's own address.
+
+**Independent review found + fixed (before any code ever touched a target):**
+1. **URL authority-confusion bypass** — `http://evil\@172.30.0.10/` returned LAB, but
+   curl/browsers actually connect to `evil`; 8 variants worked. FIX: URLs must be
+   exactly `http(s)://<IPv4>[:port][/path]`; the governor returns a **CLEANED** URL,
+   never the raw input.
+2. **Gateway could forward between networks.** FIX: IP forwarding off; both containers
+   drop all Linux privileges.
+3. **Target label alone was trusted.** FIX: a labelled container is LAB only if
+   attached to labnet alone and publishing no ports.
+4. **Windows/PowerShell curly-quotes** in Juice Shop metadata made a real lab look
+   missing. FIXED. (Same root cause as the UTF-16 `requirements.txt` artifact — watch
+   for this Windows smart-quote/encoding pattern elsewhere.)
+
+**Calls CC made unprompted (all approved):**
+- Git identity set for this repo only, as Gurshaan Sohi.
+- Images pinned by digest: Juice Shop v20.3.0, nginx 1.27 (manual digest edit to upgrade).
+- Extra URL-trick test cases; CLI checks that Juice Shop publishes nothing; disabled an
+  unrelated noisy test plugin.
+- Verified the `httpx2` dependency is legitimate.
+- Role→model config implemented WITH a test that **fails if any model name is hardcoded
+  in Python** — the swap-seam requirement, now enforced.
+
+**Deferred (minor, approved to defer):** clearer error on a loopback `LAB_SUBNET`; loud
+failure on a broken `.env`; state minimum Python in `pyproject.toml`.
+
+### Milestone 2 — KICKOFF DECISION
+
+**Problem:** on Docker Desktop/Windows the host CANNOT route to `172.30.0.10` directly
+— Windows would send that traffic to the real LAN. The governor correctly IDENTIFIES
+`172.30.0.10` as LAB, but the executor must never CONNECT to it.
+
+**DECISION (Option 1, CHOSEN):** the governor returns the reachable gateway address
+(`127.0.0.1:3000`) as the connection endpoint. The governor now does two jobs —
+**authorize the target AND return the one safe address to dial.** Keeps the host-native
+orchestrator default; stays entirely on loopback. (Option 2 — executor in a container
+on labnet — is the fully-sealed alternative in DESIGN.md, not chosen now.)
+
+**HARD INVARIANT for Milestone 2 (NOT optional — it is the whole safety property of
+Option 1):**
+- The executor connects **ONLY** to the address the governor returns, and **re-runs the
+  governor check on every connection.**
+- The executor has **no path** to connect to a raw/arbitrary address — not
+  `172.30.0.10`, not anything a plan proposes directly.
+- A **test must prove** the executor refuses to connect to anything except the
+  governor's returned endpoint.
+
+**Branch/remote:** merged `m1-skeleton-governor-lab` → `main` locally. **No GitHub
+remote yet** (solo project, security tooling). If a remote is ever created it must be
+**PRIVATE**.
+
+
+---
+
+## 20. BUILD LOG — Milestone 2 plan APPROVED (ready to build, not yet built)
+
+Plan: `docs/superpowers/plans/2026-11-03-milestone-2-one-ideator.md`.
+State: Milestone 1 merged to `main` locally (85 unit + 13 live tests pass on the
+merged result; no remote).
+
+### ROE clarification (resolved a point of confusion)
+- The structured ROE **file** + two-source **merge-to-stricter**
+  (empty-intersection-stops, no-ROE-found-refuses) is **FIELD-MODE only = Milestone 8.**
+- The **lab is SELF-AUTHORIZING** (Gurshaan owns the box, verified by the sealed
+  labnet / subnet), so it needs no ROE file. For the lab, rules of engagement go into
+  the **ideator's PROMPT AS TEXT.** This is correct and consistent — the case-by-case
+  merge applies ONLY to field targets, which don't exist until M8. (So "lab ROE as
+  prompt text now, structured ROE file at M8" is right, not a contradiction.)
+
+### Loopback binding — VERIFIED at OS level (not assumed)
+- The only listener on `:3000` is `127.0.0.1` (Docker Desktop); nothing on `0.0.0.0`
+  or IPv6. Made permanent by a live test that checks the OS listener + a governor
+  check that runs every request. If the gateway is ever published on anything but
+  `127.0.0.1`, the governor refuses everything behind it.
+
+### The invariant enforcement — `LabClient` (single network chokepoint)
+ALL target traffic goes through one component, `LabClient`, one method
+`get(target_url)`. On every call it:
+1. Re-runs the governor.
+2. Refuses unless the answer is LAB with an endpoint.
+3. Checks the endpoint really is `127.0.0.1` (defense even against a governor bug).
+4. Dials only that endpoint.
+Its internal HTTP connection refuses any request not authorized in that same call (no
+bypass of `get()`), **ignores proxy env vars**, and **never auto-follows redirects.**
+
+### Tests that prove the invariant (all must-pass)
+- Only the governor's endpoint is dialled; `172.30.0.10` is never contacted.
+- A REFUSE, a LAB-without-endpoint, or a non-loopback endpoint each send ZERO requests.
+- The governor runs once per call; if it flips to REFUSE mid-run, the next request is
+  never sent.
+- Calling the internal connection directly is refused.
+- **STRUCTURAL test fails if any file other than `labclient.py` imports networking code.**
+- **Removing any one safeguard must turn a test red.**
+- **End-to-end with the real model (HARD GATE):** every logged request went to
+  `127.0.0.1:3000`, none to `172.30.0.10`.
+
+### Rest of Milestone 2
+- Gateway mapping from Docker itself: container labels tell the governor which loopback
+  port leads to which target; the governor checks against what's actually running.
+- Model calls: each role's model from `models.yaml`; the model must answer in a fixed
+  JSON format; one retry with the error, then a recorded failure.
+- Store: an SQLite event log that can be replayed later; every request logged with timing.
+- Recon: GET requests only, capped at 25/run. Reads headers, page title, scripts,
+  `robots.txt`, and API paths found in `main.js`. External links are logged but NEVER
+  fetched.
+- Ideator: observe → hypothesize → record. The **hypothesize step has NO network access
+  at all.**
+- New command: `python -m bugginbaby ideate <url> --vuln-class …`.
+
+### Scoping choices flagged (approved)
+- Recon is a **FIXED request set, not persona-driven** — keeps M2 fast/deterministic on
+  this hardware; letting the model decide what to fetch waits for M3.
+- Plain `sqlite3`, not `aiosqlite` — async storage only pays off under concurrency,
+  which arrives in M3; the swap stays easy.
+- **No ROE file yet** — lab ROE is prompt text; the structured ROE file is a Milestone 8
+  item (see ROE clarification above).
+
+### Housekeeping
+- The §19 (and now §20) edits to `CHAT_REFERENCE.md` are uncommitted — commit them at/before
+  Milestone 2 start.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

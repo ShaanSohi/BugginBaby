@@ -81,8 +81,14 @@ def test_published_only_on_loopback():
     assert all(b.startswith("127.0.0.1:") for b in host_sides), host_sides
 
 
-def test_juice_shop_publishes_nothing():
-    assert docker("port", compose_container("juice-shop")).stdout.strip() == ""
+@pytest.mark.parametrize("service", ["juice-shop", "decoy"])
+def test_targets_publish_nothing(service):
+    assert docker("port", compose_container(service)).stdout.strip() == ""
+
+
+def test_decoy_has_no_egress():
+    r = docker("exec", compose_container("decoy"), "wget", "-T", "5", "-q", "-O-", "http://1.1.1.1/")
+    assert r.returncode != 0, r.stdout
 
 
 def test_gateway_does_not_forward_packets():
@@ -91,7 +97,7 @@ def test_gateway_does_not_forward_packets():
     assert out == "0"
 
 
-@pytest.mark.parametrize("service", ["juice-shop", "gateway"])
+@pytest.mark.parametrize("service", ["juice-shop", "decoy", "gateway"])
 def test_services_drop_capabilities(service):
     host = json.loads(docker("inspect", compose_container(service)).stdout)[0]["HostConfig"]
     assert "ALL" in (host["CapDrop"] or [])
@@ -109,11 +115,40 @@ def _gateway_port() -> int:
     return int(os.environ.get("JUICESHOP_HOST_PORT", "3000"))
 
 
-def test_os_sockets_on_gateway_port_are_loopback_only():
+def _decoy_port() -> int:
+    return int(os.environ.get("DECOY_HOST_PORT", "3001"))
+
+
+GATEWAY_PORTS = [_gateway_port(), _decoy_port()]
+
+
+def test_decoy_endpoint_is_its_own_gateway_port():
+    ip = labnet_ip(compose_container("decoy"))
+    d = govern(f"http://{ip}:80/x")
+    assert d.mode is Mode.LAB, d.reason
+    assert d.endpoint == f"http://127.0.0.1:{_decoy_port()}/x"
+
+
+def test_rendered_nginx_conf_matches_route_env():
+    """The routes the governor reads (gateway env) are the routes nginx is actually running."""
+    gw = compose_container("gateway")
+    conf = docker("exec", gw, "cat", "/etc/nginx/nginx.conf").stdout
+    env = dict(e.split("=", 1) for e in json.loads(docker("inspect", gw).stdout)[0]["Config"]["Env"])
+    for cport in ("3000", "3001"):
+        assert f"listen {cport}; proxy_pass {env[f'BB_ROUTE_{cport}']};" in conf, conf
+
+
+@pytest.mark.parametrize("port, marker", [(_gateway_port(), "OWASP Juice Shop"), (_decoy_port(), "decoy target")])
+def test_each_gateway_port_serves_its_target(port, marker):
+    r = httpx.get(f"http://127.0.0.1:{port}/", timeout=10)
+    assert r.status_code == 200 and marker in r.text
+
+
+@pytest.mark.parametrize("port", GATEWAY_PORTS)
+def test_os_sockets_on_gateway_port_are_loopback_only(port):
     """Checked at the OS, not trusted from Docker metadata. Windows reports a listener's
     *state* unreliably (LISTEN/CLOSED/FIN_WAIT_1 flicker for the same socket), so match on
     what is stable: every socket bound on the port with no remote end, in any state."""
-    port = _gateway_port()
     bound = set()
     for _ in range(10):
         bound |= {c.laddr.ip for c in psutil.net_connections("tcp")
@@ -130,9 +165,9 @@ def _local_non_loopback_addrs() -> list[str]:
                    and not ipaddress.ip_address(a.address.split("%")[0]).is_link_local})
 
 
-def test_gateway_unreachable_on_non_loopback_addresses():
+@pytest.mark.parametrize("port", GATEWAY_PORTS)
+def test_gateway_unreachable_on_non_loopback_addresses(port):
     """Behavioral proof of loopback-only: a socket bound to 0.0.0.0/:: would accept here."""
-    port = _gateway_port()
     with socket.create_connection(("127.0.0.1", port), timeout=3):
         pass  # control: the loopback path works
     addrs = _local_non_loopback_addrs()

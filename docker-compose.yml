@@ -7,6 +7,8 @@
 # labelled bugginbaby.target=true as LAB — the gateway is infrastructure, not a target.
 # For a LAB target the governor returns 127.0.0.1:<bugginbaby.gateway_port> as the ONLY
 # address to dial (CHAT_REFERENCE §19); the labnet IP is never dialled from the host.
+# Gateway routes come from BB_ROUTE_<port> env (rendered into nginx.conf at start); the
+# governor checks each target's gateway port really routes to that target (§22).
 name: bugginbaby
 
 networks:
@@ -38,15 +40,43 @@ services:
       retries: 30
     restart: unless-stopped
 
+  decoy:
+    # Second lab target: a static page (routing fixture, not a vulnerable app). It exists to
+    # prove live that every client dials only ITS target's gateway port.
+    image: nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10  # 1.27-alpine
+    labels:
+      bugginbaby.target: "true"
+      bugginbaby.port: "80"
+      bugginbaby.gateway_port: "${DECOY_HOST_PORT:-3001}"
+    networks:
+      labnet:
+        ipv4_address: ${DECOY_IP:-172.30.0.20}
+    volumes:
+      - ./lab/decoy/index.html:/usr/share/nginx/html/index.html:ro
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID]  # nginx master: dies at startup with none (verified)
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "80"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   gateway:
     image: nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10  # 1.27-alpine
     labels:
       bugginbaby.gateway: "true"  # the governor only accepts gateways whose bindings are ALL 127.0.0.1
     networks: [labnet, edge]
-    ports:
-      - "127.0.0.1:${JUICESHOP_HOST_PORT:-3000}:3000"  # loopback only — never the LAN
+    ports:  # loopback only — never the LAN
+      - "127.0.0.1:${JUICESHOP_HOST_PORT:-3000}:3000"
+      - "127.0.0.1:${DECOY_HOST_PORT:-3001}:3001"
+    environment:
+      NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx            # render templates/nginx.conf.template -> nginx.conf
+      BB_ROUTE_3000: "${JUICESHOP_IP:-172.30.0.10}:3000"
+      BB_ROUTE_3001: "${DECOY_IP:-172.30.0.20}:80"
     volumes:
-      - ./lab/gateway.conf:/etc/nginx/nginx.conf:ro
+      - ./lab/gateway.conf.template:/etc/nginx/templates/nginx.conf.template:ro
     sysctls:
       net.ipv4.ip_forward: "0"  # dual-homed: must never route labnet <-> edge
     cap_drop: [ALL]
@@ -55,8 +85,10 @@ services:
     depends_on:
       juice-shop:
         condition: service_healthy
+      decoy:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "nc", "-z", "127.0.0.1", "3000"]
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 3000 && nc -z 127.0.0.1 3001"]
       interval: 5s
       timeout: 3s
       retries: 10

@@ -33,6 +33,7 @@ class Decision:
     reason: str
     url: str | None = None       # canonical target URL rebuilt from parsed parts; never the raw input
     endpoint: str | None = None  # the ONLY address that may be dialled (loopback gateway); LAB + URL only
+    port: int | None = None      # the target's effective service port; LAB + URL only
 
 
 # Exact shapes only. A general URL parser is not used: parsers disagree on userinfo, `\`,
@@ -93,11 +94,16 @@ def decide(target: str, settings: Settings, labnet: LabNet | None) -> Decision:
         return Decision(Mode.LAB, target, ip, reason)  # classification only: nothing to dial
     if u.port != lab_target.port:
         return refuse(f"port {u.port} not served by lab target {ip} (serves {lab_target.port})", ip)
-    if lab_target.gateway_port not in labnet.loopback_ports:
-        return refuse(f"no loopback-only gateway publishes {ip}:{lab_target.port} (port {lab_target.gateway_port})", ip)
+    gp = lab_target.gateway_port
+    route = labnet.routes.get(gp)
+    if route is None:
+        return refuse(f"no loopback-only gateway publishes {ip}:{lab_target.port} (port {gp})", ip)
+    if route != (ip, lab_target.port):  # per-target: the port must lead to THIS target, not just be loopback
+        return refuse(f"gateway port {gp} does not route to {ip}:{lab_target.port} "
+                      f"(it routes to {route[0]}:{route[1]})", ip)
     url = f"{u.scheme}://{ip}{f':{u.port}' if u.explicit_port else ''}{u.path}"
-    endpoint = f"{u.scheme}://{LOOPBACK}:{lab_target.gateway_port}{u.path}"
-    return Decision(Mode.LAB, target, ip, f"{reason}; dial {LOOPBACK}:{lab_target.gateway_port}", url, endpoint)
+    endpoint = f"{u.scheme}://{LOOPBACK}:{gp}{u.path}"
+    return Decision(Mode.LAB, target, ip, f"{reason}; dial {LOOPBACK}:{gp}", url, endpoint, u.port)
 
 
 def govern(target: str) -> Decision:

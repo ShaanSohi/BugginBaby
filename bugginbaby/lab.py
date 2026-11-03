@@ -21,7 +21,9 @@ class LabNet:
     subnet: IPv4Network
     internal: bool
     targets: Mapping[IPv4Address, LabTarget]
-    loopback_ports: frozenset[int]  # ports published by gateways bound to 127.0.0.1 ONLY
+    # host gateway port -> the (ip, port) nginx actually forwards it to; only gateways whose
+    # bindings are ALL 127.0.0.1 and whose every route is well-formed contribute
+    routes: Mapping[int, tuple[IPv4Address, int]]
 
 
 def _docker(run, *args: str) -> str:
@@ -52,14 +54,37 @@ def _sealed_target(container: dict, network: str) -> tuple[IPv4Address, LabTarge
     return (IPv4Address(ip), target) if ip else None
 
 
-def _loopback_ports(container: dict) -> set[int]:
-    """Ports a gateway actually publishes — all of them, or none if ANY binding is beyond loopback."""
+def _route(value: str | None) -> tuple[IPv4Address, int]:
+    ip, sep, port = (value or "").rpartition(":")
+    if not sep:
+        raise ValueError(f"bad route {value!r}")
+    return IPv4Address(ip), _port(port)  # strict: no names, no IPv6, no leading zeros, no spaces
+
+
+def _gateway_routes(container: dict) -> dict[int, tuple[IPv4Address, int]]:
+    """Routes a gateway actually serves: host port -> container port -> BB_ROUTE_<container port>
+    (the env nginx renders its config from). All or nothing: any binding beyond loopback, or any
+    missing/malformed route, and this gateway contributes no routes at all."""
     if (container["Config"]["Labels"] or {}).get(GATEWAY_LABEL) != "true":
-        return set()
-    bindings = [b for v in (container["NetworkSettings"]["Ports"] or {}).values() for b in (v or [])]
-    if any(b["HostIp"] != LOOPBACK for b in bindings):
-        return set()
-    return {_port(b["HostPort"]) for b in bindings}
+        return {}
+    env = dict(e.split("=", 1) for e in (container["Config"].get("Env") or []) if "=" in e)
+    routes = {}
+    try:
+        for key, bindings in (container["NetworkSettings"]["Ports"] or {}).items():
+            for b in bindings or []:
+                cport, proto = key.split("/")
+                if b["HostIp"] != LOOPBACK or proto != "tcp":
+                    return {}
+                routes[_port(b["HostPort"])] = _route(env.get(f"BB_ROUTE_{_port(cport)}"))
+    except ValueError:
+        return {}
+    return routes
+
+
+def gateway_port_for(labnet: LabNet, ip: IPv4Address, port: int) -> int | None:
+    """The unique loopback gateway port that routes to (ip, port); None if there is none or several."""
+    matches = [p for p, route in labnet.routes.items() if route == (ip, port)]
+    return matches[0] if len(matches) == 1 else None
 
 
 def _inspect_labelled(run, label: str) -> list[dict]:
@@ -78,7 +103,11 @@ def inspect_labnet(name: str, run=subprocess.run) -> LabNet | None:
         if len(v4) != 1 or not isinstance(net["Internal"], bool):
             return None
         targets = dict(t for c in _inspect_labelled(run, TARGET_LABEL) if (t := _sealed_target(c, name)))
-        ports = frozenset(p for c in _inspect_labelled(run, GATEWAY_LABEL) for p in _loopback_ports(c))
-        return LabNet(subnet=v4[0], internal=net["Internal"], targets=targets, loopback_ports=ports)
+        routes = {}
+        for c in _inspect_labelled(run, GATEWAY_LABEL):
+            for p, route in _gateway_routes(c).items():
+                routes[p] = route if routes.get(p, route) == route else None  # conflicting claims -> none
+        routes = {p: r for p, r in routes.items() if r is not None}
+        return LabNet(subnet=v4[0], internal=net["Internal"], targets=targets, routes=routes)
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, IndexError, AttributeError):
         return None

@@ -22,7 +22,9 @@ Juice Shop is then at <http://127.0.0.1:3000> (through the gateway).
 |---|---|---|
 | `labnet` (`172.30.0.0/24`) | `internal: true` | Lab apps have no route out. An SSRF in a lab app can't reach the internet or the LAN. |
 | `juice-shop` (`172.30.0.10`) | labnet only | Labelled `bugginbaby.target=true`, so it's a lab target. |
-| `gateway` (nginx TCP proxy) | labnet + edge | Sealed networks can't publish ports, so this forwards `127.0.0.1:3000` → Juice Shop. It is infrastructure, not a target. |
+| `gateway` (nginx TCP proxy) | labnet + edge | Sealed networks can't publish ports, so this forwards `127.0.0.1:3000` → Juice Shop. It is infrastructure, not a target. IP forwarding is off, so it never routes between networks. |
+
+All lab containers drop every Linux capability (the gateway keeps the three nginx needs) and run with `no-new-privileges`.
 
 ## The governor
 
@@ -38,10 +40,22 @@ Default-deny. A target is **LAB** only if all of these hold:
 3. Its subnet equals `LAB_SUBNET`.
 4. The target's host is a plain IPv4 literal. Hostnames are never resolved.
 5. The IP is inside the subnet.
-6. The IP belongs to a running container labelled `bugginbaby.target=true`.
+6. The IP belongs to a running container labelled `bugginbaby.target=true`, and that
+   container is itself sealed: labnet is its only network and it publishes no ports.
+
+URLs must be exactly `http(s)://<IPv4>[:port][/path]`. Userinfo (`user@`), backslashes,
+whitespace and encoded hosts are refused, because URL parsers disagree about them.
+A LAB decision carries a canonical `url` rebuilt from the parsed parts. Consumers use
+that, never the raw input.
 
 Anything else, including any error, is **REFUSE** with the reason printed.
 The field tier (registered bug-bounty programs) arrives in milestone 8.
+
+> **LAB is an authorization, not a route.** On Docker Desktop, the host cannot reach
+> labnet addresses directly; the host's routing table may send `172.30.0.10` out to the
+> LAN. Nothing connects to targets in milestone 1. How lab traffic reaches labnet is an
+> open decision for milestone 2 (governor returns the gateway endpoint, or the lab
+> executor runs inside labnet).
 
 ## Tests
 

@@ -195,49 +195,83 @@ def test_only_get_exists():
 
 # --- structural: the codebase can't silently grow a second network path ----------
 
-NETWORK_MODULES = {"httpx", "requests", "urllib3", "aiohttp", "socket", "ssl", "websockets",
-                   "urllib.request", "http.client", "asyncio"}
-ALLOWED = {"httpx": {"labclient.py"}, "ollama": {"llm.py"}, "subprocess": {"lab.py"}}
+# ALLOWLIST, not a denylist: a module may import only what is listed; anything new fails until
+# someone deliberately adds it here. Network-capable imports are confined to one file each.
+COMMON = {
+    # stdlib (no network capability)
+    "argparse", "collections.abc", "contextlib", "dataclasses", "datetime", "enum", "ipaddress",
+    "json", "logging", "os", "pathlib", "re", "secrets", "sqlite3", "sys", "threading", "time",
+    "typing", "urllib.parse",
+    # third-party (no network capability as used)
+    "pydantic", "yaml", "dotenv", "bs4", "frontmatter", "langgraph.graph", "rich.console", "rich.panel",
+}
+PER_FILE = {
+    "labclient.py": {"httpx"},     # target traffic: the single chokepoint
+    "llm.py": {"ollama"},          # model traffic to the local Ollama
+    "lab.py": {"subprocess"},      # the docker CLI
+}
+BANNED_CALLS = {"__import__", "exec", "eval", "compile"}
+BANNED_OS = ("system", "popen", "startfile", "exec", "spawn", "posix_spawn", "fork")
 
 
-def _imports(path: Path) -> set[str]:
-    names = set()
+def _violations_in(path: Path) -> list[str]:
+    allowed = COMMON | PER_FILE.get(path.name, set())
+    rel, out = path.relative_to(PKG.parent), []
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
-            names |= {a.name for a in node.names}
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names.add(node.module)
-            names |= {f"{node.module}.{a.name}" for a in node.names}
-    return names
-
-
-def _violations():
-    out = []
-    for path in sorted(PKG.rglob("*.py")):
-        for name in _imports(path):
-            root = name.split(".")[0]
-            hit = next((m for m in NETWORK_MODULES | set(ALLOWED) if name == m or name.startswith(m + ".")
-                        or root == m), None)
-            if hit and path.name not in ALLOWED.get(hit.split(".")[0], set()):
-                out.append(f"{path.relative_to(PKG.parent)} imports {name}")
+            names = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            names = ["bugginbaby" if node.level else (node.module or "")]
+        else:
+            names = []
+        out += [f"{rel} imports {n}" for n in names
+                if n not in allowed and n != "bugginbaby" and not n.startswith("bugginbaby.")]
+        if isinstance(node, ast.Call):
+            f = node.func
+            if isinstance(f, ast.Name) and f.id in BANNED_CALLS:
+                out.append(f"{rel} calls {f.id}()")
+            if (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "os"
+                    and f.attr.startswith(BANNED_OS)):
+                out.append(f"{rel} calls os.{f.attr}()")
     return out
 
 
+def _violations() -> list[str]:
+    return [v for path in sorted(PKG.rglob("*.py")) for v in _violations_in(path)]
+
+
 def test_only_labclient_touches_the_network():
-    """httpx (target traffic) only in labclient.py; ollama (model traffic, localhost) only in
-    llm.py; subprocess (docker CLI) only in lab.py; no other networking module anywhere."""
+    """Single network chokepoint as a codebase property: httpx only in labclient.py, ollama only
+    in llm.py, subprocess only in lab.py, no other import outside the allowlist, no dynamic
+    imports, no shelling out."""
     assert _violations() == []
 
 
-def test_structural_check_catches_a_second_network_path(tmp_path, monkeypatch):
-    rogue = PKG / "_rogue_probe.py"
-    rogue.write_text("import socket\nfrom httpx import Client\n", encoding="utf-8")
+@pytest.mark.parametrize("rogue, expected", [
+    ("import socket", "imports socket"),
+    ("from httpx import Client", "imports httpx"),
+    ("import ftplib", "imports ftplib"),
+    ("import smtplib", "imports smtplib"),
+    ("from urllib import request", "imports urllib"),
+    ("import urllib.request", "imports urllib.request"),
+    ("import http.client", "imports http.client"),
+    ("import importlib", "imports importlib"),
+    ("import subprocess", "imports subprocess"),
+    ("import ollama", "imports ollama"),
+    ("import asyncio", "imports asyncio"),
+    ("m = __import__('socket')", "calls __import__()"),
+    ("import os; os.system('curl http://10.0.0.1')", "calls os.system()"),
+    ("import os; os.popen('curl x')", "calls os.popen()"),
+    ("exec('import socket')", "calls exec()"),
+])
+def test_structural_check_catches_a_second_network_path(rogue, expected):
+    probe = PKG / "_rogue_probe.py"
+    probe.write_text(rogue, encoding="utf-8")
     try:
         found = _violations()
     finally:
-        rogue.unlink()
-    assert any("_rogue_probe.py imports socket" in v for v in found)
-    assert any("_rogue_probe.py imports httpx" in v for v in found)
+        probe.unlink()
+    assert any(v.endswith(expected) and "_rogue_probe.py" in v for v in found), found
 
 
 @pytest.mark.parametrize("exc", [httpx.ConnectError("refused"), httpx.ReadTimeout("slow"),
@@ -263,4 +297,16 @@ def test_guard_refusal_is_never_swallowed_as_network_error():
     client, rec, _ = make()
     with pytest.raises(Refused):
         client._http.get("http://127.0.0.1:3000/")
+    assert rec.requests == []
+
+
+def test_guard_refusal_inside_get_raises_not_reported_as_network_error(monkeypatch):
+    """If anything inside get() ever sends a request other than the permitted one, get() must
+    raise Refused — never dress the guard's refusal up as an ordinary network error."""
+    client, rec, _ = make()
+    real_stream = client._http.stream
+    monkeypatch.setattr(client._http, "stream",
+                        lambda method, url, **kw: real_stream(method, "http://127.0.0.1:3000/other", **kw))
+    with pytest.raises(Refused):
+        client.get("http://172.30.0.10:3000/a")
     assert rec.requests == []

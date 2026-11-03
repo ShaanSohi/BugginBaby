@@ -145,3 +145,19 @@ def test_gateway_unreachable_on_non_loopback_addresses():
         except OSError:
             pass
     assert not reachable, f"gateway port {port} reachable on {reachable}"
+
+
+def test_labclient_reaches_juice_shop_via_gateway():
+    from bugginbaby.labclient import LabClient
+    ip = labnet_ip(compose_container("juice-shop"))
+    with LabClient() as client:
+        r = client.get(f"http://{ip}:3000/")
+    assert r.status == 200 and "OWASP Juice Shop" in r.body
+    assert r.endpoint == f"http://127.0.0.1:{_gateway_port()}/"
+
+
+@pytest.mark.parametrize("target", ["http://127.0.0.1:3000/", "http://172.30.0.1:3000/", "http://example.com/"])
+def test_labclient_refuses_non_lab_targets(target):
+    from bugginbaby.labclient import LabClient, Refused
+    with LabClient() as client, pytest.raises(Refused):
+        client.get(target)

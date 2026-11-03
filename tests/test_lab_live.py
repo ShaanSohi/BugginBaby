@@ -78,3 +78,16 @@ def test_published_only_on_loopback():
 
 def test_juice_shop_publishes_nothing():
     assert docker("port", compose_container("juice-shop")).stdout.strip() == ""
+
+
+def test_gateway_does_not_forward_packets():
+    """The gateway is dual-homed (labnet + edge); it must not route between them."""
+    out = docker("exec", compose_container("gateway"), "cat", "/proc/sys/net/ipv4/ip_forward").stdout.strip()
+    assert out == "0"
+
+
+@pytest.mark.parametrize("service", ["juice-shop", "gateway"])
+def test_services_drop_capabilities(service):
+    host = json.loads(docker("inspect", compose_container(service)).stdout)[0]["HostConfig"]
+    assert "ALL" in (host["CapDrop"] or [])
+    assert "no-new-privileges:true" in (host["SecurityOpt"] or [])

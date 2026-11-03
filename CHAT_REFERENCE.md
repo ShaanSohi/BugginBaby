@@ -1,0 +1,600 @@
+# BugginBaby — Full Design Conversation Reference
+
+> This document captures the complete design conversation that produced BugginBaby.
+> It is the **narrative companion** to `DESIGN.md`. Where `DESIGN.md` states the
+> final decisions as specifications, this file records *how* each decision was
+> reached and *why* — the reasoning, the trade-offs considered, and the
+> boundaries that shape the architecture. When building, use `DESIGN.md` as the
+> authority; use this file to understand intent when a spec seems ambiguous.
+>
+> Author: Gurshaan Sohi (Miami University — Cybersecurity + AI double major)
+> Purpose: A multi-agent pentest **learning** tool. The goal is for Gurshaan to
+> *watch AI agents reason about security* and learn by observation, not to
+> autonomously earn bounties. This learning motive governs every design choice.
+
+---
+
+## 0. What BugginBaby Is (and Isn't)
+
+**Is:** A system where a swarm of local-model agents reasons about vulnerabilities
+against a self-hosted, deliberately-vulnerable Docker lab. The human (Gurshaan)
+watches the agents think — their hypotheses, their deliberation, their attack
+reasoning — as a way of learning how skilled attackers approach a target. The
+value is the *visible reasoning*, not the findings.
+
+**Isn't:** An autonomous bounty-hunting weapon. The system is explicitly **not**
+designed to point a self-directing swarm at targets the user doesn't own and let
+it find-and-exploit on its own. That capability is deliberately absent from the
+build.
+
+### The governing principle: authorization, not capability
+
+Throughout the design, one line was held consistently: **the difference between a
+security tool and an attack tool is not the code — it's whether you have
+authorization to point it at the target.** Every design decision that touches a
+real external target resolves toward: *only act where authorization is verified,
+and when in doubt, do nothing.*
+
+This produced a **two-mode architecture**:
+
+- **Lab mode** — full swarm, full aggression, full exploitation, against
+  deliberately-vulnerable apps the user runs locally. Safe because the user owns
+  the target. This is where ~all the engineering and ~all the learning happens.
+- **Field mode** — a disciplined, scoped, human-gated, single-proof-of-concept
+  path for registered bug-bounty programs the user is actually enrolled in,
+  operating strictly within each program's published rules of engagement.
+
+The two modes share one codebase but are genuinely different executors (see §9).
+
+---
+
+## 1. Runtime & Hardware
+
+**Decision:** Local-first via **Ollama**, model backend abstracted per agent role
+(swappable config), with an optional hosted-API tier possible far down the line.
+
+**Hardware (Gurshaan's laptop):**
+- CPU: 12th Gen Intel Core i7-12800H (14 cores)
+- RAM: ~32 GB DDR5
+- GPU: NVIDIA RTX 3050 Laptop (4 GB VRAM — tight; most inference runs on CPU/RAM)
+- Disk: ~150 GB free (expandable)
+- Ethernet when running (note: often inside a university cyberlab with strict egress routing — see §9 networking)
+
+**Reasoning for local-first:**
+- The goal is *observation*, not peak capability. A solid local model produces
+  *visible reasoning*, which is the entire learning payload. Frontier intelligence
+  isn't required to demonstrate "here's an IDOR, here's why."
+- Cost: 30 agents doing multi-step reasoning for hours on a paid API would be
+  ruinously expensive. Local is free to run repeatedly, which is the point when
+  iterating to learn.
+- Self-contained: stays on the laptop, no meter anxiety, run it as much as desired.
+
+**Models pulled:** `qwen2.5-coder:7b` (code/security reasoning) and `llama3.1:8b`
+(general reasoning). Both sized for 4 GB VRAM + 32 GB RAM. Expect slow inference —
+this is the accepted trade-off (free + self-contained over fast).
+
+**On Claude Pro / Claude Code as a backend — explicitly rejected:**
+- Pro subscription and the API are separate products; custom code cannot use the
+  Pro login programmatically. Programmatic agent calls would require the paid API.
+- Routing agent work through Claude Code to dodge API billing is against how the
+  subscription is meant to be used, and CC is an interactive assistant, not a
+  backend 30 agents can POST to.
+- More fundamentally: the "hard thinking" role in this pipeline is the
+  prioritization/planning brain. Wiring any Claude in as that component for real
+  external targets is the one thing the design won't do. For the lab, local models
+  are more than sufficient and the question is moot.
+
+**On language efficiency (Rust/lower-level) — explicitly rejected:**
+- The system is I/O-bound and inference-bound, NOT CPU-bound. ~99% of wall-clock
+  time is spent waiting on model token generation and network round-trips. The
+  orchestration glue is idle during all of it. A faster language optimizes the ~1%
+  that's already free. Python is correct here; the "slowness" is free.
+
+---
+
+## 2. The Agent Unit (one ideator's cycle)
+
+**Decision:** Independent ideation agents are **recon + hypothesis only — no
+execution.** One agent's cycle:
+
+1. Receives target info + its assigned focus (vuln class) + persona + the ROE.
+2. Observes the app (crawls endpoints, reads responses, notes tech stack).
+3. Forms a hypothesis ("this `/api/user/{id}` looks like it might leak other users").
+4. Writes a structured report: hypothesis, reasoning, suggested test, confidence,
+   plus its `{vuln_class, persona}` tags.
+5. Hands the report up to the team layer. **Does not attack.**
+
+**Architectural consequence (important):** Because ideators read-but-don't-attack,
+there is exactly **one place** in the whole system where traffic hits the target
+with intent to exploit — the attack pair (§8). Everything upstream is observation
+and planning. This makes the lab/field governor a *single chokepoint* rather than
+a concern smeared across 30 agents.
+
+---
+
+## 3. Agent Differentiation — the {vuln_class × persona} matrix
+
+**Decision:** Independents are differentiated by a **vuln_class × persona** matrix.
+Each agent is a 2-tuple `{vuln_class, persona}`. The persona is a system-prompt
+flavor layered on top of the vuln-class task. ~9 classes × a selection of personas
+yields the ~15 distinct independent agents.
+
+**Reasoning:** The two axes are orthogonal and *multiply* — vuln class is *what*
+you hunt, persona is *how* you think. Same vuln lane + different persona genuinely
+produces different hypotheses because the persona changes where the agent looks
+and what it finds suspicious. This is excellent for learning: you watch how an
+"insider" vs a "follow-the-money" mind approach the *same* bug class differently.
+
+**Downstream requirement this creates:** Two personas in the same vuln lane will
+sometimes surface the same hypothesis. That convergence is a *signal*, not a bug —
+if multiple independent personas flag the same thing, that's a strong finding. The
+aggregation/team layer MUST cluster by hypothesis and treat cross-persona
+agreement as a **confidence-boosting** signal, deduping rather than triple-logging.
+
+---
+
+## 4. The Menu — 9 vuln classes, 7 personas
+
+**9 Vuln classes:**
+1. Broken access control (IDOR, privilege escalation, forced browsing)
+2. Injection (SQLi, command injection, NoSQLi)
+3. Authentication / session (weak tokens, session fixation, credential handling)
+4. SSRF / request forgery
+5. XSS / client-side (reflected, stored, DOM)
+6. Security misconfiguration (exposed admin, default creds, verbose errors, headers)
+7. Business-logic abuse (coupon stacking, negative-quantity carts, step-skipping,
+   race conditions on balances) — pure reasoning about how app rules can be bent
+8. File handling / path traversal / upload (unrestricted upload, `../` traversal,
+   type-check bypass, LFI)
+9. Sensitive data exposure / crypto failures (secrets in responses, tokens in URLs,
+   weak/missing encryption, predictable identifiers, info leakage)
+
+**7 Personas:**
+1. Insider — assumes system knowledge, abuses legitimate access and trust boundaries
+2. Follow-the-money — targets payment, billing, privilege, anything with value
+3. Brute-force-assumptions — distrusts every validation, tests edges relentlessly
+4. Naive-developer-mirror — reasons about what a rushed/junior dev got wrong
+5. Recon-maximalist — obsessive mapper; forgotten endpoints, stale features, debug routes
+6. Chaos / fuzzer — pokes with unexpected input, follows the weird response not a theory
+7. Social-engineer-mindset — the human workflow: password reset, account recovery,
+   invite/onboarding logic, anything assuming a trusting user
+
+The ~15 independents are drawn as specific pairings from this 9×7 space (which
+exact pairings is a build-time choice; aim for coverage + interesting contrasts).
+
+---
+
+## 5. Concurrency — the adaptive pool
+
+**Decision:** A **bounded, adaptive concurrency pool**, not true-concurrent, not
+fixed waves.
+
+- **Signal driving scaling:** BOTH resource monitoring (CPU/RAM/VRAM via psutil)
+  AND throughput/latency. Resource ceiling is the hard cap; throughput is the
+  fine-tuning signal underneath it.
+- **Resource target:** Gurshaan is fine with the laptop at ~100% utilization while
+  running. So the resource governor can be *aggressive* — target ~100%, don't panic
+  at 80%.
+- **Pausing:** Never pause a running agent by default (you can't cleanly freeze
+  mid-inference). Throttle by controlling **spawn rate** and letting agents finish.
+  Only "if it gets really extreme," pause **between steps** (coarse, let the current
+  reasoning step finish, then hold before the next).
+- **Floor (min agents):** 2 — never idle to zero.
+- **Ceiling (max agents):** 6 — a hard cap independent of resources. This protects
+  Gurshaan's *attention and coherence*, not his CPU. (Many tiny agents mostly
+  *waiting* on slow models/network look "not busy" to a resource monitor, which
+  would keep spawning more; the ceiling stops that.) 6 keeps the number of
+  simultaneous reasoning traces low enough to actually follow.
+- **Controller behavior:** every few seconds, check whether it can add another agent
+  (resources + throughput both favorable) or should hold.
+
+**Consequence:** ~15 independents at max-6-concurrent run in **~3 batches**. This
+drains the roster in waves of 6, which reads nicely when watching.
+
+**Note:** The ceiling is the knob to slide DOWN to ~3 when carefully reading every
+trace, and UP toward the matrix size for broad coverage.
+
+---
+
+## 6. The Store — shared memory
+
+**Decision:** **SQLite backbone** + a **Markdown lab-notebook mirror**.
+
+- SQLite because the team layer's "cluster by hypothesis, treat cross-persona
+  agreement as confidence" *needs* queryability (filter by class, confidence,
+  compare runs over time).
+- Each report ALSO written as readable structured Markdown for the human
+  lab-notebook / learning side. Best of both: machine-queryable + human-browsable.
+
+**Cumulative vs per-run:** **Cumulative per-target**, appended every run,
+**run-tagged** so runs can be diffed. Prior findings surface to later runs as
+**read-only context (retrieval)** so agents don't re-derive from scratch — this is
+the "gets better over time" the user wants.
+
+**CRITICAL distinction on "learning":** The local models do NOT learn across runs
+(frozen weights; inference never updates them). What accumulates is a *database*
+that gets fed back into agent *context* via retrieval. **The thing that gets
+smarter over time is Gurshaan (the student), via the growing notebook** — not the
+model. The feedback must be built as **visible retrieval the agents reference**,
+NOT an autonomous compounding loop that auto-escalates each run harder than the
+last. (That auto-compounding loop is the parked self-improving-offense capability —
+see §11. Even against the lab, build it as retrieval, not auto-attack.)
+
+**Replay bonus:** Because everything is persisted as a structured event stream, the
+review UI can *replay a run* like a recording — scrub through time, watch the
+Conference reach consensus, see the moment a bug was confirmed. Essentially free
+once the event log exists; a fantastic learning surface.
+
+---
+
+## 7. The Team — deliberative Conference
+
+**Decision:** A **fresh dedicated panel** (NOT the ideators reconvening), that
+**genuinely deliberates**.
+
+- **Roles (~4–6):** Clusterer (dedupe + merge cross-persona duplicates, boost
+  confidence on convergence) → 2–3 Prioritizers with different leanings → Planner
+  (develops top-ranked clusters into concrete attack plans) → Lead (final call).
+  Fresh panel = neutral readers, no self-advocacy bias, fits the max-6 ceiling.
+- **Ranking basis:** **Likelihood × impact only.** "Learning value" is explicitly
+  SEPARATE — it is a tag Gurshaan can filter/sort on in the UI, NOT a term in the
+  priority score. Keeping them separate means the system shows honest attacker
+  prioritization, and the human decides what's worth studying.
+- **Debate mechanism:** An **append-only shared transcript**, round-by-round. Round
+  1 everyone posts; round 2 everyone reads round 1 and responds/revises; repeat.
+  The transcript doubles as a replayable learning artifact.
+- **Consensus definition:** The ranked **top-3 is identical two consecutive rounds**
+  → consensus, stop.
+- **Round cap:** **No more than 10 rounds.** If consensus is reached earlier, good.
+  If it hits 10 without consensus, the **Lead agent decides**.
+- **Oscillation:** Allowed to burn rounds until the cap (two agents flip-flopping a
+  ranking is self-limited by the 10-round cap, then Lead cuts it). No extra
+  stall-detection machinery — keep it simple.
+- **Weak-pile handling:** Keep the **top 3** even from a weak pile. Then recognize
+  it's thin and **FLAG to the human BEFORE pivoting**: surface "here's what we've
+  got, it's weak, we want to go deeper on X — approve?" The human is the hinge on
+  every pivot. On approval, the pivot is **DEEPEN** — tell the independents to stop
+  surveying and go deeper on the one or two promising-but-inconclusive areas (as
+  opposed to re-tasking a fresh wide wave). The system never silently spins.
+
+---
+
+## 8. The Attack Pair — the sharp end
+
+**Decision:** Two agents execute a developed plan. This is the ONLY stage that
+hits the target with intent to exploit.
+
+- **Division of labor:** Decided **per-plan by the Conference**, based on the
+  method the plan requires (e.g. driver+reviewer for a delicate IDOR, two
+  specialists for a multi-step chain). Not hardcoded — the plan includes an
+  execution structure.
+- **How far it goes when something works — TWO EXECUTORS (critical):**
+  - **Lab executor** (own targets only): **full exploitation.** Dump the database,
+    escalate, pivot — go as far as it can. Safe because the user owns the box. This
+    is the exciting one and where the fun/learning is.
+  - **Field executor** (registered programs): fires **exactly one human-approved
+    proof-of-concept request, then hard-stops. No escalation logic is present on
+    this path at all.**
+  - The distinction is NOT "same engine with a 'prove and stop' config flag." It's
+    that the escalation/ransack code is **absent and unreachable** on the field
+    path. Safety comes from the capability being *absent*, not from a config value
+    promising to behave. Same observable behavior (lab = full, field = minimal),
+    but structurally enforced.
+  - The governor (§9) selects which executor exists based on target. External
+    targets can ONLY ever get the field executor.
+- **Throttle:** **Full-speed in the lab** (user owns it, wants to study throughput
+  and timing; reads logs/reports after rather than watching live). Field executor
+  is inherently throttled/serialized by its single-PoC nature + ROE rate limits.
+- **Telemetry requirement (from Gurshaan's speed interest):** Instrument the
+  executor with rich timing telemetry — per-request latency, requests/sec,
+  time-to-first-finding, bottleneck attribution (model inference vs network vs
+  target). Produces a genuine performance dataset per run.
+
+---
+
+## 9. The Governor + Lab Environment — the chokepoint
+
+**Decision:** A **three-tier governor** with **default-deny** on anything unknown.
+This is the single most important design decision in the project.
+
+1. **Lab allowlist** → lab executor, full send. The lab is explicitly registered
+   (its Docker subnet).
+2. **Registered & scoped field program** → field executor, human gate, throttle.
+   Real targets must be *actively registered with their scope*, and the field
+   executor refuses anything outside that scope.
+3. **Everything else → REFUSE ENTIRELY.** Not even field mode. An unknown target
+   gets *nothing*. The system's reflex when it doesn't recognize a target is **do
+   nothing** — fail-safe, not fail-open.
+
+**Lab environment:** A **dedicated Docker Compose network**, isolated from the real
+LAN.
+- One `docker-compose.yml` brings up the vulnerable apps as services on a **private
+  bridge network** (e.g. `labnet`, ~`172.30.0.0/24`). Juice Shop, DVWA, WebGoat
+  each a container with its own address.
+- The **allowlist matches on the subnet** (`172.30.0.0/24` = lab). Unambiguous, no
+  hostname-spoofing worry, no "is localhost:3000 the lab?" ambiguity.
+- Belt-and-suspenders: the governor's allowlist AND Docker network isolation
+  enforce the boundary from two different layers.
+- vs plain-localhost: a dedicated subnet is a cleaner allowlist signal and avoids
+  port/other-dev-stuff ambiguity. vs a full VM: unnecessary; Docker isolation + 32
+  GB is plenty, and Compose makes the lab reproducible with one command.
+
+**Field-mode networking reality:** The lab executor is sealed on `labnet` (no route
+out — it *can't* reach the internet even if it wanted to). The field executor, by
+definition, needs outbound internet to reach a registered program. So the two
+executors run in **genuinely different network contexts**, which reinforces the
+separation. Field mode is a **separate, deliberately-launched thing** (set up a
+scoped program, be present, launch on purpose) — NEVER co-resident with a running
+lab swarm. A lab run can therefore never "escape" onto the internet, and a field
+run never has the full executor loaded.
+
+**(Note the cyberlab-egress angle: Gurshaan's physical room has strict routing.
+This is a real-world mirror of the sealed-labnet idea. Internet-needing steps —
+model pulls, docker pulls, the KB research tool — should be done deliberately,
+possibly from a less-restricted connection. Actual pentest runs are fully local
+and don't care about egress.)**
+
+### ORCHESTRATOR ↔ OLLAMA WIRING — a decision to lock
+
+Containers cannot reach Ollama on `localhost` by default (Ollama listens on
+`127.0.0.1`). Two options were identified:
+- **(A) Run the orchestrator NATIVELY on the host** (in the `.venv`). It reaches
+  Ollama via `localhost` and the lab apps via their published ports, both for free.
+  Isolation is then enforced by the governor/allowlist. **← LEAN / RECOMMENDED**
+  (simpler, and the governor already enforces the boundary).
+- **(B) Keep the orchestrator in a container** and set `OLLAMA_HOST=0.0.0.0` so it
+  reaches Ollama via `host.docker.internal:11434`. Preserves full network-sealing
+  isolation but more setup.
+
+**DEFAULT: Option A (host-native orchestrator)** unless there's a reason to prefer
+the sealed-container isolation. The governor is the primary boundary either way.
+
+---
+
+## 10. The UI — the explainability instrument
+
+**Decision:** **Both** a live TUI cockpit AND a local web dashboard, with
+**review-after as the PRIMARY surface** and the live view as best-effort.
+
+- **Core insight (Gurshaan's stated reason):** "I want to learn *why* the AI does
+  something, more than do it myself." This reframes the UI from a pentest console
+  into an **explainability instrument**. Consequence: **every agent, at every
+  stage, must emit its reasoning as a first-class output** — why this hypothesis,
+  why this ranking, why the Conference moved as it did, why the attack pair tried
+  *that* request next and what the response told it. The system's job isn't just to
+  find bugs; it's to **narrate its own thinking** so Gurshaan can study it.
+- **Mode:** Launch-and-observe. No mid-run interjection beyond the designed gates
+  (pivot-flags, field approval). Not a console; a window.
+- **Adaptive UI throttling (Gurshaan's instinct, correctly implemented):** The UI
+  must NEVER block or slow the workers. The heavy work (inference, executor) runs
+  regardless; the UI *subscribes* to an event stream the workers write anyway.
+  Under load the UI **drops frames / degrades to minimal** (skips intermediate
+  tokens, batches updates, falls back to just a findings counter) rather than
+  making an agent wait on a render. So under pressure the display gets choppier,
+  the pentest never gets slower. **Everything is persisted at full fidelity
+  regardless** — the live view is a lossy window; full detail is always read from
+  the logs after.
+- **Primary (gets the design effort):** the after-action review UI — reading full
+  reasoning traces, replaying the Conference, stepping through the attack pair's
+  request/response log, the findings board (clusters, confidence, likelihood ×
+  impact ranking, the separate learning-value tag), run-level technical analysis.
+- **Secondary (best-effort):** the live TUI cockpit. Since review-after is primary,
+  the live view can be aggressively cheap.
+- **Stack:** FastAPI backend serving a simple frontend; live view over WebSocket/SSE.
+
+---
+
+## 11. The Knowledge Base — curated expertise
+
+**Decision:** A curated reference library the agents retrieve from, populated by an
+**on-demand research tool with a human-pick gate**, retrieved **tag-based now with
+a RAG-ready foundation**.
+
+- **Contents:** OWASP testing guide, PortSwigger Web Security Academy writeups,
+  CWE/CVE descriptions, published vuln taxonomies, disclosed HackerOne reports.
+  Essentially "what a student reads to learn web security," made queryable.
+- **Population — the THREE PROPERTIES that keep it safe (Gurshaan fully agreed):**
+  The research tool is a **research assistant, NOT a standing harvester.** It is
+  acceptable ONLY because:
+  1. **Gurshaan initiates each research run** (it is NOT a cron job running itself).
+  2. **The output lands as inert reading material** for him (NOT auto-ingested).
+  3. **He genuinely selects each addition** (small enough volume that picking is a
+     real decision, not a spacebar-held rubber stamp).
+  Hit those three → it's "scans better than I could, basically hand-curated, more
+  efficient search." Miss them → it slides into the parked self-updating-offense
+  loop. **Build:** on-demand research tool → cited digest → human-pick review queue
+  → tagged corpus. Nothing auto-ingests; nothing runs unprompted; the corpus grows
+  only by Gurshaan's click. **NO standing/scheduled harvester. NO auto-ingest.**
+- **Retrieval:** Tag-based under the hood now (knowledge tagged by vuln class; the
+  access-control agent gets the access-control section). But the retrieval
+  **interface is abstracted** so a vector store / embeddings (RAG) can be dropped in
+  behind the same interface later, when Gurshaan moves to a beefier machine —
+  agents won't notice the swap.
+
+---
+
+## 12. The Reporting Pipeline — outputs
+
+**Decision:** Three report types, all **schema-consistent structured Markdown**,
+all **fully technical** in register.
+
+- **Report types:**
+  1. **Per-finding report** — one per confirmed bug: what/where, the reasoning that
+     found it, the PoC, impact, and how the agents got there.
+  2. **Run summary** — the whole session at a glance: what was tested, Conference
+     decisions, what was confirmed, telemetry/speed stats.
+  3. **Run-level technical analysis** — replaces the originally-pitched "student
+     teaching digest." Aggregated run-level synthesis (patterns across agents, how
+     personas diverged, Conference decision rationale, telemetry) — but **technical,
+     not pedagogical.**
+- **Format:** **Schema-consistent structured Markdown with YAML front-matter**,
+  fenced code blocks for every request/response and PoC, stable section names
+  across every report. **Reason:** Gurshaan runs the output through his OWN analysis
+  tools, so reports must be *machine-parseable* — consistent headers, front-matter
+  metadata (finding ID, vuln class, confidence, likelihood, impact, timestamps,
+  which agents touched it), predictable fields. Not freeform prose.
+- **Register — IMPORTANT global rule:** **Fully technical and explanatory across
+  ALL outputs** (reasoning traces, Conference transcript, per-finding reports,
+  everything). NO pedagogical softening anywhere in this project. The
+  simplification happens in Gurshaan's *analysis tools*, not the source material.
+  **(This is the OPPOSITE of Gurshaan's class/study-guide material, which is gentle
+  and plain-language. This project = technical and raw.)**
+
+---
+
+## 13. Rules of Engagement (ROE) — authorization encoded
+
+**Decision:** ROE is a **structured per-target file**, **both advisory AND
+code-enforced**, built from **two sources merged to the stricter value**, with
+**stop/refuse** on the two failure modes.
+
+- **File:** Every target (lab or field) has a structured ROE (YAML/JSON) loaded
+  before any agent touches it. Lab ROE: permissive (subnet, full exploitation, no
+  rate limit, all classes). Field ROE: restrictive, mirrors the program's published
+  rules (in-scope domains, out-of-scope paths, max request rate, allowed test
+  types, human-gate requirement).
+- **Advisory AND enforced:** The ROE is injected into agent prompts (so they behave,
+  and so Gurshaan can watch them reason *within constraints* — itself a lesson) AND
+  it is a **hard code filter at the executor** — every outbound request is validated
+  against scope/rate rules before it's allowed out, regardless of what the agent
+  "wanted." **Model proposes, governor disposes.** Advisory-only is never enough for
+  real targets; the code is the backstop.
+- **Two-source merge (field):** Gurshaan supplies an ROE AND the system
+  independently derives one from the program's published policy. They merge by
+  taking the **MORE RESTRICTIVE value on every field** (tightest rate limit,
+  smallest scope intersection, most conservative allowed-test list). Disagreement
+  resolves **inward** — can only ever shrink the permitted surface. Two independent
+  derivations of the boundary; if Gurshaan forgot a restriction the model catches
+  it, if the model misread the policy Gurshaan's version catches it.
+  *(Gurshaan's insight: tighter scope = more powerful/legitimate pentest, because a
+  finding inside tight scope is unambiguously valid, whereas sloppy wide scope is
+  often just wandering out of bounds. Constraint sharpens the result.)*
+- **The two failure modes — the load-bearing safety insight (Gurshaan agreed after
+  understanding WHY):** The independent derivation only has value if it can OVERRIDE
+  in exactly the cases where the human is wrong. So:
+  - **Empty scope intersection** (user's ROE and published scope don't overlap):
+    **STOP, show the diff, human resolves deliberately.** Do NOT auto-pick either
+    side. The disagreement is *evidence the user misread scope*. (NOT "default to
+    the user's ROE" — that would make the check do nothing in the only case it
+    matters, like a smoke detector that defers to you about whether there's a fire.)
+  - **No published ROE found / unverifiable:** **Field run REFUSES.** Do NOT fall
+    back to the user-supplied ROE alone. "No published program policy" often means
+    *no authorization to test this target at all* — bug-bounty authorization COMES
+    FROM the program's existence and scope statement. A self-asserted ROE with zero
+    corroboration is indistinguishable from "I typed a hostname I want to hit." This
+    is precisely the default-deny case from §9.
+  - **Cost to the lab: zero.** The lab's ROE is self-authorizing because Gurshaan
+    owns the box (verified by the `labnet` subnet). All this strictness applies
+    ONLY to field mode — only when about to touch someone else's machine.
+
+---
+
+## 14. The Conference Mechanics (consolidated)
+
+Already covered in §7; restating the locked mechanics for build clarity:
+- Fresh panel of ~4–6 roles (Clusterer, 2–3 Prioritizers, Planner, Lead).
+- Append-only shared debate transcript, round-by-round (post → read → revise).
+- Consensus = identical ranked top-3 two rounds running.
+- Cap = 10 rounds; on cap without consensus, Lead decides.
+- Clusters by hypothesis; cross-persona agreement = confidence boost.
+- Weak pile → keep top 3 → FLAG to human → on approval, DEEPEN.
+
+---
+
+## 15. Tech Stack
+
+- **Language:** Python. (Rust/lower-level explicitly rejected — I/O- and
+  inference-bound, not CPU-bound. See §1.)
+- **Agent framework:** **LangGraph.** It models the pipeline as a graph of agent
+  nodes with state passing (which IS the ideators → Conference → attack-pair
+  pipeline), has first-class support for the cyclic deliberation loop (the 10-round
+  Conference is a cyclic graph), and plugs into local Ollama cleanly. Chosen BECAUSE
+  Gurshaan explicitly does not want to do software engineering / build plumbing —
+  the framework does the orchestration so he configures-and-observes.
+  *(CrewAI = too rigid for this custom pipeline shape; AutoGen = conversation-centric
+  and heavier. LangGraph fits best.)*
+- **UI:** FastAPI + simple frontend; live view over WebSocket/SSE.
+- **Containerization:** Docker + Docker Compose for the lab (reusable with
+  Gurshaan's WASM/Docker attack-defense project).
+- **Honest expectation set:** This is still a big system (15 agents, deliberative
+  panel, governor, KB, dual-executor attack layer, web UI). Even framework-assisted
+  and even with code generated for him, there will be irreducible configuration,
+  wiring, and debugging. Gurshaan will be *running and reading* more than *writing*
+  — which suits him — but it is NOT zero-touch.
+
+---
+
+## 16. Build Order
+
+Optimized to get Gurshaan to a *watchable thing* fast, then layer richness. Each
+milestone is a thing that runs. No time pressure was stated — so build each
+milestone *properly* before moving on (real structure, real error handling,
+telemetry baked in from the start). "No time pressure" = "no technical debt."
+
+1. **Skeleton + governor + lab** — project scaffold, Compose lab with ONE
+   vulnerable app (Juice Shop) on `labnet`, the governor/allowlist. Nothing attacks.
+   *See:* lab comes up, governor correctly tags the target as lab-mode.
+2. **One agent, end to end** — a single `{vuln_class, persona}` ideator that recons
+   Juice Shop and emits a structured report to the store. *See:* one agent think,
+   produce a readable finding.
+3. **The pool + several agents** — the adaptive concurrency pool, 2–6 ideators
+   across the matrix. *See:* multiple agents working in batches, reports piling in.
+4. **The Conference** — the fresh panel, deliberation, ranked plans. *See:* the
+   debate transcript unfold and produce prioritized plans.
+5. **The attack pair (lab executor)** — plans executed against Juice Shop,
+   full-send. *See:* the system confirm planted bugs end to end.
+6. **The review UI** — the web dashboard reading the event stream, replayable runs,
+   report views. *See:* the whole thing, comfortably, after-action.
+7. **Knowledge base + research tool**, then
+8. **Field mode** (scoped executor, ROE merge, the gates) **LAST, deliberately,**
+   once the lab system is solid and well-understood. Field mode is the riskiest
+   piece and must sit on a proven base.
+
+Later lab additions: DVWA and WebGoat wired into `docker-compose.yml` (only Juice
+Shop pulled so far).
+
+---
+
+## 17. Environment State (as built during this conversation)
+
+- **Project folder:** `<repo-root>` (Windows, device "<host>").
+- **Python venv:** `.venv` created in the folder; packages installed (langgraph,
+  langchain, langchain-ollama, ollama, fastapi, uvicorn[standard], websockets,
+  httpx, pydantic, pyyaml, psutil, rich, aiosqlite, python-dotenv, beautifulsoup4,
+  python-frontmatter). `requirements.txt` present (may be regenerated by CC).
+- **System tools:** Python 3.12, Git 2.56, Ollama 0.40.14, Docker Desktop 4.98
+  (engine running, WSL2 backend).
+- **Models pulled:** `qwen2.5-coder:7b`, `llama3.1:8b`.
+- **Lab image pulled:** `bkimminich/juice-shop:latest`.
+- **Note:** Python 3.14 is what the venv resolved to for some wheels (cp314 wheels
+  seen in pip output) — verify interpreter version if a package misbehaves.
+
+---
+
+## 18. The Boundaries (stated plainly, so they travel with the project)
+
+These are not optional constraints bolted on — they ARE the architecture, and they
+are what make BugginBaby a legitimate learning tool rather than an attack weapon.
+A build that removes them is building a different, dangerous thing.
+
+1. **Full capability against the lab; disciplined capability against real targets.**
+   The lab (owned by Gurshaan, sealed on `labnet`) gets the full swarm, full
+   exploitation, full speed. Real registered programs get: scoped, human-gated,
+   single-PoC, no-escalation-logic-present field executor.
+2. **Default-deny on unknown targets.** Unknown target → the system does nothing.
+3. **The dual executors are structurally separate.** The field path does not
+   *contain* escalation/ransack logic; safety is capability-absence, not a config
+   flag. External targets can only ever get the field executor.
+4. **The knowledge-base research tool is an on-demand assistant with a real
+   human-pick gate — never a standing autonomous harvester, never auto-ingest.**
+5. **No self-improving offensive loop.** Accumulated findings inform via visible
+   retrieval; they never autonomously compound into harder-hitting automated attacks.
+6. **ROE is code-enforced, two-source, merge-to-stricter; empty-intersection stops,
+   no-ROE-found refuses.**
+
+The learning goal — watching AI reason about security — is fully served by all of
+the above. Nothing Gurshaan actually wants to learn from requires crossing any of
+these lines.
+
+---
+*End of conversation reference. See `DESIGN.md` for the build specification.*

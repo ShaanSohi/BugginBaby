@@ -34,7 +34,7 @@ def _ideate(args) -> int:
     console = Console()
     store = Store(Path(os.environ.get("BUGGINBABY_DATA", "data")))
     try:
-        with LabClient() as client:
+        with LabClient(args.target_url) as client:
             path = ideator.run_ideator(args.target_url, args.vuln_class, args.persona, store=store,
                                        client=client, max_requests=args.max_requests)
     except Refused as e:

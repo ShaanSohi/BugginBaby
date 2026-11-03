@@ -185,7 +185,7 @@ def test_gateway_unreachable_on_non_loopback_addresses(port):
 def test_labclient_reaches_juice_shop_via_gateway():
     from bugginbaby.labclient import LabClient
     ip = labnet_ip(compose_container("juice-shop"))
-    with LabClient() as client:
+    with LabClient(f"http://{ip}:3000/") as client:
         r = client.get(f"http://{ip}:3000/")
     assert r.status == 200 and "OWASP Juice Shop" in r.body
     assert r.endpoint == f"http://127.0.0.1:{_gateway_port()}/"
@@ -194,8 +194,33 @@ def test_labclient_reaches_juice_shop_via_gateway():
 @pytest.mark.parametrize("target", ["http://127.0.0.1:3000/", "http://172.30.0.1:3000/", "http://example.com/"])
 def test_labclient_refuses_non_lab_targets(target):
     from bugginbaby.labclient import LabClient, Refused
-    with LabClient() as client, pytest.raises(Refused):
-        client.get(target)
+    with pytest.raises(Refused):
+        LabClient(target)  # cannot even bind to a non-lab target
+
+
+def test_juice_client_refuses_decoy_url_live():
+    """Per-target invariant, live: the governor says LAB for the decoy, the juice-shop client
+    still refuses it, and nothing reaches the wire."""
+    from bugginbaby.labclient import LabClient, Refused
+    juice, decoy = labnet_ip(compose_container("juice-shop")), labnet_ip(compose_container("decoy"))
+    assert govern(f"http://{decoy}:80/").mode is Mode.LAB
+    wire = _WireRecorder()
+    with LabClient(f"http://{juice}:3000/", transport=wire) as client:
+        with pytest.raises(Refused, match="not this client's target"):
+            client.get(f"http://{decoy}:80/")
+    assert wire.urls == []
+
+
+def test_decoy_client_dials_its_own_gateway_port_only_live():
+    from bugginbaby.labclient import LabClient, Refused
+    juice, decoy = labnet_ip(compose_container("juice-shop")), labnet_ip(compose_container("decoy"))
+    wire = _WireRecorder()
+    with LabClient(f"http://{decoy}:80/", transport=wire) as client:
+        r = client.get(f"http://{decoy}:80/")
+        with pytest.raises(Refused):
+            client.get(f"http://{juice}:3000/")
+    assert r.status == 200 and "decoy target" in r.body
+    assert wire.urls == [f"http://127.0.0.1:{_decoy_port()}/"]
 
 
 class _WireRecorder(httpx.BaseTransport):
@@ -222,7 +247,7 @@ def test_ideate_juice_shop_real_model_dials_only_loopback(tmp_path):
     wire = _WireRecorder()
     store = Store(tmp_path)
     ip = labnet_ip(compose_container("juice-shop"))
-    with LabClient(transport=wire) as client:
+    with LabClient(f"http://{ip}:3000/", transport=wire) as client:
         path = run_ideator(f"http://{ip}:3000/", "broken_access_control", "insider", store=store, client=client)
 
     post = frontmatter.load(path)

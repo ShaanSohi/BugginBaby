@@ -11,6 +11,7 @@ from bugginbaby.labclient import LabClient, Refused
 from bugginbaby.llm import CallStats, LLMError
 from bugginbaby.store import Store
 from tests.fakes import FakeGovern, Recorder, refuse
+from tests.fakes import routes as gateway_routes
 from tests.test_recon import TARGET, site
 
 CANNED = Hypothesis(
@@ -37,7 +38,7 @@ def fake_llm(calls=None, fail=False):
 def setup(tmp_path, govern=None):
     gov = govern or FakeGovern()
     rec = Recorder(site())
-    client = LabClient(govern=gov, transport=httpx.MockTransport(rec))
+    client = LabClient(TARGET, govern=gov, routes=gateway_routes, transport=httpx.MockTransport(rec))
     return Store(tmp_path), client, rec, gov
 
 
@@ -143,7 +144,7 @@ def test_network_error_logged_as_request_event_and_run_completes(tmp_path):
         raise httpx.ReadTimeout("slow")
     store = Store(tmp_path)
     rec = Recorder(site({"/ftp": timeout}))
-    client = LabClient(govern=FakeGovern(), transport=httpx.MockTransport(rec))
+    client = LabClient(TARGET, govern=FakeGovern(), routes=gateway_routes, transport=httpx.MockTransport(rec))
     path = run_ideator(TARGET, "injection", "insider", store=store, client=client, llm=fake_llm(), govern=FakeGovern())
     events = store.events(frontmatter.load(path)["run_id"])
     reqs = [e["payload"] for e in events if e["kind"] == "http_request"]

@@ -6,6 +6,7 @@ import pytest
 from bugginbaby.labclient import LabClient, Refused
 from bugginbaby.recon import observe
 from tests.fakes import FakeGovern, Recorder, refuse
+from tests.fakes import routes as gateway_routes
 
 TARGET = "http://172.30.0.10:3000/"
 
@@ -42,7 +43,7 @@ def site(routes=None):
 def make(routes=None, govern=None):
     rec = Recorder(site(routes))
     gov = govern or FakeGovern()
-    return LabClient(govern=gov, transport=httpx.MockTransport(rec)), rec, gov
+    return LabClient(TARGET, govern=gov, routes=gateway_routes, transport=httpx.MockTransport(rec)), rec, gov
 
 
 def test_recon_extracts_stack_and_paths():
@@ -105,7 +106,7 @@ def test_recon_does_not_follow_offsite_redirects(location):
 
 
 def test_recon_stops_cleanly_on_refusal():
-    gov = FakeGovern(script={n: refuse for n in range(3, 100)})  # lab disappears after 2 requests
+    gov = FakeGovern(script={n: refuse for n in range(4, 100)})  # call 1 = bind; lab gone after 2 requests
     client, rec, _ = make(govern=gov)
     obs = observe(TARGET, client)
     assert len(rec.requests) == 2
@@ -113,7 +114,7 @@ def test_recon_stops_cleanly_on_refusal():
 
 
 def test_recon_root_refused_raises():
-    client, rec, _ = make(govern=lambda t: refuse(t))
+    client, rec, _ = make(govern=FakeGovern(script={n: refuse for n in range(2, 100)}))
     with pytest.raises(Refused):
         observe(TARGET, client)
     assert rec.requests == []
@@ -170,8 +171,8 @@ def test_single_refused_url_does_not_end_recon():
 
 
 def test_three_consecutive_refusals_stop_recon():
-    gov = FakeGovern(script={n: refuse for n in range(2, 100)})  # lab gone after the root
+    gov = FakeGovern(script={n: refuse for n in range(3, 100)})  # call 1 = bind; lab gone after the root
     client, rec, _ = make(govern=gov)
     obs = observe(TARGET, client)
-    assert len(rec.requests) == 1 and len(gov.calls) == 4           # root + 3 refused, then stop
+    assert len(rec.requests) == 1 and len(gov.calls) == 5           # bind + root + 3 refused, then stop
     assert "stopping" in obs.refused[-1]["reason"]

@@ -1,0 +1,50 @@
+# BugginBaby lab. Bring up:  docker compose up -d --wait
+#
+# labnet is SEALED (internal: true): lab apps have no route to the internet or the
+# LAN, so an SSRF in a lab app can't carry a lab run off-box. Sealed networks can't
+# publish ports, so `gateway` (on labnet + edge) forwards loopback-only traffic to
+# the apps for the host-native orchestrator. The governor only ever tags containers
+# labelled bugginbaby.target=true as LAB — the gateway is infrastructure, not a target.
+name: bugginbaby
+
+networks:
+  labnet:
+    name: ${LAB_NETWORK:-labnet}
+    internal: true
+    ipam:
+      config:
+        - subnet: ${LAB_SUBNET:-172.30.0.0/24}
+  edge: {}
+
+services:
+  juice-shop:
+    image: bkimminich/juice-shop@sha256:42843723a7bf4246aa5d63c324978b17ef296ac78434aeddd34c427bfb5853f4  # v20.3.0
+    labels:
+      bugginbaby.target: "true"
+    networks:
+      labnet:
+        ipv4_address: ${JUICESHOP_IP:-172.30.0.10}
+    # No `ports:` — reachable from the host only through the gateway.
+    healthcheck:
+      test: ["CMD", "/nodejs/bin/node", "-e", "require('http').get('http://localhost:3000',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  gateway:
+    image: nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10  # 1.27-alpine
+    networks: [labnet, edge]
+    ports:
+      - "127.0.0.1:${JUICESHOP_HOST_PORT:-3000}:3000"  # loopback only — never the LAN
+    volumes:
+      - ./lab/gateway.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      juice-shop:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "3000"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped

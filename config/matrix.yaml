@@ -1,0 +1,100 @@
+# The {vuln_class x persona} matrix (DESIGN §4, CHAT_REFERENCE §3-4).
+# vuln class = WHAT the ideator hunts; persona = HOW it thinks. Briefs are injected into the
+# ideator's system prompt verbatim — keep them technical and model-agnostic.
+
+vuln_classes:
+  broken_access_control:
+    name: Broken access control
+    brief: >-
+      IDOR, horizontal/vertical privilege escalation, forced browsing. Look for object
+      identifiers in routes or bodies (sequential ids, emails, basket/order ids), admin or
+      role-gated routes reachable without the role, and endpoints whose authorization is
+      enforced only client-side (SPA route guards).
+  injection:
+    name: Injection
+    brief: >-
+      SQLi, NoSQLi, command and template injection. Look for parameters that reach a query
+      or interpreter: search/filter params, login fields, ids concatenated into queries,
+      verbose database errors, ORM or driver fingerprints in responses.
+  auth_session:
+    name: Authentication / session
+    brief: >-
+      Weak or forgeable tokens (JWT alg/none, weak secrets), session fixation, missing
+      expiry or revocation, credential handling flaws, user enumeration via login/reset
+      responses, password-change flows that skip the current password.
+  ssrf:
+    name: SSRF / request forgery
+    brief: >-
+      Server-side fetches of user-supplied URLs (image/profile URL import, webhooks, PDF
+      or preview generation, URL parameters), and CSRF-style forgery where state-changing
+      requests lack origin/token checks.
+  xss_client_side:
+    name: XSS / client-side
+    brief: >-
+      Reflected, stored and DOM XSS. Look for user content rendered back (reviews,
+      feedback, profile fields, search echo), Angular sanitizer bypasses
+      (bypassSecurityTrust*), missing or weak CSP, and dangerous sinks in the bundle.
+  security_misconfiguration:
+    name: Security misconfiguration
+    brief: >-
+      Exposed admin or debug surfaces, directory listings, default credentials, verbose
+      errors and stack traces, framework/version disclosure, permissive CORS, missing
+      security headers, backup or config files left in served directories.
+  business_logic:
+    name: Business-logic abuse
+    brief: >-
+      Rules the application assumes but does not enforce: negative or fractional
+      quantities, coupon stacking or replay, skipping checkout steps, price or wallet
+      manipulation, race conditions on balances and limits.
+  file_path_upload:
+    name: File handling / path traversal / upload
+    brief: >-
+      Unrestricted upload, content-type or extension check bypass, ../ traversal, null
+      byte or encoding tricks on file paths, LFI, file listings that expose files the
+      filter is supposed to hide.
+  sensitive_data_crypto:
+    name: Sensitive data exposure / crypto failures
+    brief: >-
+      Secrets or PII in responses, tokens in URLs, weak or missing hashing/encryption,
+      predictable identifiers, information leakage in errors, exposed backups or keys.
+
+personas:
+  insider:
+    name: Insider
+    brief: >-
+      Assumes knowledge of the system and abuses legitimate access and trust boundaries:
+      what can an authenticated, ordinary user reach that belongs to someone else or to a
+      higher role?
+  follow_the_money:
+    name: Follow-the-money
+    brief: >-
+      Targets anything with value: payment, basket, wallet, coupons, orders, membership,
+      privilege. Asks where money or entitlement changes hands and what is trusted there.
+  brute_force_assumptions:
+    name: Brute-force-assumptions
+    brief: >-
+      Distrusts every validation and tests edges relentlessly: boundaries, types, missing
+      fields, extra fields, repeated requests. Assumes each check is client-side until
+      proven otherwise.
+  naive_developer_mirror:
+    name: Naive-developer-mirror
+    brief: >-
+      Reasons about what a rushed or junior developer got wrong: copy-pasted routes,
+      forgotten auth middleware, debug leftovers, string-concatenated queries, TODO-grade
+      error handling.
+  recon_maximalist:
+    name: Recon-maximalist
+    brief: >-
+      Obsessive mapper: forgotten endpoints, stale features, debug routes, files referenced
+      in robots.txt or bundles, anything reachable that the UI never links to.
+  chaos_fuzzer:
+    name: Chaos / fuzzer
+    brief: >-
+      Pokes with unexpected input and follows the weird response rather than a theory:
+      odd status codes, inconsistent errors between similar endpoints, responses that leak
+      internals when malformed.
+  social_engineer:
+    name: Social-engineer-mindset
+    brief: >-
+      Focuses on human workflows that assume a trusting user: password reset, security
+      questions, account recovery, invite/onboarding, feedback and support channels.

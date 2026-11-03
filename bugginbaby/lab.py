@@ -2,7 +2,7 @@
 import json
 import subprocess
 from dataclasses import dataclass
-from ipaddress import IPv4Address, IPv4Interface, IPv4Network
+from ipaddress import IPv4Address, IPv4Network
 
 TARGET_LABEL = "bugginbaby.target=true"  # set on vulnerable apps only, never on lab infrastructure
 
@@ -22,6 +22,15 @@ def _docker(run, *args: str) -> str:
     return result.stdout
 
 
+def _sealed_ip(container: dict, network: str) -> IPv4Address | None:
+    """A target's labnet IP, only if labnet is its ONLY network and it publishes no ports."""
+    networks = container["NetworkSettings"]["Networks"]
+    if set(networks) != {network} or container["HostConfig"]["PortBindings"]:
+        return None
+    ip = networks[network]["IPAddress"]
+    return IPv4Address(ip) if ip else None
+
+
 def inspect_labnet(name: str, run=subprocess.run) -> LabNet | None:
     """Return the lab network's facts, or None if anything about it can't be established."""
     try:
@@ -32,12 +41,9 @@ def inspect_labnet(name: str, run=subprocess.run) -> LabNet | None:
         v4 = [IPv4Network(c["Subnet"]) for c in net["IPAM"]["Config"] if ":" not in c["Subnet"]]
         if len(v4) != 1 or not isinstance(net["Internal"], bool):
             return None
-        target_ids = set(_docker(run, "ps", "-q", "--no-trunc", "--filter", f"label={TARGET_LABEL}").split())
-        ips = frozenset(
-            IPv4Interface(c["IPv4Address"]).ip
-            for cid, c in (net.get("Containers") or {}).items()
-            if cid in target_ids and c.get("IPv4Address")
-        )
+        ids = _docker(run, "ps", "-q", "--no-trunc", "--filter", f"label={TARGET_LABEL}").split()
+        containers = json.loads(_docker(run, "inspect", *ids)) if ids else []
+        ips = frozenset(ip for c in containers if (ip := _sealed_ip(c, name)))
         return LabNet(subnet=v4[0], internal=net["Internal"], target_ips=ips)
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, IndexError, AttributeError):
         return None

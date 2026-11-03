@@ -55,7 +55,7 @@ def test_refuse_outside_subnet(target):
 
 @pytest.mark.parametrize("target", ["172.30.0.0", "172.30.0.1", "172.30.0.255", "172.30.0.11"])
 def test_refuse_in_subnet_non_target(target):
-    # .1 is the Docker bridge gateway = the host side; .11 could be the nginx gateway.
+    # .1 is the Docker bridge gateway = the host side; .11 is an unlabelled container.
     assert_refused(decide(target, SETTINGS, LABNET))
 
 
@@ -113,42 +113,64 @@ def test_lab_decision_carries_canonical_url(target, url):
 
 # --- inspect_labnet(): reading live facts from Docker ------------------------
 
-NET_ID_TARGET = "a" * 64
-NET_ID_OTHER = "b" * 64
+ID_JUICE = "a" * 64
 NETWORK_JSON = json.dumps([{
     "Name": "labnet",
     "Internal": True,
     "IPAM": {"Config": [{"Subnet": "172.30.0.0/24", "Gateway": "172.30.0.1"}]},
-    "Containers": {
-        NET_ID_TARGET: {"Name": "juice-shop", "IPv4Address": "172.30.0.10/24"},
-        NET_ID_OTHER: {"Name": "gateway", "IPv4Address": "172.30.0.11/24"},
-    },
 }])
 
 
-def fake_run(network_out=NETWORK_JSON, ps_out=NET_ID_TARGET + "\n", rc=0):
+def container(cid=ID_JUICE, networks=None, ports=None):
+    """Shape of one `docker inspect <container>` entry (fields the governor reads)."""
+    return {
+        "Id": cid,
+        "HostConfig": {"PortBindings": ports or {}},
+        "NetworkSettings": {"Networks": networks or {"labnet": {"IPAddress": "172.30.0.10"}}},
+    }
+
+
+def fake_run(network_out=NETWORK_JSON, ps_out=ID_JUICE + "\n", containers=None, rc=0):
+    containers_out = json.dumps(containers if containers is not None else [container()])
+
     def run(cmd, **kwargs):
-        out = network_out if cmd[:3] == ["docker", "network", "inspect"] else ps_out
+        out = {"network": network_out, "ps": ps_out, "inspect": containers_out}[cmd[1]]
         return subprocess.CompletedProcess(cmd, rc, stdout=out, stderr="")
     return run
 
 
-def test_inspect_parses_and_filters_targets():
+def test_inspect_parses_labelled_targets():
     net = inspect_labnet("labnet", run=fake_run())
     assert net == LabNet(IPv4Network("172.30.0.0/24"), True, frozenset({JUICE}))
+
+
+def test_inspect_no_labelled_targets_means_none_attached():
+    net = inspect_labnet("labnet", run=fake_run(ps_out=""))
+    assert net is not None and net.target_ips == frozenset()
+
+
+@pytest.mark.parametrize("unsealed", [
+    container(networks={"labnet": {"IPAddress": "172.30.0.10"}, "bugginbaby_edge": {"IPAddress": "172.18.0.3"}}),
+    container(networks={"labnet": {"IPAddress": "172.30.0.10"}, "bridge": {"IPAddress": "172.17.0.2"}}),
+    container(ports={"3000/tcp": [{"HostIp": "0.0.0.0", "HostPort": "3000"}]}),
+    container(networks={"labnet": {"IPAddress": ""}}),  # not attached
+])
+def test_inspect_excludes_unsealed_targets(unsealed):
+    """A labelled app that can reach another network or is published is not a sealed lab target."""
+    net = inspect_labnet("labnet", run=fake_run(containers=[unsealed]))
+    assert net is not None and net.target_ips == frozenset()
 
 
 def test_inspect_decodes_docker_output_as_utf8():
     """Docker emits UTF-8; on Windows the default codepage is cp1252. A non-ASCII byte in
     the output (Juice Shop's labels contain curly quotes) must not make the lab unreadable."""
     import sys
-    net = json.loads(NETWORK_JSON)
-    net[0]["Labels"] = {"created": "”2026”"}
-    outputs = {"network": json.dumps(net, ensure_ascii=False), "ps": NET_ID_TARGET}
+    c = container()
+    c["Config"] = {"Labels": {"created": "”2026”"}}
+    outputs = {"network": NETWORK_JSON, "ps": ID_JUICE, "inspect": json.dumps([c], ensure_ascii=False)}
 
     def utf8_docker(cmd, **kwargs):  # real subprocess, real decoding, with lab.py's kwargs
-        text = outputs["network" if cmd[1] == "network" else "ps"]
-        script = f"import sys; sys.stdout.buffer.write({text.encode('utf-8')!r})"
+        script = f"import sys; sys.stdout.buffer.write({outputs[cmd[1]].encode('utf-8')!r})"
         return subprocess.run([sys.executable, "-c", script], **kwargs)
 
     assert inspect_labnet("labnet", run=utf8_docker) == LabNet(IPv4Network("172.30.0.0/24"), True, frozenset({JUICE}))
@@ -167,7 +189,8 @@ def raising(exc):
     fake_run(network_out="not json"),
     fake_run(network_out="[]"),
     fake_run(network_out=json.dumps([{"Name": "labnet"}])),   # missing keys
-    fake_run(network_out=json.dumps([{"Internal": True, "IPAM": {"Config": []}, "Containers": {}}])),
+    fake_run(network_out=json.dumps([{"Internal": True, "IPAM": {"Config": []}}])),
+    fake_run(containers=[{"Id": ID_JUICE}]),                  # container JSON missing keys
 ])
 def test_inspect_returns_none_when_docker_fails(run):
     assert inspect_labnet("labnet", run=run) is None

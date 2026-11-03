@@ -78,11 +78,37 @@ def test_refuse_ip_not_attached():
     "http://127.0.0.1:3000",
     "ftp://172.30.0.10/",                  # non-http scheme
     "http://172.30.0.10:notaport/",
+    "http://172.30.0.10:99999/",
     "",
     "   ",
+    # Parser-differential bypasses: urlsplit says 172.30.0.10, curl/WHATWG connect to evil.*
+    "http://evil.invalid\\@172.30.0.10:3000/",
+    "http://evil.com:80\\@172.30.0.10/",
+    "http://evil.com%40@172.30.0.10/",
+    "http://evil.com;@172.30.0.10/",
+    "http://evil.com,@172.30.0.10/",
+    "http://evil.com\t@172.30.0.10/",
+    "http://user@172.30.0.10/",            # any userinfo at all
+    "http://172.30.0.10\\.evil.com/",
+    " http://172.30.0.10/ ",               # surrounding whitespace parses differently per client
+    "http://172.30.0.10?x=1",              # query/fragment straight after host
 ])
 def test_refuse_malformed_and_tricky_targets(target):
-    assert_refused(decide(target, SETTINGS, LABNET))
+    d = decide(target, SETTINGS, LABNET)
+    assert_refused(d)
+    assert d.url is None
+
+
+@pytest.mark.parametrize("target, url", [
+    ("http://172.30.0.10:3000/rest/products?q=1", "http://172.30.0.10:3000/rest/products?q=1"),
+    ("https://172.30.0.10", "https://172.30.0.10/"),
+    ("HTTP://172.30.0.10/", "http://172.30.0.10/"),
+    ("172.30.0.10", None),  # bare IP: classified, but no URL to hand an executor
+])
+def test_lab_decision_carries_canonical_url(target, url):
+    d = decide(target, SETTINGS, LABNET)
+    assert d.mode is Mode.LAB
+    assert d.url == url
 
 
 # --- inspect_labnet(): reading live facts from Docker ------------------------

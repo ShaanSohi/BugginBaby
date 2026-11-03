@@ -755,4 +755,87 @@ bypass of `get()`), **ignores proxy env vars**, and **never auto-follows redirec
 
 ---
 
+## 21. BUILD LOG — Milestone 2 COMPLETE (merged to main locally)
+
+Branch `m2-one-ideator` (10 commits) → merged to `main` locally. All four must-pass
+gates green; no Critical review findings.
+
+### Test counts (fresh teardown + rebuild)
+- Unit: **205 passed.**
+- Live (lab, no model): **20 passed.**
+- End-to-end with the real model: **1 passed** (75s final run, 2m17s first) — blocking gate.
+- **Invariant confirmed:** all 25 logged requests → `127.0.0.1:3000`, none → `172.30.0.10`.
+  The e2e test records what was actually sent at the network layer and checks the log
+  matches it exactly.
+
+### The four gates
+1. **E2e with real model** — passed (above).
+2. **Structural test — changed BAN-LIST → ALLOW-LIST** (each file gets a fixed list of
+   allowed imports). Reviewer showed the ban-list missed `ftplib`, `smtplib`,
+   `os.system`, etc. 15 planted rogue files (each a different way to open a network
+   path) all caught. Also limits `subprocess` to `lab.py`.
+3. **Remove-any-safeguard-goes-red** — removed each of 11 safeguards one at a time; a
+   test failed every time (re-run governor, loopback check, proxy-setting pin, proxies
+   honoured, auto-redirects, bypass `get()`, one-shot permit, missing-endpoint check,
+   exact-URL match, GET-only, narrow network-error catch). First sweep exposed **4
+   safeguards nothing pinned individually → tests added.** None removed/weakened.
+4. **Loopback binding** — two live checks: OS socket table AND actually trying to
+   connect on this PC's non-loopback addresses. A container published on `0.0.0.0`
+   went red on both and was reachable on the real LAN address `10.27.0.184`. Real
+   gateway passes both. Governor refuses everything behind any gateway Docker reports
+   on anything but `127.0.0.1`.
+
+### Independent review (no Critical; all fixed with failing-first tests)
+- One bad URL ended recon (a malformed link made the run look like the lab went down).
+  Now logged without being fetched; recon stops only after 3 refusals in a row.
+- A network error crashed the run (one timeout aborted everything). Now a recorded
+  result; the run continues.
+- Structural test was a ban-list → now an allow-list (gate 2).
+
+### Platform finding (Windows)
+Windows reports the Docker listener's state **UNRELIABLY** — 35/40 samples showed
+closed/missing while it was actually listening. A state-based check could pass even
+with a `0.0.0.0` listener. FIX: loopback tests ignore socket state and verify by
+**actually connecting** (strictly stronger). (Same Windows family as curly-quotes +
+UTF-16 — on Windows, verify behavior, never trust reported state.)
+
+### Reasoning quality (the learning payload — works, visible, varies by pair)
+- **Security-misconfig / recon-maximalist:** found the real exposed `/ftp` directory
+  listing via `robots.txt` — a genuine Juice Shop weakness, legit reasoning.
+- **Broken-access-control / insider:** treated "readable without login" as
+  access-control and cited a mangled path — a 7B-model limitation. This is the system
+  **working as designed** (watch a model reason imperfectly) and is exactly what the
+  **Milestone 4 Conference** exists to catch.
+
+### Unprompted calls (approved)
+- Loopback tests ignore socket state (strictly stronger).
+- Proxy test uses a real local server + real connection code (a fake connection
+  wouldn't catch the regression).
+- Gateway ports come from Docker's actual bindings, not requested ones.
+- A no-port URL uses the scheme default and is refused — `https://172.30.0.10/` was LAB
+  in M1, now REFUSE (a tightening).
+- Labels re-read from each container, not trusted from Docker's filter.
+- Added store readers + a filename guard (`runs()`, `reports()`, agent-name validation).
+- Probe snippets strip HTML so the `/ftp` listing is visible, not page boilerplate.
+- Structural test also limits `subprocess` to `lab.py`.
+- Silenced langsmith's Python 3.14 deprecation warning.
+
+### Deferred — TWO TO TRACK INTO MILESTONE 3
+1. **Port verification:** `LabClient` checks the endpoint is loopback but NOT that the
+   port is the gateway's (the governor is the only port check). Fine with one target;
+   M3 adds more targets/gateways on different loopback ports → `LabClient` should verify
+   the correct gateway port per target. **PUT IN THE M3 PLAN.**
+2. **`sqlite3` → `aiosqlite` swap** comes due in M3 (the pool's concurrency makes async
+   storage worth it).
+
+Other deferred (minor, correct to defer): Ollama address unvalidated + Ollama client
+honours proxies (this is MODEL traffic, OUTSIDE the target invariant); body-size cap
+applied after decompression; per-read timeout allows slow-drip; model text not escaped
+in the Markdown copy (SQLite is authoritative); cookies persist but only ever to
+`127.0.0.1`; long Windows folder names from long target paths; a caller could pass
+`LabClient` a different governor (production never does; a test could forbid it).
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

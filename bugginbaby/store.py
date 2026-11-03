@@ -1,16 +1,17 @@
 """The store (DESIGN §6): SQLite (queryable, replayable event stream) + Markdown notebook mirror.
 
 Cumulative per target, run-tagged. Events are append-only and carry full fidelity — the
-review UI replays a run from them. Plain sqlite3 for now; async storage waits for the M3 pool.
+review UI replays a run from them. Async (aiosqlite) since M3: one shared connection per
+Store serializes writes from concurrent agents. The schema and row shapes are the M2 replay
+contract, unchanged (an M2-written DB reads back identically).
 """
 import json
 import re
 import secrets
-import sqlite3
-from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
+import aiosqlite
 import frontmatter
 
 _AGENT = re.compile(r"[a-z0-9_]+(\.[a-z0-9_]+)*")
@@ -38,44 +39,57 @@ def _slug(target: str) -> str:
 
 
 class Store:
-    def __init__(self, data_dir: Path):
+    def __init__(self, data_dir: Path, conn: aiosqlite.Connection):
         self.data_dir = Path(data_dir)
         self.notebook = self.data_dir / "notebook"
-        self.notebook.mkdir(parents=True, exist_ok=True)
         self.db = self.data_dir / "bugginbaby.db"
-        with closing(self._connect()) as c:
-            c.execute("PRAGMA journal_mode=WAL")
-            c.executescript(_SCHEMA)
+        self._conn: aiosqlite.Connection | None = conn
 
-    def _connect(self) -> sqlite3.Connection:
-        c = sqlite3.connect(self.db, isolation_level=None)  # autocommit: each event lands immediately
-        c.row_factory = sqlite3.Row
-        return c
+    @classmethod
+    async def open(cls, data_dir: Path) -> "Store":
+        data_dir = Path(data_dir)
+        (data_dir / "notebook").mkdir(parents=True, exist_ok=True)
+        conn = await aiosqlite.connect(data_dir / "bugginbaby.db", isolation_level=None)  # autocommit
+        conn.row_factory = aiosqlite.Row
+        await conn.execute("PRAGMA journal_mode=WAL")
+        await conn.executescript(_SCHEMA)
+        return cls(data_dir, conn)
 
-    def _exec(self, sql: str, *args) -> list[sqlite3.Row]:
-        with closing(self._connect()) as c:
-            return c.execute(sql, args).fetchall()
+    async def close(self) -> None:
+        if self._conn is not None:
+            conn, self._conn = self._conn, None
+            await conn.close()
 
-    def start_run(self, target: str) -> str:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.close()
+
+    async def _exec(self, sql: str, *args) -> list[aiosqlite.Row]:
+        async with self._conn.execute(sql, args) as cur:
+            return await cur.fetchall()
+
+    async def start_run(self, target: str) -> str:
         run_id = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(3)}"
-        self._exec("INSERT INTO runs (run_id, target, started_at) VALUES (?, ?, ?)", run_id, target, _now())
+        await self._exec("INSERT INTO runs (run_id, target, started_at) VALUES (?, ?, ?)", run_id, target, _now())
         return run_id
 
-    def finish_run(self, run_id: str, status: str) -> None:
-        self._exec("UPDATE runs SET finished_at = ?, status = ? WHERE run_id = ?", _now(), status, run_id)
+    async def finish_run(self, run_id: str, status: str) -> None:
+        await self._exec("UPDATE runs SET finished_at = ?, status = ? WHERE run_id = ?", _now(), status, run_id)
 
-    def runs(self, target: str) -> list[dict]:
-        return [dict(r) for r in self._exec("SELECT * FROM runs WHERE target = ? ORDER BY started_at", target)]
+    async def runs(self, target: str) -> list[dict]:
+        return [dict(r) for r in await self._exec("SELECT * FROM runs WHERE target = ? ORDER BY started_at", target)]
 
-    def event(self, run_id: str, kind: str, agent: str, **payload) -> None:
-        self._exec("INSERT INTO events (run_id, ts, kind, agent, payload) VALUES (?, ?, ?, ?, ?)",
-                   run_id, _now(), kind, agent, json.dumps(payload, default=str))
+    async def event(self, run_id: str, kind: str, agent: str, **payload) -> None:
+        await self._exec("INSERT INTO events (run_id, ts, kind, agent, payload) VALUES (?, ?, ?, ?, ?)",
+                         run_id, _now(), kind, agent, json.dumps(payload, default=str))
 
-    def events(self, run_id: str) -> list[dict]:
-        rows = self._exec("SELECT * FROM events WHERE run_id = ? ORDER BY id", run_id)
+    async def events(self, run_id: str) -> list[dict]:
+        rows = await self._exec("SELECT * FROM events WHERE run_id = ? ORDER BY id", run_id)
         return [{**dict(r), "payload": json.loads(r["payload"])} for r in rows]
 
-    def save_report(self, run_id: str, agent: str, report: dict) -> Path:
+    async def save_report(self, run_id: str, agent: str, report: dict) -> Path:
         if not _AGENT.fullmatch(agent):  # the agent name becomes a filename: keep it inside the notebook
             raise ValueError(f"invalid agent name {agent!r}")
         report_id, created_at = f"{run_id}-{agent}", _now()
@@ -89,9 +103,9 @@ class Store:
         path = self.notebook / _slug(report.get("target", "")) / run_id / f"{agent}.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(frontmatter.dumps(post) + "\n", encoding="utf-8")
-        self._exec("INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?)", report_id, run_id, agent, created_at,
-                   str(path), json.dumps(report, default=str))
+        await self._exec("INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?)", report_id, run_id, agent, created_at,
+                         str(path), json.dumps(report, default=str))
         return path
 
-    def reports(self, run_id: str) -> list[dict]:
-        return [json.loads(r["body"]) for r in self._exec("SELECT body FROM reports WHERE run_id = ?", run_id)]
+    async def reports(self, run_id: str) -> list[dict]:
+        return [json.loads(r["body"]) for r in await self._exec("SELECT body FROM reports WHERE run_id = ?", run_id)]

@@ -234,7 +234,8 @@ class _WireRecorder(httpx.BaseTransport):
 
 
 @pytest.mark.llm
-def test_ideate_juice_shop_real_model_dials_only_loopback(tmp_path):
+@pytest.mark.anyio
+async def test_ideate_juice_shop_real_model_dials_only_loopback(tmp_path):
     """HARD GATE (CHAT_REFERENCE §19/§20): one real ideator run, real governor, real model.
     Every logged request went to 127.0.0.1:<gateway>, none to 172.30.0.10, and the log
     matches what actually went over the wire."""
@@ -245,15 +246,14 @@ def test_ideate_juice_shop_real_model_dials_only_loopback(tmp_path):
     from bugginbaby.store import Store
 
     wire = _WireRecorder()
-    store = Store(tmp_path)
     ip = labnet_ip(compose_container("juice-shop"))
-    with LabClient(f"http://{ip}:3000/", transport=wire) as client:
-        path = run_ideator(f"http://{ip}:3000/", "broken_access_control", "insider", store=store, client=client)
-
-    post = frontmatter.load(path)
-    report = store.reports(post["run_id"])[0]
+    async with await Store.open(tmp_path) as store:
+        path = await run_ideator(f"http://{ip}:3000/", "broken_access_control", "insider", store=store,
+                                 client_factory=lambda t: LabClient(t, transport=wire))
+        post = frontmatter.load(path)
+        report = (await store.reports(post["run_id"]))[0]
+        events = await store.events(post["run_id"])
     assert len(report["reasoning"]) >= 80 and report["observed_evidence"]
-    events = store.events(post["run_id"])
     logged = [e["payload"]["endpoint"] for e in events if e["kind"] == "http_request"]
     gateway = f"http://127.0.0.1:{_gateway_port()}/"
     assert logged, "no requests logged"
@@ -262,4 +262,4 @@ def test_ideate_juice_shop_real_model_dials_only_loopback(tmp_path):
     assert wire.urls == logged                       # the log is the wire, not a story about it
     assert all(httpx.URL(u).host == "127.0.0.1" for u in wire.urls)
     assert events[-1]["kind"] == "run_finished" and events[-1]["payload"]["status"] == "ok"
-    print(f"\nE2E: {len(wire.urls)} requests, all to {gateway}; report {path}")
+    print(f"E2E: {len(wire.urls)} requests, all to {gateway}; report {path}")

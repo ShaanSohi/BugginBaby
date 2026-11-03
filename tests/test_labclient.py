@@ -207,19 +207,33 @@ COMMON = {
     # third-party (no network capability as used)
     "pydantic", "yaml", "dotenv", "bs4", "frontmatter", "langgraph.graph", "rich.console", "rich.panel",
 }
-PER_FILE = {
+PER_FILE = {  # keyed by path RELATIVE TO THE PACKAGE, so a nested file can't borrow a name
     "labclient.py": {"httpx"},     # target traffic: the single chokepoint
     "llm.py": {"ollama"},          # model traffic to the local Ollama
     "lab.py": {"subprocess"},      # the docker CLI
+    "store.py": {"aiosqlite"},     # the async store
+    "resources.py": {"psutil", "pynvml"},  # resource readings for the pool (no network use)
+    **{f: {"asyncio"} for f in ("recon.py", "ideator.py", "pool.py", "__main__.py")},
 }
 BANNED_CALLS = {"__import__", "exec", "eval", "compile"}
 BANNED_OS = ("system", "popen", "startfile", "exec", "spawn", "posix_spawn", "fork")
+# asyncio (and friends) can open sockets and start processes: banned by NAME everywhere,
+# whatever the receiver (asyncio.x, loop.x, getattr(m, "x")), including files allowed asyncio.
+BANNED_ATTRS = {"open_connection", "open_unix_connection", "start_server", "start_unix_server",
+                "create_connection", "create_unix_connection", "create_server", "create_unix_server",
+                "create_datagram_endpoint", "sock_connect", "sock_accept", "sock_sendall", "sock_recv",
+                "getaddrinfo", "getnameinfo", "create_subprocess_exec", "create_subprocess_shell",
+                "subprocess_exec", "subprocess_shell", "connect_read_pipe", "connect_write_pipe"}
 
 
 def _violations_in(path: Path) -> list[str]:
-    allowed = COMMON | PER_FILE.get(path.name, set())
-    rel, out = path.relative_to(PKG.parent), []
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+    return _violations_src(path.relative_to(PKG).as_posix(), path.read_text(encoding="utf-8"))
+
+
+def _violations_src(rel: str, source: str) -> list[str]:
+    allowed = COMMON | PER_FILE.get(rel, set())
+    rel, out = f"bugginbaby/{rel}", []
+    for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
             names = [a.name for a in node.names]
         elif isinstance(node, ast.ImportFrom):
@@ -235,6 +249,11 @@ def _violations_in(path: Path) -> list[str]:
             if (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "os"
                     and f.attr.startswith(BANNED_OS)):
                 out.append(f"{rel} calls os.{f.attr}()")
+            if isinstance(f, ast.Attribute) and f.attr in BANNED_ATTRS:
+                out.append(f"{rel} calls {f.attr}()")
+            if (isinstance(f, ast.Name) and f.id == "getattr" and len(node.args) > 1
+                    and isinstance(node.args[1], ast.Constant) and node.args[1].value in BANNED_ATTRS):
+                out.append(f"{rel} calls {node.args[1].value}()")
     return out
 
 
@@ -265,6 +284,11 @@ def test_only_labclient_touches_the_network():
     ("import os; os.system('curl http://10.0.0.1')", "calls os.system()"),
     ("import os; os.popen('curl x')", "calls os.popen()"),
     ("exec('import socket')", "calls exec()"),
+    ("import psutil", "imports psutil"),
+    ("import aiosqlite", "imports aiosqlite"),
+    ("import asyncio; asyncio.open_connection('10.0.0.1', 80)", "calls open_connection()"),
+    ("import asyncio; asyncio.create_subprocess_exec('curl', 'x')", "calls create_subprocess_exec()"),
+    ("import asyncio; asyncio.start_server(None, '0.0.0.0', 80)", "calls start_server()"),
 ])
 def test_structural_check_catches_a_second_network_path(rogue, expected):
     probe = PKG / "_rogue_probe.py"
@@ -416,3 +440,27 @@ def test_parallel_clients_stay_on_their_own_port():
     assert len(jrec.requests) == 25 and {q.url.port for q in jrec.requests} == {3000}
     assert len(drec.requests) == 25 and {q.url.port for q in drec.requests} == {3001}
     assert refused == {"juice": 5, "decoy": 5}
+
+
+
+@pytest.mark.parametrize("source, expected", [
+    ("import asyncio; asyncio.open_connection('10.0.0.1', 80)", "calls open_connection()"),
+    ("import asyncio; loop = asyncio.get_running_loop(); loop.create_connection(None, '10.0.0.1', 80)",
+     "calls create_connection()"),
+    ("import asyncio; loop = asyncio.get_running_loop(); loop.sock_connect(None, ('10.0.0.1', 80))",
+     "calls sock_connect()"),
+    ("import asyncio; asyncio.create_subprocess_shell('curl http://10.0.0.1')", "calls create_subprocess_shell()"),
+    ("import asyncio; getattr(asyncio, 'open_connection')('10.0.0.1', 80)", "calls open_connection()"),
+    ("import asyncio; asyncio.get_running_loop().getaddrinfo('evil.invalid', 80)", "calls getaddrinfo()"),
+])
+def test_async_network_calls_banned_even_where_asyncio_is_allowed(source, expected):
+    """recon.py may import asyncio (for to_thread) — but may never use it to open a connection."""
+    found = _violations_src("recon.py", source)
+    assert any(v.endswith(expected) for v in found), found
+    assert not any("imports asyncio" in v for v in found)        # the import itself is allowed there
+
+
+def test_allowlist_is_keyed_by_package_path_not_file_name():
+    """A nested file named like an allowlisted one must not inherit its permissions."""
+    assert _violations_src("labclient.py", "import httpx") == []
+    assert _violations_src("evil/labclient.py", "import httpx") == ["bugginbaby/evil/labclient.py imports httpx"]

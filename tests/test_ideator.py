@@ -6,13 +6,15 @@ import pytest
 
 from bugginbaby import __main__ as cli
 from bugginbaby import ideator
-from bugginbaby.ideator import Hypothesis, build_ideator, load_matrix, run_ideator
+from bugginbaby.ideator import Hypothesis, build_ideator, ideate, load_matrix, run_ideator
 from bugginbaby.labclient import LabClient, Refused
 from bugginbaby.llm import CallStats, LLMError
 from bugginbaby.store import Store
 from tests.fakes import FakeGovern, Recorder, refuse
 from tests.fakes import routes as gateway_routes
 from tests.test_recon import TARGET, site
+
+pytestmark = pytest.mark.anyio
 
 CANNED = Hypothesis(
     observed_evidence=["main.js references /api/Users", "GET /api/Users returned 401 with an Express error page"],
@@ -31,49 +33,54 @@ def fake_llm(calls=None, fail=False):
             calls.append((role, system, user, schema))
         if fail:
             raise LLMError("model output failed schema twice")
-        return CANNED, CallStats(role, "ollama", "fake-model", 12.0, 100, 50, 1)
+        return CANNED, CallStats(role, "ollama", "fake-model", 12.0, 100, 50, 1, 9.0, 3.0)
     return llm
 
 
-def setup(tmp_path, govern=None):
-    gov = govern or FakeGovern()
-    rec = Recorder(site())
-    client = LabClient(TARGET, govern=gov, routes=gateway_routes, transport=httpx.MockTransport(rec))
-    return Store(tmp_path), client, rec, gov
+@pytest.fixture
+async def store(tmp_path):
+    s = await Store.open(tmp_path)
+    yield s
+    await s.close()
 
 
-def run(tmp_path, llm=None, **kw):
-    store, client, rec, gov = setup(tmp_path)
-    path = run_ideator(TARGET, "broken_access_control", "insider", store=store, client=client,
-                       llm=llm or fake_llm(), govern=gov, **kw)
+def client_for(rec, govern=None):
+    return LabClient(TARGET, govern=govern or FakeGovern(), routes=gateway_routes, transport=httpx.MockTransport(rec))
+
+
+async def run(store, llm=None, routes=None, **kw):
+    rec = Recorder(site(routes))
+    gov = FakeGovern()
+    path = await run_ideator(TARGET, "broken_access_control", "insider", store=store,
+                             client_factory=lambda t: client_for(rec, gov), llm=llm or fake_llm(), govern=gov, **kw)
     return path, store, rec
 
 
-def test_ideator_end_to_end_fake(tmp_path):
-    path, store, rec = run(tmp_path)
+async def test_ideator_end_to_end_fake(store, tmp_path):
+    path, store, rec = await run(store)
     post = frontmatter.load(path)
     assert (post["vuln_class"], post["persona"], post["confidence"], post["model"]) == \
         ("broken_access_control", "insider", 0.55, "fake-model")
     assert "## Reasoning" in post.content and CANNED.reasoning in post.content
-    run_id = post["run_id"]
-    kinds = [e["kind"] for e in store.events(run_id)]
+    events = await store.events(post["run_id"])
+    kinds = [e["kind"] for e in events]
     assert kinds[:2] == ["run_started", "governor_decision"]
     assert kinds[-4:] == ["recon_complete", "llm_call", "report_saved", "run_finished"]
     assert kinds.count("http_request") == len(rec.requests) > 0
-    assert store.events(run_id)[-1]["payload"]["status"] == "ok"
+    assert events[-1]["payload"]["status"] == "ok"
 
 
-def test_every_logged_request_dialled_loopback_only(tmp_path):
-    path, store, _ = run(tmp_path)
-    reqs = [e["payload"] for e in store.events(frontmatter.load(path)["run_id"]) if e["kind"] == "http_request"]
+async def test_every_logged_request_dialled_loopback_only(store, tmp_path):
+    path, store, _ = await run(store)
+    reqs = [e["payload"] for e in await store.events(frontmatter.load(path)["run_id"]) if e["kind"] == "http_request"]
     assert reqs and all(r["endpoint"].startswith("http://127.0.0.1:3000/") for r in reqs)
     assert not any("172.30.0.10" in r["endpoint"] for r in reqs)
     assert all(r["target_url"].startswith(TARGET) for r in reqs)
 
 
-def test_prompt_carries_class_persona_rules_and_observation(tmp_path):
+async def test_prompt_carries_class_persona_rules_and_observation(store, tmp_path):
     calls = []
-    run(tmp_path, llm=fake_llm(calls))
+    await run(store, llm=fake_llm(calls))
     role, system, user, schema = calls[0]
     m = load_matrix()
     assert role == "ideator" and schema is Hypothesis
@@ -83,45 +90,99 @@ def test_prompt_carries_class_persona_rules_and_observation(tmp_path):
     assert "OWASP Juice Shop" in user and "/api/Users" in user
 
 
-def test_hypothesize_node_has_no_client(tmp_path):
+async def test_hypothesize_node_has_no_client(store, tmp_path):
     """Capability absence: the model-calling step holds no network client at all."""
-    store, client, _, _ = setup(tmp_path)
-    graph = build_ideator(client, store, fake_llm())
-    fn = graph.get_graph().nodes["hypothesize"].data.func
+    graph = build_ideator(client_for(Recorder(site())), store, fake_llm())
+    data = graph.get_graph().nodes["hypothesize"].data
+    fn = getattr(data, "afunc", None) or data.func
     captured = inspect.getclosurevars(fn)
     reachable = [*captured.nonlocals.values(), *captured.globals.values()]
+    assert inspect.iscoroutinefunction(fn)
     assert not any(isinstance(v, LabClient) for v in reachable)
     assert "client" not in captured.nonlocals
 
 
+async def test_llm_stats_recorded_with_queue_ms(store, tmp_path):
+    path, store, _ = await run(store)
+    call = next(e["payload"] for e in await store.events(frontmatter.load(path)["run_id"]) if e["kind"] == "llm_call")
+    assert call["server_ms"] == 9.0 and call["queue_ms"] == 3.0
+
+
+async def test_on_llm_receives_stats(store, tmp_path):
+    run_id = await store.start_run(TARGET)
+    seen = []
+    await ideate(run_id, "injection", "insider", target_url=TARGET, store=store,
+                 client=client_for(Recorder(site())), llm=fake_llm(), on_llm=seen.append)
+    assert len(seen) == 1 and seen[0].queue_ms == 3.0
+
+
+async def test_checkpoint_awaited_between_steps_only(store, tmp_path):
+    """The pool's pause hook fires exactly at the three step boundaries — before recon (nothing
+    sent yet), between recon and the model call, between the model call and the report — never
+    in the middle of a step."""
+    run_id = await store.start_run(TARGET)
+    rec, llm_calls, marks = Recorder(site()), [], []
+
+    async def checkpoint():
+        marks.append((len(rec.requests), len(llm_calls), len(list((tmp_path / "notebook").rglob("*.md")))))
+
+    await ideate(run_id, "injection", "insider", target_url=TARGET, store=store, client=client_for(rec),
+                 llm=fake_llm(llm_calls), checkpoint=checkpoint)
+    n = len(rec.requests)
+    assert n > 0 and marks == [(0, 0, 0), (n, 0, 0), (n, 1, 0)]
+
+
 @pytest.mark.parametrize("vuln_class, persona", [("nope", "insider"), ("injection", "nope")])
-def test_unknown_ids_rejected(tmp_path, vuln_class, persona):
-    store, client, rec, gov = setup(tmp_path)
+async def test_unknown_ids_rejected(store, tmp_path, vuln_class, persona):
+    rec = Recorder(site())
     with pytest.raises(ValueError, match="valid"):
-        run_ideator(TARGET, vuln_class, persona, store=store, client=client, llm=fake_llm(), govern=gov)
+        await run_ideator(TARGET, vuln_class, persona, store=store, client_factory=lambda t: client_for(rec),
+                          llm=fake_llm(), govern=FakeGovern())
     assert rec.requests == []
 
 
-def test_ideator_records_llm_failure(tmp_path):
-    store, client, _, gov = setup(tmp_path)
+async def test_ideator_records_llm_failure(store, tmp_path):
     with pytest.raises(LLMError):
-        run_ideator(TARGET, "injection", "chaos_fuzzer", store=store, client=client,
-                    llm=fake_llm(fail=True), govern=gov)
-    run_id = store.runs(TARGET)[0]["run_id"]
-    events = store.events(run_id)
+        await run(store, llm=fake_llm(fail=True))
+    run_id = (await store.runs(TARGET))[0]["run_id"]
+    events = await store.events(run_id)
     assert [e["kind"] for e in events][-2:] == ["llm_error", "run_finished"]
-    assert events[-1]["payload"]["status"] == "llm_error" and store.reports(run_id) == []
+    assert events[-1]["payload"]["status"] == "llm_error" and await store.reports(run_id) == []
 
 
-def test_refused_target_sends_nothing_and_is_recorded(tmp_path):
-    store, client, rec, _ = setup(tmp_path)
+async def test_refused_target_sends_nothing_and_is_recorded(store, tmp_path):
+    built = []
     with pytest.raises(Refused):
-        run_ideator("http://127.0.0.1:3000/", "injection", "insider", store=store, client=client,
-                    llm=fake_llm(), govern=lambda t: refuse(t))
-    assert rec.requests == []
-    events = store.events(store.runs("http://127.0.0.1:3000/")[0]["run_id"])
+        await run_ideator("http://127.0.0.1:3000/", "injection", "insider", store=store,
+                          client_factory=lambda t: built.append(t), llm=fake_llm(), govern=lambda t: refuse(t))
+    assert built == []                                       # no client is even created
+    events = await store.events((await store.runs("http://127.0.0.1:3000/"))[0]["run_id"])
     assert [e["kind"] for e in events] == ["run_started", "governor_decision", "run_finished"]
     assert events[-1]["payload"]["status"] == "refused"
+
+
+async def test_bind_refusal_is_recorded_as_refused_run(store, tmp_path):
+    """Gate says LAB but the client can't bind (e.g. route mismatch): still a recorded refusal."""
+
+    def cannot_bind(target):
+        raise Refused("no unique gateway route")
+    with pytest.raises(Refused):
+        await run_ideator(TARGET, "injection", "insider", store=store, client_factory=cannot_bind,
+                          llm=fake_llm(), govern=FakeGovern())
+    events = await store.events((await store.runs(TARGET))[0]["run_id"])
+    assert events[-1]["kind"] == "run_finished" and events[-1]["payload"]["status"] == "refused"
+
+
+async def test_network_error_logged_as_request_event_and_run_completes(store, tmp_path):
+    def timeout():
+        raise httpx.ReadTimeout("slow")
+    path, store, rec = await run(store, routes={"/ftp": timeout})
+    events = await store.events(frontmatter.load(path)["run_id"])
+    reqs = [e["payload"] for e in events if e["kind"] == "http_request"]
+    assert len(reqs) == len(rec.requests)                                  # log == wire, failures included
+    failed = [r for r in reqs if r["error"]]
+    assert len(failed) == 1 and failed[0]["status"] is None and "ReadTimeout" in failed[0]["error"]
+    assert events[-1]["payload"]["status"] == "ok"
 
 
 def test_cli_ideate_refused_target_exits_2(tmp_path, monkeypatch, capsys):
@@ -137,18 +198,3 @@ def test_cli_max_requests_capped_at_25(tmp_path, monkeypatch, n):
     with pytest.raises(SystemExit) as e:
         cli.main(["ideate", TARGET, "--vuln-class", "injection", "--persona", "insider", "--max-requests", n])
     assert e.value.code != 0
-
-
-def test_network_error_logged_as_request_event_and_run_completes(tmp_path):
-    def timeout():
-        raise httpx.ReadTimeout("slow")
-    store = Store(tmp_path)
-    rec = Recorder(site({"/ftp": timeout}))
-    client = LabClient(TARGET, govern=FakeGovern(), routes=gateway_routes, transport=httpx.MockTransport(rec))
-    path = run_ideator(TARGET, "injection", "insider", store=store, client=client, llm=fake_llm(), govern=FakeGovern())
-    events = store.events(frontmatter.load(path)["run_id"])
-    reqs = [e["payload"] for e in events if e["kind"] == "http_request"]
-    assert len(reqs) == len(rec.requests)                                  # log == wire, failures included
-    failed = [r for r in reqs if r["error"]]
-    assert len(failed) == 1 and failed[0]["status"] is None and "ReadTimeout" in failed[0]["error"]
-    assert events[-1]["payload"]["status"] == "ok"

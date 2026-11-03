@@ -5,6 +5,8 @@
 # publish ports, so `gateway` (on labnet + edge) forwards loopback-only traffic to
 # the apps for the host-native orchestrator. The governor only ever tags containers
 # labelled bugginbaby.target=true as LAB — the gateway is infrastructure, not a target.
+# For a LAB target the governor returns 127.0.0.1:<bugginbaby.gateway_port> as the ONLY
+# address to dial (CHAT_REFERENCE §19); the labnet IP is never dialled from the host.
 name: bugginbaby
 
 networks:
@@ -21,6 +23,8 @@ services:
     image: bkimminich/juice-shop@sha256:42843723a7bf4246aa5d63c324978b17ef296ac78434aeddd34c427bfb5853f4  # v20.3.0
     labels:
       bugginbaby.target: "true"
+      bugginbaby.port: "3000"                                   # service port on labnet
+      bugginbaby.gateway_port: "${JUICESHOP_HOST_PORT:-3000}"   # loopback port the gateway publishes for it
     networks:
       labnet:
         ipv4_address: ${JUICESHOP_IP:-172.30.0.10}
@@ -36,6 +40,8 @@ services:
 
   gateway:
     image: nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10  # 1.27-alpine
+    labels:
+      bugginbaby.gateway: "true"  # the governor only accepts gateways whose bindings are ALL 127.0.0.1
     networks: [labnet, edge]
     ports:
       - "127.0.0.1:${JUICESHOP_HOST_PORT:-3000}:3000"  # loopback only — never the LAN

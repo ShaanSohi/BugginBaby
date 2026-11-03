@@ -7,11 +7,14 @@ import pytest
 from bugginbaby import governor
 from bugginbaby.config import Settings
 from bugginbaby.governor import Mode, decide, govern
-from bugginbaby.lab import LabNet, inspect_labnet
+from bugginbaby.lab import LabNet, LabTarget, inspect_labnet
 
 SETTINGS = Settings(lab_subnet=IPv4Network("172.30.0.0/24"), lab_network="labnet")
 JUICE = IPv4Address("172.30.0.10")
-LABNET = LabNet(subnet=IPv4Network("172.30.0.0/24"), internal=True, target_ips=frozenset({JUICE}))
+SUBNET = IPv4Network("172.30.0.0/24")
+JUICE_TARGETS = {JUICE: LabTarget(port=3000, gateway_port=3000)}
+LABNET = LabNet(subnet=SUBNET, internal=True, targets=JUICE_TARGETS, loopback_ports=frozenset({3000}))
+EXPECTED = LABNET
 
 
 def assert_refused(d):
@@ -21,7 +24,7 @@ def assert_refused(d):
 
 # --- decide(): the pure policy ---------------------------------------------
 
-@pytest.mark.parametrize("target", ["http://172.30.0.10:3000/", "172.30.0.10", "https://172.30.0.10/rest/products"])
+@pytest.mark.parametrize("target", ["http://172.30.0.10:3000/", "172.30.0.10", "http://172.30.0.10:3000/rest/products"])
 def test_lab_target_is_lab(target):
     d = decide(target, SETTINGS, LABNET)
     assert d.mode is Mode.LAB
@@ -33,7 +36,7 @@ def test_refuse_when_labnet_missing():
 
 
 def test_refuse_when_not_internal():
-    unsealed = LabNet(LABNET.subnet, internal=False, target_ips=LABNET.target_ips)
+    unsealed = LabNet(SUBNET, internal=False, targets=JUICE_TARGETS, loopback_ports=LABNET.loopback_ports)
     d = decide("172.30.0.10", SETTINGS, unsealed)
     assert_refused(d)
     assert "sealed" in d.reason
@@ -60,8 +63,54 @@ def test_refuse_in_subnet_non_target(target):
 
 
 def test_refuse_ip_not_attached():
-    stopped = LabNet(LABNET.subnet, internal=True, target_ips=frozenset())
+    stopped = LabNet(SUBNET, internal=True, targets={}, loopback_ports=LABNET.loopback_ports)
     assert_refused(decide("172.30.0.10", SETTINGS, stopped))
+
+
+# --- the safe endpoint (Option 1: dial the loopback gateway, never the lab IP) -----
+
+@pytest.mark.parametrize("target, endpoint", [
+    ("http://172.30.0.10:3000/rest/x?q=1", "http://127.0.0.1:3000/rest/x?q=1"),
+    ("http://172.30.0.10:3000", "http://127.0.0.1:3000/"),
+])
+def test_lab_endpoint_is_loopback_gateway(target, endpoint):
+    d = decide(target, SETTINGS, LABNET)
+    assert d.mode is Mode.LAB
+    assert d.endpoint == endpoint
+
+
+def test_endpoint_uses_gateway_port_not_service_port():
+    net = LabNet(SUBNET, True, {JUICE: LabTarget(port=3000, gateway_port=13000)}, frozenset({13000}))
+    assert decide("http://172.30.0.10:3000/a", SETTINGS, net).endpoint == "http://127.0.0.1:13000/a"
+
+
+@pytest.mark.parametrize("target", ["http://172.30.0.10/", "http://172.30.0.10:8080/", "https://172.30.0.10/"])
+def test_refuse_unserved_port(target):
+    d = decide(target, SETTINGS, LABNET)
+    assert_refused(d)
+    assert d.endpoint is None
+    assert "not served" in d.reason
+
+
+@pytest.mark.parametrize("loopback_ports", [frozenset(), frozenset({4000})])
+def test_refuse_without_loopback_gateway(loopback_ports):
+    """Gateway down, or published on a non-loopback address (so excluded): nothing to dial."""
+    net = LabNet(SUBNET, True, JUICE_TARGETS, loopback_ports)
+    d = decide("http://172.30.0.10:3000/", SETTINGS, net)
+    assert_refused(d)
+    assert d.endpoint is None
+    assert "gateway" in d.reason
+
+
+def test_bare_ip_has_no_endpoint():
+    d = decide("172.30.0.10", SETTINGS, LABNET)
+    assert d.mode is Mode.LAB
+    assert d.endpoint is None
+
+
+def test_refusals_never_carry_endpoint():
+    for target in ["http://127.0.0.1:3000/", "http://172.30.0.1:3000/", "http://evil.invalid\\@172.30.0.10:3000/"]:
+        assert decide(target, SETTINGS, LABNET).endpoint is None
 
 
 @pytest.mark.parametrize("target", [
@@ -101,8 +150,8 @@ def test_refuse_malformed_and_tricky_targets(target):
 
 @pytest.mark.parametrize("target, url", [
     ("http://172.30.0.10:3000/rest/products?q=1", "http://172.30.0.10:3000/rest/products?q=1"),
-    ("https://172.30.0.10", "https://172.30.0.10/"),
-    ("HTTP://172.30.0.10/", "http://172.30.0.10/"),
+    ("http://172.30.0.10:3000", "http://172.30.0.10:3000/"),
+    ("HTTP://172.30.0.10:03000/", "http://172.30.0.10:3000/"),
     ("172.30.0.10", None),  # bare IP: classified, but no URL to hand an executor
 ])
 def test_lab_decision_carries_canonical_url(target, url):
@@ -114,39 +163,98 @@ def test_lab_decision_carries_canonical_url(target, url):
 # --- inspect_labnet(): reading live facts from Docker ------------------------
 
 ID_JUICE = "a" * 64
+ID_GATEWAY = "c" * 64
 NETWORK_JSON = json.dumps([{
     "Name": "labnet",
     "Internal": True,
     "IPAM": {"Config": [{"Subnet": "172.30.0.0/24", "Gateway": "172.30.0.1"}]},
 }])
+TARGET_LABELS = {"bugginbaby.target": "true", "bugginbaby.port": "3000", "bugginbaby.gateway_port": "3000"}
 
 
-def container(cid=ID_JUICE, networks=None, ports=None):
-    """Shape of one `docker inspect <container>` entry (fields the governor reads)."""
+def container(cid=ID_JUICE, networks=None, ports=None, labels=None):
+    """Shape of one `docker inspect <container>` entry for a lab target (fields the governor reads)."""
     return {
         "Id": cid,
+        "Config": {"Labels": TARGET_LABELS if labels is None else labels},
         "HostConfig": {"PortBindings": ports or {}},
-        "NetworkSettings": {"Networks": networks or {"labnet": {"IPAddress": "172.30.0.10"}}},
+        "NetworkSettings": {"Networks": networks or {"labnet": {"IPAddress": "172.30.0.10"}}, "Ports": {"3000/tcp": None}},
     }
 
 
-def fake_run(network_out=NETWORK_JSON, ps_out=ID_JUICE + "\n", containers=None, rc=0):
-    containers_out = json.dumps(containers if containers is not None else [container()])
+def gateway(bindings=None):
+    """`docker inspect` entry for the gateway: actual bindings live in NetworkSettings.Ports."""
+    return {
+        "Id": ID_GATEWAY,
+        "Config": {"Labels": {"bugginbaby.gateway": "true"}},
+        "HostConfig": {"PortBindings": {}},
+        "NetworkSettings": {
+            "Networks": {"labnet": {"IPAddress": "172.30.0.2"}, "bugginbaby_edge": {"IPAddress": "172.18.0.2"}},
+            "Ports": {"3000/tcp": bindings if bindings is not None else [{"HostIp": "127.0.0.1", "HostPort": "3000"}]},
+        },
+    }
+
+
+def fake_run(network_out=NETWORK_JSON, ps_out=ID_JUICE + "\n", gw_ps_out=ID_GATEWAY + "\n", containers=None, rc=0):
+    """Fake docker CLI. `docker inspect` returns only the containers whose ids were asked for."""
+    by_id = {c["Id"]: c for c in (containers if containers is not None else [container(), gateway()])}
 
     def run(cmd, **kwargs):
-        out = {"network": network_out, "ps": ps_out, "inspect": containers_out}[cmd[1]]
+        if cmd[1] == "network":
+            out = network_out
+        elif cmd[1] == "ps":
+            out = gw_ps_out if "label=bugginbaby.gateway=true" in cmd else ps_out
+        else:
+            out = json.dumps([by_id[i] for i in cmd[2:] if i in by_id])
         return subprocess.CompletedProcess(cmd, rc, stdout=out, stderr="")
     return run
 
 
 def test_inspect_parses_labelled_targets():
     net = inspect_labnet("labnet", run=fake_run())
-    assert net == LabNet(IPv4Network("172.30.0.0/24"), True, frozenset({JUICE}))
+    assert net == EXPECTED
 
 
 def test_inspect_no_labelled_targets_means_none_attached():
     net = inspect_labnet("labnet", run=fake_run(ps_out=""))
-    assert net is not None and net.target_ips == frozenset()
+    assert net is not None and net.targets == {}
+
+
+@pytest.mark.parametrize("bindings", [
+    [{"HostIp": "0.0.0.0", "HostPort": "3000"}],
+    [{"HostIp": "", "HostPort": "3000"}],
+    [{"HostIp": "::", "HostPort": "3000"}],
+    [{"HostIp": "127.0.0.1", "HostPort": "3000"}, {"HostIp": "0.0.0.0", "HostPort": "3000"}],
+])
+def test_gateway_published_beyond_loopback_contributes_nothing(bindings):
+    net = inspect_labnet("labnet", run=fake_run(containers=[container(), gateway(bindings)]))
+    assert net is not None and net.loopback_ports == frozenset()
+
+
+def test_labels_rechecked_not_just_docker_filter():
+    """If `docker ps --filter` ever returns a container lacking the label, it must not count."""
+    impostor_gw = gateway()
+    impostor_gw["Config"]["Labels"] = {}
+    impostor_target = container(labels={**TARGET_LABELS, "bugginbaby.target": "false"})
+    net = inspect_labnet("labnet", run=fake_run(containers=[impostor_target, impostor_gw]))
+    assert net is not None and net.targets == {} and net.loopback_ports == frozenset()
+
+
+def test_no_running_gateway_means_no_loopback_ports():
+    net = inspect_labnet("labnet", run=fake_run(gw_ps_out=""))
+    assert net is not None and net.loopback_ports == frozenset()
+
+
+@pytest.mark.parametrize("labels", [
+    {"bugginbaby.target": "true", "bugginbaby.gateway_port": "3000"},                          # port missing
+    {"bugginbaby.target": "true", "bugginbaby.port": "abc", "bugginbaby.gateway_port": "3000"},
+    {"bugginbaby.target": "true", "bugginbaby.port": "0", "bugginbaby.gateway_port": "3000"},
+    {"bugginbaby.target": "true", "bugginbaby.port": "3000", "bugginbaby.gateway_port": "70000"},
+    {"bugginbaby.target": "true", "bugginbaby.port": "3000"},                                   # gateway_port missing
+])
+def test_inspect_excludes_bad_port_labels(labels):
+    net = inspect_labnet("labnet", run=fake_run(containers=[container(labels=labels), gateway()]))
+    assert net is not None and net.targets == {}
 
 
 @pytest.mark.parametrize("unsealed", [
@@ -157,8 +265,8 @@ def test_inspect_no_labelled_targets_means_none_attached():
 ])
 def test_inspect_excludes_unsealed_targets(unsealed):
     """A labelled app that can reach another network or is published is not a sealed lab target."""
-    net = inspect_labnet("labnet", run=fake_run(containers=[unsealed]))
-    assert net is not None and net.target_ips == frozenset()
+    net = inspect_labnet("labnet", run=fake_run(containers=[unsealed, gateway()]))
+    assert net is not None and net.targets == {}
 
 
 def test_inspect_decodes_docker_output_as_utf8():
@@ -166,14 +274,16 @@ def test_inspect_decodes_docker_output_as_utf8():
     the output (Juice Shop's labels contain curly quotes) must not make the lab unreadable."""
     import sys
     c = container()
-    c["Config"] = {"Labels": {"created": "”2026”"}}
-    outputs = {"network": NETWORK_JSON, "ps": ID_JUICE, "inspect": json.dumps([c], ensure_ascii=False)}
+    c["Config"]["Labels"] = {**TARGET_LABELS, "created": "”2026”"}
+    fake = fake_run(containers=[c, gateway()])
 
     def utf8_docker(cmd, **kwargs):  # real subprocess, real decoding, with lab.py's kwargs
-        script = f"import sys; sys.stdout.buffer.write({outputs[cmd[1]].encode('utf-8')!r})"
+        text = fake(cmd).stdout
+        text = text if cmd[1] != "inspect" else json.dumps(json.loads(text), ensure_ascii=False)
+        script = f"import sys; sys.stdout.buffer.write({text.encode('utf-8')!r})"
         return subprocess.run([sys.executable, "-c", script], **kwargs)
 
-    assert inspect_labnet("labnet", run=utf8_docker) == LabNet(IPv4Network("172.30.0.0/24"), True, frozenset({JUICE}))
+    assert inspect_labnet("labnet", run=utf8_docker) == EXPECTED
 
 
 def raising(exc):
@@ -190,7 +300,8 @@ def raising(exc):
     fake_run(network_out="[]"),
     fake_run(network_out=json.dumps([{"Name": "labnet"}])),   # missing keys
     fake_run(network_out=json.dumps([{"Internal": True, "IPAM": {"Config": []}}])),
-    fake_run(containers=[{"Id": ID_JUICE}]),                  # container JSON missing keys
+    fake_run(containers=[{"Id": ID_JUICE}, gateway()]),       # container JSON missing keys
+    fake_run(containers=[container(), {"Id": ID_GATEWAY}]),   # gateway JSON missing keys
 ])
 def test_inspect_returns_none_when_docker_fails(run):
     assert inspect_labnet("labnet", run=run) is None

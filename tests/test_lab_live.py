@@ -1,8 +1,13 @@
 """Live checks against the running lab. Run with: docker compose up -d --wait && pytest -m live -v"""
+import ipaddress
 import json
+import os
+import socket
 import subprocess
+import time
 
 import httpx
+import psutil
 import pytest
 
 from bugginbaby.config import load_settings
@@ -91,3 +96,52 @@ def test_services_drop_capabilities(service):
     host = json.loads(docker("inspect", compose_container(service)).stdout)[0]["HostConfig"]
     assert "ALL" in (host["CapDrop"] or [])
     assert "no-new-privileges:true" in (host["SecurityOpt"] or [])
+
+
+def test_juice_shop_endpoint_is_loopback_gateway():
+    ip = labnet_ip(compose_container("juice-shop"))
+    d = govern(f"http://{ip}:3000/rest/products")
+    assert d.mode is Mode.LAB, d.reason
+    assert d.endpoint == f"http://127.0.0.1:{os.environ.get('JUICESHOP_HOST_PORT', '3000')}/rest/products"
+
+
+def _gateway_port() -> int:
+    return int(os.environ.get("JUICESHOP_HOST_PORT", "3000"))
+
+
+def test_os_sockets_on_gateway_port_are_loopback_only():
+    """Checked at the OS, not trusted from Docker metadata. Windows reports a listener's
+    *state* unreliably (LISTEN/CLOSED/FIN_WAIT_1 flicker for the same socket), so match on
+    what is stable: every socket bound on the port with no remote end, in any state."""
+    port = _gateway_port()
+    bound = set()
+    for _ in range(10):
+        bound |= {c.laddr.ip for c in psutil.net_connections("tcp")
+                  if c.laddr and c.laddr.port == port and not c.raddr}
+        time.sleep(0.2)
+    assert bound, f"no socket bound on {port}"
+    assert bound == {"127.0.0.1"}, bound
+
+
+def _local_non_loopback_addrs() -> list[str]:
+    return sorted({a.address.split("%")[0] for addrs in psutil.net_if_addrs().values() for a in addrs
+                   if a.family in (socket.AF_INET, socket.AF_INET6)
+                   and not ipaddress.ip_address(a.address.split("%")[0]).is_loopback
+                   and not ipaddress.ip_address(a.address.split("%")[0]).is_link_local})
+
+
+def test_gateway_unreachable_on_non_loopback_addresses():
+    """Behavioral proof of loopback-only: a socket bound to 0.0.0.0/:: would accept here."""
+    port = _gateway_port()
+    with socket.create_connection(("127.0.0.1", port), timeout=3):
+        pass  # control: the loopback path works
+    addrs = _local_non_loopback_addrs()
+    assert addrs, "no non-loopback interface to test against"
+    reachable = []
+    for addr in addrs:
+        try:
+            with socket.create_connection((addr, port), timeout=2):
+                reachable.append(addr)
+        except OSError:
+            pass
+    assert not reachable, f"gateway port {port} reachable on {reachable}"

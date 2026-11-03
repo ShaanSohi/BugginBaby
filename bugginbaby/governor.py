@@ -3,10 +3,10 @@
 Default-deny. A target is LAB only if every check below passes; anything else,
 including any error, is REFUSE. There is deliberately no field tier yet (milestone 8).
 
-A LAB decision is an AUTHORIZATION, not a route. On Docker Desktop the labnet address is
-not reachable from the host, and the host's routing table may send it out to the LAN.
-Nothing may connect to Decision.ip/url from the host until milestone 2 settles how lab
-traffic reaches labnet (see the plan's open decision). Never cache a Decision: re-govern.
+Two jobs (CHAT_REFERENCE §19, Option 1): AUTHORIZE the target, and return the ONE safe
+address to dial — Decision.endpoint, the loopback gateway. Never dial Decision.ip/url:
+on Docker Desktop the host can't reach labnet and may route 172.30.0.0/24 to the LAN.
+Never cache a Decision; LabClient re-governs on every request.
 """
 import logging
 import re
@@ -15,7 +15,7 @@ from enum import Enum
 from ipaddress import IPv4Address
 
 from bugginbaby.config import Settings, load_settings
-from bugginbaby.lab import LabNet, inspect_labnet
+from bugginbaby.lab import LOOPBACK, LabNet, inspect_labnet
 
 log = logging.getLogger(__name__)
 
@@ -31,7 +31,8 @@ class Decision:
     target: str
     ip: IPv4Address | None
     reason: str
-    url: str | None = None  # canonical URL rebuilt from parsed parts; never the raw target
+    url: str | None = None       # canonical target URL rebuilt from parsed parts; never the raw input
+    endpoint: str | None = None  # the ONLY address that may be dialled (loopback gateway); LAB + URL only
 
 
 # Exact shapes only. A general URL parser is not used: parsers disagree on userinfo, `\`,
@@ -43,22 +44,29 @@ _URL = re.compile(
     r"(?P<path>/[\x21-\x5b\x5d-\x7e]*)?",  # printable ASCII except backslash
     re.ASCII | re.IGNORECASE,
 )
+_DEFAULT_PORT = {"http": 80, "https": 443}
 
 
-def _parse(target: str) -> tuple[IPv4Address, str | None]:
-    """Return (ip, canonical_url). Bare IPs have no URL. Hostnames are never resolved."""
+@dataclass(frozen=True)
+class _Url:
+    scheme: str
+    port: int           # effective port (scheme default when not given)
+    explicit_port: bool
+    path: str           # always starts with "/", may carry ?query
+
+
+def _parse(target: str) -> tuple[IPv4Address, _Url | None]:
+    """Return (ip, url parts). Bare IPs have no URL. Hostnames are never resolved."""
     if _BARE.fullmatch(target):
         return IPv4Address(target), None  # strict: rejects decimal/octal/hex forms, trailing dots
     m = _URL.fullmatch(target)
     if not m:
         raise ValueError("expected http(s)://<IPv4>[:port][/path] with no userinfo")
-    ip = IPv4Address(m["host"])
-    port = ""
-    if m["port"]:
-        if not 1 <= int(m["port"]) <= 65535:
-            raise ValueError(f"port {m['port']} out of range")
-        port = f":{int(m['port'])}"
-    return ip, f"{m['scheme'].lower()}://{ip}{port}{m['path'] or '/'}"
+    scheme = m["scheme"].lower()
+    port = int(m["port"]) if m["port"] else _DEFAULT_PORT[scheme]
+    if not 1 <= port <= 65535:
+        raise ValueError(f"port {m['port']} out of range")
+    return IPv4Address(m["host"]), _Url(scheme, port, bool(m["port"]), m["path"] or "/")
 
 
 def decide(target: str, settings: Settings, labnet: LabNet | None) -> Decision:
@@ -72,14 +80,24 @@ def decide(target: str, settings: Settings, labnet: LabNet | None) -> Decision:
     if labnet.subnet != settings.lab_subnet:
         return refuse(f"subnet drift: config {settings.lab_subnet} vs docker {labnet.subnet}")
     try:
-        ip, url = _parse(target)
+        ip, u = _parse(target)
     except ValueError as e:
         return refuse(f"target host must be an IPv4 literal on labnet ({e})")
     if ip not in labnet.subnet:
         return refuse(f"{ip} is outside lab subnet {labnet.subnet}", ip)
-    if ip not in labnet.target_ips:
-        return refuse(f"{ip} is in the lab subnet but not a running, registered lab target", ip)
-    return Decision(Mode.LAB, target, ip, f"{ip} is a registered lab target on sealed {settings.lab_network} ({labnet.subnet})", url)
+    lab_target = labnet.targets.get(ip)
+    if lab_target is None:
+        return refuse(f"{ip} is in the lab subnet but not a running, sealed, registered lab target", ip)
+    reason = f"{ip} is a registered lab target on sealed {settings.lab_network} ({labnet.subnet})"
+    if u is None:
+        return Decision(Mode.LAB, target, ip, reason)  # classification only: nothing to dial
+    if u.port != lab_target.port:
+        return refuse(f"port {u.port} not served by lab target {ip} (serves {lab_target.port})", ip)
+    if lab_target.gateway_port not in labnet.loopback_ports:
+        return refuse(f"no loopback-only gateway publishes {ip}:{lab_target.port} (port {lab_target.gateway_port})", ip)
+    url = f"{u.scheme}://{ip}{f':{u.port}' if u.explicit_port else ''}{u.path}"
+    endpoint = f"{u.scheme}://{LOOPBACK}:{lab_target.gateway_port}{u.path}"
+    return Decision(Mode.LAB, target, ip, f"{reason}; dial {LOOPBACK}:{lab_target.gateway_port}", url, endpoint)
 
 
 def govern(target: str) -> Decision:

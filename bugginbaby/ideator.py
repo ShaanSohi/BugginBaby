@@ -78,7 +78,8 @@ def build_ideator(client: LabClient, store: Store, llm=complete):
     def observe_node(s: State) -> State:
         def log(r):
             store.event(s["run_id"], "http_request", s["agent"], target_url=r.target_url, endpoint=r.endpoint,
-                        status=r.status, elapsed_ms=round(r.elapsed_ms, 2), bytes=len(r.body), truncated=r.truncated)
+                        status=r.status, elapsed_ms=round(r.elapsed_ms, 2), bytes=len(r.body), truncated=r.truncated,
+                        error=r.error)
         obs = observe(s["target_url"], client, max_requests=s["max_requests"], on_request=log)
         store.event(s["run_id"], "recon_complete", s["agent"], requests=obs.requests, status=obs.status,
                     api_paths=len(obs.api_paths), probed=len(obs.probed), refused=obs.refused,

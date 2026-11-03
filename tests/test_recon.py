@@ -130,3 +130,48 @@ def test_recon_reports_each_response():
     client, rec, _ = make()
     observe(TARGET, client, on_request=seen.append)
     assert len(seen) == len(rec.requests) and all(r.endpoint.startswith("http://127.0.0.1:3000/") for r in seen)
+
+
+def test_recon_records_network_errors_and_continues():
+    def timeout():
+        raise httpx.ReadTimeout("slow")
+    seen = []
+    client, rec, _ = make({"/ftp": timeout})
+    obs = observe(TARGET, client, on_request=seen.append)
+    ftp = next(p for p in obs.probed if p["path"] == "/ftp")
+    assert ftp["status"] is None and "ReadTimeout" in ftp["error"]
+    assert any(p["path"] == "/api/Users/" for p in obs.probed)        # kept going after the error
+    assert obs.requests == len(rec.requests) == len(seen)               # the failed attempt is counted + reported
+
+
+@pytest.mark.parametrize("src", ["/bad path.js", "/bad\\path.js", "/café.js"])
+def test_malformed_target_urls_logged_not_fetched_and_recon_continues(src):
+    """Target content can contain URLs the governor will refuse; that must not end recon."""
+    page = INDEX.replace('<script src="/main.js"></script>', f'<script src="{src}"></script><script src="/main.js"></script>')
+    client, rec, gov = make({"/": lambda: httpx.Response(200, text=page)})
+    obs = observe(TARGET, client)
+    assert any("malformed" in r["reason"] for r in obs.refused)
+    assert not any("bad" in c or "caf" in c for c in gov.calls)          # never even governed
+    assert obs.api_paths and obs.probed                                # recon reached the probing stage
+
+
+def test_single_refused_url_does_not_end_recon():
+    """One URL refused (e.g. governor rejects that path) is logged; recon carries on."""
+    class Gov(FakeGovern):
+        def __call__(self, target):
+            if target.endswith("/polyfills.js"):
+                self.calls.append(target)
+                return refuse(target)
+            return super().__call__(target)
+    client, rec, gov = make(govern=Gov())
+    obs = observe(TARGET, client)
+    assert any(r["url"].endswith("/polyfills.js") for r in obs.refused)
+    assert obs.api_paths and obs.probed
+
+
+def test_three_consecutive_refusals_stop_recon():
+    gov = FakeGovern(script={n: refuse for n in range(2, 100)})  # lab gone after the root
+    client, rec, _ = make(govern=gov)
+    obs = observe(TARGET, client)
+    assert len(rec.requests) == 1 and len(gov.calls) == 4           # root + 3 refused, then stop
+    assert "stopping" in obs.refused[-1]["reason"]

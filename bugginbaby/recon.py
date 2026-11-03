@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from bugginbaby.labclient import LabClient, LabResponse, Refused
 
 MAX_HOPS = 3
+MAX_REFUSALS_IN_A_ROW = 3
 MAX_SCRIPTS = 5
 MAX_API_PATHS = 60
 SNIPPET = 200
@@ -44,7 +45,7 @@ class Observation(BaseModel):
                  f"api paths referenced in scripts ({len(self.api_paths)}):", *(f"  {p}" for p in self.api_paths),
                  f"robots.txt: {self.robots!r}",
                  "probed (GET, unauthenticated):",
-                 *(f"  {p['status']} {p['path']} :: {p['snippet']!r}" for p in self.probed)]
+                 *(f"  {p['status']} {p['path']} :: {p.get('error') or repr(p['snippet'])}" for p in self.probed)]
         text = "\n".join(lines)
         return text if len(text) <= max_chars else text[: max_chars - 15] + "\n[truncated]"
 
@@ -81,10 +82,17 @@ def observe(target_url: str, client: LabClient, *, max_requests: int = 25,
             logged.add(url)
             obs.refused.append({"url": url, "reason": "other origin: logged, not fetched"})
 
+    refusals_in_a_row = 0
+
     def fetch(url: str, *, root: bool = False) -> LabResponse | None:
+        nonlocal refusals_in_a_row
         r = None
         for _ in range(MAX_HOPS + 1):
             if obs.requests >= max_requests:
+                return r
+            if not url.isascii() or any(c.isspace() or c == "\\" for c in url):
+                # target-supplied junk the governor would refuse anyway: log it, don't let it end recon
+                obs.refused.append({"url": url, "reason": "malformed URL in target content: logged, not fetched"})
                 return r
             try:
                 r = client.get(url)
@@ -92,12 +100,17 @@ def observe(target_url: str, client: LabClient, *, max_requests: int = 25,
                 if root:
                     raise
                 obs.refused.append({"url": url, "reason": f"refused: {e.reason}"})
-                raise _Stop from e
+                refusals_in_a_row += 1
+                if refusals_in_a_row >= MAX_REFUSALS_IN_A_ROW:  # the lab itself is gone, not one bad URL
+                    obs.refused.append({"url": url, "reason": f"stopping: {refusals_in_a_row} refusals in a row"})
+                    raise _Stop from e
+                return None
+            refusals_in_a_row = 0
             obs.requests += 1
             obs.truncated_bodies += r.truncated
             on_request(r)
             location = r.headers.get("location")
-            if not (300 <= r.status < 400 and location):
+            if r.status is None or not (300 <= r.status < 400 and location):
                 return r
             nxt = urljoin(url, location)
             if _origin(nxt) != origin:
@@ -142,7 +155,8 @@ def observe(target_url: str, client: LabClient, *, max_requests: int = 25,
             if obs.requests >= max_requests:
                 break
             if r := fetch(urljoin(target_url, path)):
-                obs.probed.append({"path": path, "status": r.status, "snippet": _snippet(r)})
+                entry = {"path": path, "status": r.status, "snippet": _snippet(r)}
+                obs.probed.append(entry | ({"error": r.error} if r.error else {}))
     except _Stop:
         pass
     return obs

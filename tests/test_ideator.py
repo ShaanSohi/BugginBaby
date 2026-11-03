@@ -136,3 +136,18 @@ def test_cli_max_requests_capped_at_25(tmp_path, monkeypatch, n):
     with pytest.raises(SystemExit) as e:
         cli.main(["ideate", TARGET, "--vuln-class", "injection", "--persona", "insider", "--max-requests", n])
     assert e.value.code != 0
+
+
+def test_network_error_logged_as_request_event_and_run_completes(tmp_path):
+    def timeout():
+        raise httpx.ReadTimeout("slow")
+    store = Store(tmp_path)
+    rec = Recorder(site({"/ftp": timeout}))
+    client = LabClient(govern=FakeGovern(), transport=httpx.MockTransport(rec))
+    path = run_ideator(TARGET, "injection", "insider", store=store, client=client, llm=fake_llm(), govern=FakeGovern())
+    events = store.events(frontmatter.load(path)["run_id"])
+    reqs = [e["payload"] for e in events if e["kind"] == "http_request"]
+    assert len(reqs) == len(rec.requests)                                  # log == wire, failures included
+    failed = [r for r in reqs if r["error"]]
+    assert len(failed) == 1 and failed[0]["status"] is None and "ReadTimeout" in failed[0]["error"]
+    assert events[-1]["payload"]["status"] == "ok"

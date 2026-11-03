@@ -238,3 +238,29 @@ def test_structural_check_catches_a_second_network_path(tmp_path, monkeypatch):
         rogue.unlink()
     assert any("_rogue_probe.py imports socket" in v for v in found)
     assert any("_rogue_probe.py imports httpx" in v for v in found)
+
+
+@pytest.mark.parametrize("exc", [httpx.ConnectError("refused"), httpx.ReadTimeout("slow"),
+                                 httpx.RemoteProtocolError("garbled")])
+def test_network_error_is_a_recorded_result_not_a_crash(exc):
+    """The request went out (or was attempted): it must come back as data so the run log
+    still matches the wire — not as an exception that aborts the run."""
+    def respond(req):
+        raise exc
+    client, rec, _ = make(respond=respond)
+    r = client.get("http://172.30.0.10:3000/slow")
+    assert len(rec.requests) == 1
+    assert r.status is None and type(exc).__name__ in r.error
+    assert r.endpoint == "http://127.0.0.1:3000/slow" and r.body == ""
+
+
+def test_successful_response_has_no_error():
+    client, _, _ = make()
+    assert client.get("http://172.30.0.10:3000/").error is None
+
+
+def test_guard_refusal_is_never_swallowed_as_network_error():
+    client, rec, _ = make()
+    with pytest.raises(Refused):
+        client._http.get("http://127.0.0.1:3000/")
+    assert rec.requests == []

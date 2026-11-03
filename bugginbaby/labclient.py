@@ -33,11 +33,12 @@ class Refused(Exception):
 class LabResponse:
     target_url: str    # what was asked for (target space)
     endpoint: str      # what was actually dialled (always the loopback gateway)
-    status: int
+    status: int | None  # None when the request failed at the network level (see error)
     headers: dict[str, str]
     body: str
     truncated: bool
     elapsed_ms: float
+    error: str | None = None  # network failure (timeout, reset...): a recorded result, not a crash
 
 
 def _check_loopback(endpoint: str) -> None:
@@ -93,9 +94,10 @@ class LabClient:
         with self._lock:
             self._permit = httpx.URL(decision.endpoint)
             start = time.perf_counter()
+            status, headers, chunks, size, truncated, error = None, {}, [], 0, False, None
             try:
                 with self._http.stream("GET", self._permit, follow_redirects=False) as r:
-                    chunks, size, truncated = [], 0, False
+                    status, headers = r.status_code, {k.lower(): v for k, v in r.headers.items()}
                     for chunk in r.iter_bytes():
                         if size + len(chunk) > self._max_bytes:
                             chunks.append(chunk[: self._max_bytes - size])
@@ -103,8 +105,8 @@ class LabClient:
                             break
                         chunks.append(chunk)
                         size += len(chunk)
-                    headers = {k.lower(): v for k, v in r.headers.items()}
-                    status = r.status_code
+            except httpx.HTTPError as e:  # network-level failure; Refused (guard) is NOT an HTTPError
+                error = f"{type(e).__name__}: {e}"
             finally:
                 self._permit = None
             elapsed_ms = (time.perf_counter() - start) * 1000
@@ -112,7 +114,7 @@ class LabClient:
         return LabResponse(
             target_url=decision.url or target_url, endpoint=decision.endpoint, status=status,
             headers=headers, body=b"".join(chunks).decode("utf-8", errors="replace"),
-            truncated=truncated, elapsed_ms=elapsed_ms,
+            truncated=truncated, elapsed_ms=elapsed_ms, error=error,
         )
 
     def close(self) -> None:

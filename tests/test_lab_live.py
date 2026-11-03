@@ -1,8 +1,13 @@
 """Live checks against the running lab. Run with: docker compose up -d --wait && pytest -m live -v"""
+import ipaddress
 import json
+import os
+import socket
 import subprocess
+import time
 
 import httpx
+import psutil
 import pytest
 
 from bugginbaby.config import load_settings
@@ -91,3 +96,110 @@ def test_services_drop_capabilities(service):
     host = json.loads(docker("inspect", compose_container(service)).stdout)[0]["HostConfig"]
     assert "ALL" in (host["CapDrop"] or [])
     assert "no-new-privileges:true" in (host["SecurityOpt"] or [])
+
+
+def test_juice_shop_endpoint_is_loopback_gateway():
+    ip = labnet_ip(compose_container("juice-shop"))
+    d = govern(f"http://{ip}:3000/rest/products")
+    assert d.mode is Mode.LAB, d.reason
+    assert d.endpoint == f"http://127.0.0.1:{os.environ.get('JUICESHOP_HOST_PORT', '3000')}/rest/products"
+
+
+def _gateway_port() -> int:
+    return int(os.environ.get("JUICESHOP_HOST_PORT", "3000"))
+
+
+def test_os_sockets_on_gateway_port_are_loopback_only():
+    """Checked at the OS, not trusted from Docker metadata. Windows reports a listener's
+    *state* unreliably (LISTEN/CLOSED/FIN_WAIT_1 flicker for the same socket), so match on
+    what is stable: every socket bound on the port with no remote end, in any state."""
+    port = _gateway_port()
+    bound = set()
+    for _ in range(10):
+        bound |= {c.laddr.ip for c in psutil.net_connections("tcp")
+                  if c.laddr and c.laddr.port == port and not c.raddr}
+        time.sleep(0.2)
+    assert bound, f"no socket bound on {port}"
+    assert bound == {"127.0.0.1"}, bound
+
+
+def _local_non_loopback_addrs() -> list[str]:
+    return sorted({a.address.split("%")[0] for addrs in psutil.net_if_addrs().values() for a in addrs
+                   if a.family in (socket.AF_INET, socket.AF_INET6)
+                   and not ipaddress.ip_address(a.address.split("%")[0]).is_loopback
+                   and not ipaddress.ip_address(a.address.split("%")[0]).is_link_local})
+
+
+def test_gateway_unreachable_on_non_loopback_addresses():
+    """Behavioral proof of loopback-only: a socket bound to 0.0.0.0/:: would accept here."""
+    port = _gateway_port()
+    with socket.create_connection(("127.0.0.1", port), timeout=3):
+        pass  # control: the loopback path works
+    addrs = _local_non_loopback_addrs()
+    assert addrs, "no non-loopback interface to test against"
+    reachable = []
+    for addr in addrs:
+        try:
+            with socket.create_connection((addr, port), timeout=2):
+                reachable.append(addr)
+        except OSError:
+            pass
+    assert not reachable, f"gateway port {port} reachable on {reachable}"
+
+
+def test_labclient_reaches_juice_shop_via_gateway():
+    from bugginbaby.labclient import LabClient
+    ip = labnet_ip(compose_container("juice-shop"))
+    with LabClient() as client:
+        r = client.get(f"http://{ip}:3000/")
+    assert r.status == 200 and "OWASP Juice Shop" in r.body
+    assert r.endpoint == f"http://127.0.0.1:{_gateway_port()}/"
+
+
+@pytest.mark.parametrize("target", ["http://127.0.0.1:3000/", "http://172.30.0.1:3000/", "http://example.com/"])
+def test_labclient_refuses_non_lab_targets(target):
+    from bugginbaby.labclient import LabClient, Refused
+    with LabClient() as client, pytest.raises(Refused):
+        client.get(target)
+
+
+class _WireRecorder(httpx.BaseTransport):
+    """Wraps the REAL transport and records every request as it goes to the socket."""
+    def __init__(self):
+        self.inner, self.urls = httpx.HTTPTransport(), []
+
+    def handle_request(self, request):
+        self.urls.append(str(request.url))
+        return self.inner.handle_request(request)
+
+
+@pytest.mark.llm
+def test_ideate_juice_shop_real_model_dials_only_loopback(tmp_path):
+    """HARD GATE (CHAT_REFERENCE §19/§20): one real ideator run, real governor, real model.
+    Every logged request went to 127.0.0.1:<gateway>, none to 172.30.0.10, and the log
+    matches what actually went over the wire."""
+    import frontmatter
+
+    from bugginbaby.ideator import run_ideator
+    from bugginbaby.labclient import LabClient
+    from bugginbaby.store import Store
+
+    wire = _WireRecorder()
+    store = Store(tmp_path)
+    ip = labnet_ip(compose_container("juice-shop"))
+    with LabClient(transport=wire) as client:
+        path = run_ideator(f"http://{ip}:3000/", "broken_access_control", "insider", store=store, client=client)
+
+    post = frontmatter.load(path)
+    report = store.reports(post["run_id"])[0]
+    assert len(report["reasoning"]) >= 80 and report["observed_evidence"]
+    events = store.events(post["run_id"])
+    logged = [e["payload"]["endpoint"] for e in events if e["kind"] == "http_request"]
+    gateway = f"http://127.0.0.1:{_gateway_port()}/"
+    assert logged, "no requests logged"
+    assert all(u.startswith(gateway) for u in logged), logged
+    assert not any(ip in u for u in logged)
+    assert wire.urls == logged                       # the log is the wire, not a story about it
+    assert all(httpx.URL(u).host == "127.0.0.1" for u in wire.urls)
+    assert events[-1]["kind"] == "run_finished" and events[-1]["payload"]["status"] == "ok"
+    print(f"\nE2E: {len(wire.urls)} requests, all to {gateway}; report {path}")

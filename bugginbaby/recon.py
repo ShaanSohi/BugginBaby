@@ -1,0 +1,162 @@
+"""Bounded, GET-only reconnaissance (DESIGN §4: ideators observe, they do not attack).
+
+Fixed request set (persona-driven recon waits for M3): root page -> same-origin scripts ->
+robots.txt -> probe robots Disallow paths, then API paths seen in the scripts. All URLs are
+built in TARGET space and fetched through LabClient, which re-governs and dials only the
+loopback gateway. Other-origin links/redirects are logged, never fetched, never governed.
+"""
+import re
+from collections.abc import Callable
+from urllib.parse import urljoin, urlsplit
+
+from bs4 import BeautifulSoup
+from pydantic import BaseModel
+
+from bugginbaby.labclient import LabClient, LabResponse, Refused
+
+MAX_HOPS = 3
+MAX_REFUSALS_IN_A_ROW = 3
+MAX_SCRIPTS = 5
+MAX_API_PATHS = 60
+SNIPPET = 200
+_API = re.compile(r"""["'`](/(?:api|rest|ftp|b2b|graphql)[A-Za-z0-9_/.\-]*)""")
+_COOKIE_NAME = re.compile(r"(?:^|,\s*)([^=;,\s]+)=")
+_INTERESTING = ("server", "x-powered-by", "content-security-policy", "access-control-allow-origin",
+                "x-frame-options", "x-content-type-options", "strict-transport-security", "feature-policy")
+
+
+class Observation(BaseModel):
+    target_url: str
+    status: int | None = None
+    headers_of_interest: dict[str, str] = {}
+    title: str | None = None
+    scripts: list[str] = []
+    api_paths: list[str] = []
+    robots: str | None = None
+    probed: list[dict] = []
+    refused: list[dict] = []
+    requests: int = 0
+    truncated_bodies: int = 0
+
+    def summary(self, max_chars: int = 6000) -> str:
+        lines = [f"target: {self.target_url}", f"root status: {self.status}", f"title: {self.title}",
+                 "headers:", *(f"  {k}: {v}" for k, v in self.headers_of_interest.items()),
+                 "scripts:", *(f"  {s}" for s in self.scripts),
+                 f"api paths referenced in scripts ({len(self.api_paths)}):", *(f"  {p}" for p in self.api_paths),
+                 f"robots.txt: {self.robots!r}",
+                 "probed (GET, unauthenticated):",
+                 *(f"  {p['status']} {p['path']} :: {p.get('error') or repr(p['snippet'])}" for p in self.probed)]
+        text = "\n".join(lines)
+        return text if len(text) <= max_chars else text[: max_chars - 15] + "\n[truncated]"
+
+
+class _Stop(Exception):
+    """The governor stopped authorizing the target mid-run: end recon with what we have."""
+
+
+def _snippet(r: LabResponse) -> str:
+    """First SNIPPET chars of the response's visible text (markup stripped for HTML)."""
+    body = r.body
+    if "html" in r.headers.get("content-type", "") or body.lstrip()[:1] == "<":
+        soup = BeautifulSoup(body, "html.parser")
+        for tag in soup(["script", "style", "head"]):
+            tag.decompose()
+        title = BeautifulSoup(body, "html.parser").title
+        body = " ".join(filter(None, [title.get_text(strip=True) if title else "", soup.get_text(" ")]))
+    return " ".join(body.split())[:SNIPPET]
+
+
+def _origin(url: str) -> tuple[str, str]:
+    p = urlsplit(url)
+    return p.scheme.lower(), p.netloc.lower()
+
+
+def observe(target_url: str, client: LabClient, *, max_requests: int = 25,
+            on_request: Callable[[LabResponse], None] = lambda r: None) -> Observation:
+    obs = Observation(target_url=target_url)
+    origin = _origin(target_url)
+    logged = set()
+
+    def log_offsite(url: str) -> None:
+        if url not in logged:
+            logged.add(url)
+            obs.refused.append({"url": url, "reason": "other origin: logged, not fetched"})
+
+    refusals_in_a_row = 0
+
+    def fetch(url: str, *, root: bool = False) -> LabResponse | None:
+        nonlocal refusals_in_a_row
+        r = None
+        for _ in range(MAX_HOPS + 1):
+            if obs.requests >= max_requests:
+                return r
+            if not url.isascii() or any(c.isspace() or c == "\\" for c in url):
+                # target-supplied junk the governor would refuse anyway: log it, don't let it end recon
+                obs.refused.append({"url": url, "reason": "malformed URL in target content: logged, not fetched"})
+                return r
+            try:
+                r = client.get(url)
+            except Refused as e:
+                if root:
+                    raise
+                obs.refused.append({"url": url, "reason": f"refused: {e.reason}"})
+                refusals_in_a_row += 1
+                if refusals_in_a_row >= MAX_REFUSALS_IN_A_ROW:  # the lab itself is gone, not one bad URL
+                    obs.refused.append({"url": url, "reason": f"stopping: {refusals_in_a_row} refusals in a row"})
+                    raise _Stop from e
+                return None
+            refusals_in_a_row = 0
+            obs.requests += 1
+            obs.truncated_bodies += r.truncated
+            on_request(r)
+            location = r.headers.get("location")
+            if r.status is None or not (300 <= r.status < 400 and location):
+                return r
+            nxt = urljoin(url, location)
+            if _origin(nxt) != origin:
+                log_offsite(nxt)
+                return r
+            url = nxt  # same origin: re-governed on the next client.get
+        return r
+
+    root = fetch(target_url, root=True)
+    try:
+        if root is None:
+            return obs
+        obs.status = root.status
+        obs.headers_of_interest = {k: root.headers[k] for k in _INTERESTING if k in root.headers}
+        if "set-cookie" in root.headers:  # names only — never record cookie values
+            obs.headers_of_interest["set-cookie"] = ", ".join(_COOKIE_NAME.findall(root.headers["set-cookie"]))
+        soup = BeautifulSoup(root.body, "html.parser")
+        obs.title = soup.title.get_text(strip=True) if soup.title else None
+        base = root.target_url
+        for tag, attr in (("script", "src"), ("a", "href")):
+            for el in soup.find_all(tag, **{attr: True}):
+                url = urljoin(base, el[attr])
+                if _origin(url) != origin:
+                    log_offsite(url)
+                elif tag == "script" and url not in obs.scripts:
+                    obs.scripts.append(url)
+
+        paths = set()
+        for url in obs.scripts[:MAX_SCRIPTS]:
+            if (r := fetch(url)) and r.status == 200:
+                paths |= set(_API.findall(r.body))
+        obs.api_paths = sorted(paths)[:MAX_API_PATHS]
+
+        robots = fetch(urljoin(target_url, "/robots.txt"))
+        disallowed = []
+        if robots and robots.status == 200:
+            obs.robots = robots.body[:2000]
+            disallowed = [ln.split(":", 1)[1].strip() for ln in obs.robots.splitlines()
+                          if ln.lower().startswith("disallow:") and ln.split(":", 1)[1].strip().startswith("/")]
+
+        for path in dict.fromkeys(disallowed + obs.api_paths):
+            if obs.requests >= max_requests:
+                break
+            if r := fetch(urljoin(target_url, path)):
+                entry = {"path": path, "status": r.status, "snippet": _snippet(r)}
+                obs.probed.append(entry | ({"error": r.error} if r.error else {}))
+    except _Stop:
+        pass
+    return obs

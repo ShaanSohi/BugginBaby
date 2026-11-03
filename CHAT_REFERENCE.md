@@ -838,4 +838,133 @@ in the Markdown copy (SQLite is authoritative); cookies persist but only ever to
 
 ---
 
+## 22. BUILD LOG — Milestone 3 plan APPROVED (ready to build, not yet built)
+
+Plan: `docs/superpowers/plans/2026-11-03-milestone-3-pool-and-swarm.md` (246 lines).
+State: Milestone 2 merged to `main` locally with §21 committed (205 unit + 20 live
+pass; no remote).
+
+### Pre-planning checks (CC ran these)
+- **VRAM:** readable on the RTX 3050 via NVIDIA's driver library; needs one new package,
+  NVIDIA's official `nvidia-ml-py` (no networking code).
+- **Ollama concurrency:** runs requests concurrently but QUEUES them — 2 of 3 simultaneous
+  requests waited ~2s before Ollama started on them. That wait is exactly what the
+  throughput signal measures.
+- **Gateway routes:** nginx can build routes from environment variables Docker reports, so
+  the governor reads where each gateway port ACTUALLY leads instead of trusting a label.
+
+### Pool design
+- Floor 2, hard ceiling 6, a check every 3s, at most one new agent per check.
+- Two signals: (a) **resources** — CPU never blocks ("~100% is fine"); (b) **model queue**
+  — how long agents wait for the model vs how long it computes; adds an agent when the
+  model has spare capacity, lowers the target when agents mostly wait.
+- Running agents are never cancelled; they pause only between steps, and only at 97% RAM.
+- Every number is a setting in `config/pool.yaml`.
+
+### Matrix / roster
+- 15 pairs in `config/roster.yaml`, covering all 9 vuln classes and all 7 personas.
+- 5 contrast groups put the SAME vuln class through different personas (e.g. broken access
+  control as insider, follow-the-money, recon-maximalist).
+
+### Carry-forward #1 (per-target gateway port) — checked in TWO independently-derived places
+- The governor requires the target's gateway port actually leads to that target.
+- Each `LabClient` is bound to ONE target and records that target's gateway port at
+  creation; it then refuses any other lab target, and any endpoint on a different port,
+  even if the governor says LAB.
+
+### Carry-forward #2 (async store)
+- Moves to `aiosqlite` with the same event/replay contract; reads an M2-written database
+  back unchanged.
+
+### The invariant across the concurrency jump
+- `LabClient` keeps ALL its safeguards and stays **synchronous**. The new async code calls
+  it through a **worker thread**, so the audited chokepoint is NOT rewritten.
+- The structural test also bans async networking calls.
+- The safeguard sweep grows from 11 → 14.
+- **GATE (blocking):** a real-model pool run with **4 concurrent agents** — every request
+  to `127.0.0.1:3000`, none to `172.30.0.x`, and the log must match the wire.
+
+### Decisions (all resolved)
+1. **Second live target = the DECOY** (a tiny static nginx page using the image already
+   pulled). Its job: prove live that each agent dials only its own target's gateway port.
+   NOT DVWA now — DVWA runs MySQL + Apache as root and needs its own hardening pass; keep
+   it deferred per DESIGN.md.
+2. **`nvidia-ml-py` approved** — one internet pull, then local; if it can't load, VRAM is
+   reported unavailable and the pool keeps working (never depends on the VRAM reading).
+3. **Recon stays FIXED per agent, not persona-driven** — wasn't on the M3 list and
+   shouldn't be; M3 is about parallelism, not smarter recon. Persona still shapes the
+   HYPOTHESIS step.
+4. **Runtime:** a full 15-agent run ≈ 20–30 min on this laptop (model is the bottleneck).
+   The pool will likely settle at 2–4 agents and LOG WHY; on a stronger machine it climbs
+   toward 6. Expected and fine — the logged "why" decisions are part of the payload.
+
+### SEPARATE FIX FLAGGED (not an M3 blocker, but fix before destructive-heavy work)
+- The `guardrails` guard-destructive hook is FAILING on Windows: the error shows a mangled
+  path with backslashes stripped (`C:Users<user>.claudeplugins...guard-destructive.sh: No
+  such file or directory`). It's "non-blocking," so the build continued — but it means the
+  **destructive-command safety net is silently inactive on this machine right now.** Fix
+  the hook's Windows path handling (or confirm a known plugin issue + workaround). Same
+  Windows path/encoding family as the UTF-16 and curly-quote issues.
+
+
+---
+
+## 23. BUILD LOG — guardrails hook bug found + fixed (Windows/WSL); pending restart verify
+
+Discovered while CC was about to start Milestone 3. The `guardrails` plugin (from the
+`fvadicamo/dev-agent-skills` marketplace) — specifically its `guard-destructive` HOOK —
+was silently dead on this Windows machine, so **every Bash command since the session
+began ran with NO destructive-command guard.**
+
+### Root cause
+- The hook tells Claude Code to run a program called `bash`.
+- On this machine the only `bash` on the Windows PATH is the **WSL alias** (launches
+  Ubuntu); Git Bash is not on PATH.
+- Ubuntu's bash treats every `\` in the Windows path as an escape character and DROPS it,
+  so the hook script path arrives mangled (`C:Users<user>...guard-destructive.sh`) and the
+  script isn't found.
+- Claude Code treats a hook launch failure as a **non-blocking** error → the guard never
+  ran, silently. (This is the "boss form" of the same Windows backslash/encoding family
+  as the UTF-16 `requirements.txt` and curly-quote issues.)
+- CC reproduced the exact error by launching the hook the same way Claude Code does.
+
+### The fix (one launch line in the installed plugin's `hooks.json`)
+- Changed to a **quoted path run through Git Bash** — a standard form that works the same
+  on Mac/Linux.
+- Added **`onFailure: "block"`** — if the guard ever can't start again, Bash commands are
+  **blocked with a visible reason** instead of running unguarded (silent-failure →
+  loud-failure; the right safety posture).
+- Original backed up at:
+  `<repo-root>\AppData\Local\Temp\claude\4c0af41a40cfb54f\da3b3755-c08b-472e-aee3-6c5ff94f72b7\scratchpad\guardrails-1.7.6-hooks.json.orig`
+
+### Testing (through the corrected launch line — behaves as designed)
+- `ls` allowed.
+- `git clean -fd` asks for confirmation.
+- `docker volume rm` and `rm -rf /` blocked.
+- A commit message that merely MENTIONS `rm -rf /` is allowed (matches commands, not text).
+
+### NOT live until a Claude Code restart
+- Pre-restart, CC sent a harmless probe the guard should block (removing a Docker volume
+  that doesn't exist). It REACHED Docker ("no such volume"), proving the session was still
+  using the hook as loaded at startup.
+- **Verification sequence:** restart CC (done) → resume → **first step is that probe, which
+  must come back BLOCKED (not "no such volume" reaching Docker)** → only then commit the M3
+  plan branch and build. Do NOT skip this confirmation.
+
+### Follow-ups
+- **A plugin update WILL overwrite this fix** (the latest copy, 1.7.6, still has the broken
+  line). CC saved a memory to re-check after updates. After any `guardrails` update, re-run
+  the probe to confirm the guard still fires.
+- **Report upstream (optional, recommended):** legit bug — hook invokes bare `bash`, which
+  resolves to WSL on Windows and strips backslashes; one-line fix (quoted path via Git Bash
+  + `onFailure: "block"`). CC can DRAFT the GitHub issue text; Gurshaan files it himself
+  (`gh` not installed, no remote). CC couldn't check the plugin's existing issues for the
+  same reason.
+- **Not plugin-specific:** any other plugin hook that invokes `bash` the same way would hit
+  WSL too. None of the other installed plugins matched CC's search for this pattern, but
+  worth knowing.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

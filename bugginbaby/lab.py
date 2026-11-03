@@ -15,7 +15,8 @@ class LabNet:
 
 
 def _docker(run, *args: str) -> str:
-    result = run(["docker", *args], capture_output=True, text=True, timeout=10)
+    # Docker emits UTF-8; don't let the host codepage (cp1252 on Windows) decode it.
+    result = run(["docker", *args], capture_output=True, encoding="utf-8", timeout=10)
     if result.returncode != 0:
         raise OSError(result.stderr.strip() or f"docker {args[0]} failed")
     return result.stdout

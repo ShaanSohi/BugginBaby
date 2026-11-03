@@ -112,6 +112,22 @@ def test_inspect_parses_and_filters_targets():
     assert net == LabNet(IPv4Network("172.30.0.0/24"), True, frozenset({JUICE}))
 
 
+def test_inspect_decodes_docker_output_as_utf8():
+    """Docker emits UTF-8; on Windows the default codepage is cp1252. A non-ASCII byte in
+    the output (Juice Shop's labels contain curly quotes) must not make the lab unreadable."""
+    import sys
+    net = json.loads(NETWORK_JSON)
+    net[0]["Labels"] = {"created": "”2026”"}
+    outputs = {"network": json.dumps(net, ensure_ascii=False), "ps": NET_ID_TARGET}
+
+    def utf8_docker(cmd, **kwargs):  # real subprocess, real decoding, with lab.py's kwargs
+        text = outputs["network" if cmd[1] == "network" else "ps"]
+        script = f"import sys; sys.stdout.buffer.write({text.encode('utf-8')!r})"
+        return subprocess.run([sys.executable, "-c", script], **kwargs)
+
+    assert inspect_labnet("labnet", run=utf8_docker) == LabNet(IPv4Network("172.30.0.0/24"), True, frozenset({JUICE}))
+
+
 def raising(exc):
     def run(cmd, **kwargs):
         raise exc

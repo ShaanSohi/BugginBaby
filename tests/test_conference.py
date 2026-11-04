@@ -3,11 +3,24 @@ tests/test_conference_live.py. See docs/superpowers/plans/2026-11-04-milestone-4
 import pytest
 
 from bugginbaby.conference import (
+    Cluster,
     ConferenceConfig,
     Finding,
+    Plan,
+    Ranking,
+    RankedItem,
+    Rebuttal,
+    cites_real_evidence,
+    clamp_likelihood,
+    cluster_findings,
+    falsify,
+    lead_decide,
     load_conference_config,
     load_findings,
+    plan_clusters,
+    prioritize,
 )
+from bugginbaby.llm import CallStats
 from bugginbaby.store import Store
 
 
@@ -19,8 +32,6 @@ async def store(tmp_path):
 
 
 async def seed(store, *reports):
-    """Seed a run with ideator-shaped reports; returns run_id. Each report is a (vuln_class,
-    persona, **overrides) tuple-ish dict built to match what the ideator's record_node saves."""
     run_id = await store.start_run("http://127.0.0.1:3000/")
     for r in reports:
         agent = f"{r['vuln_class']}.{r['persona']}"
@@ -28,7 +39,7 @@ async def seed(store, *reports):
     return run_id
 
 
-def report(vuln_class, persona, *, hypothesis="h"*20, reasoning="r"*80, confidence=0.5,
+def report(vuln_class, persona, *, hypothesis="h" * 20, reasoning="r" * 80, confidence=0.5,
            observed_evidence=("GET / 200",), affected_endpoints=("/",)):
     return {"vuln_class": vuln_class, "persona": persona, "hypothesis": hypothesis, "reasoning": reasoning,
             "confidence": confidence, "observed_evidence": list(observed_evidence),
@@ -73,3 +84,215 @@ async def test_load_findings_from_store(store):
 async def test_load_findings_empty_run(store):
     run_id = await store.start_run("http://127.0.0.1:3000/")
     assert await load_findings(store, run_id) == []
+
+
+# =================================================================================
+# Task 2 — roles, clamp_likelihood (keystone), cites_real_evidence (symmetric burden)
+# =================================================================================
+
+class Fake:
+    """Scripted structured-output model: by_role[role] is a dict (reused) or a list consumed
+    one-per-call (last element repeats). Returns schema(**data), as complete() would."""
+    def __init__(self, **by_role):
+        self.by_role = {k: (v if isinstance(v, list) else [v]) for k, v in by_role.items()}
+        self.i = {k: 0 for k in by_role}
+
+    def __call__(self, role, system, user, schema):
+        seq = self.by_role[role]
+        data = seq[min(self.i[role], len(seq) - 1)]
+        self.i[role] += 1
+        return schema(**data), CallStats(role, "fake", "m", 1.0, 1, 1, 1, 1.0, 0.0)
+
+
+def finding(vc, persona, *, evidence=("GET / 200",), hypothesis=None, confidence=0.5):
+    return Finding(report_id=f"{vc}.{persona}", agent=f"{vc}.{persona}", vuln_class=vc, persona=persona,
+                   hypothesis=hypothesis or f"{vc} issue " + "x" * 15, reasoning="r" * 80,
+                   confidence=confidence, observed_evidence=list(evidence), affected_endpoints=["/"])
+
+
+def clusters_out(*clusters):
+    return {"clusters": [{"cluster_id": cid, "hypothesis": "h" * 20, "member_report_ids": members,
+                          "vuln_class": vc, "rationale": "because"} for cid, members, vc in clusters]}
+
+
+def rebuttal_out(**kw):
+    return {"strongest_counter": kw.get("strongest_counter", "could be benign"),
+            "benign_explanations": kw.get("benign_explanations", ["intended"]),
+            "assumptions_required": kw.get("assumptions_required", ["not shown"]),
+            "reasoning": kw.get("reasoning", "r" * 20)}
+
+
+def item(cid, support, *, basis, proposed, impact=0.5, learning=0.3, answer="ans", wwmir="more"):
+    return {"cluster_id": cid, "support": support, "rebuttal_answer": answer, "what_would_make_it_real": wwmir,
+            "basis": basis, "proposed_likelihood": proposed, "impact": impact, "learning_value": learning,
+            "reasoning": "r" * 20}
+
+
+def ranking_out(*items, leaning="conservative"):
+    return {"items": list(items), "leaning": leaning, "reasoning": "r" * 20}
+
+
+def plan_out(**kw):
+    return {"title": kw.get("title", "t"), "steps": kw.get("steps", ["s1"]),
+            "attack_pair_structure": kw.get("attack_pair_structure", "driver+reviewer"),
+            "preconditions": kw.get("preconditions", ["p"]), "success_signal": kw.get("success_signal", "sig")}
+
+
+def cluster(cid="c1", personas=("insider",), evidence=("GET /ftp/ 200 backup.bak",), cross=False,
+            vc="security_misconfiguration"):
+    return Cluster(cluster_id=cid, hypothesis="h" * 20, member_report_ids=[f"x.{p}" for p in personas],
+                   vuln_class=vc, personas=list(personas), evidence=list(evidence), rationale="r", cross_persona=cross)
+
+
+def reb(cid="c1"):
+    return [Rebuttal(cluster_id=cid, strongest_counter="x", benign_explanations=["y"],
+                     assumptions_required=["z"], reasoning="r" * 20)]
+
+
+# --- clamp_likelihood (the keystone) --------------------------------------------
+
+@pytest.mark.parametrize("support, proposed, lo, hi", [
+    ("no", 0.9, 0.0, 0.15), ("no", 0.0, 0.0, 0.15),
+    ("partial", 0.9, 0.30, 0.60), ("partial", 0.0, 0.30, 0.60),
+    ("yes", 0.0, 0.60, 0.90), ("yes", 1.0, 0.60, 0.90),
+])
+def test_clamp_likelihood_bands(support, proposed, lo, hi):
+    v = clamp_likelihood(support, proposed, cross_persona=False)
+    assert lo <= v <= hi
+
+
+def test_convergence_cannot_lift_support_no():
+    assert clamp_likelihood("no", 0.9, cross_persona=True) <= 0.15
+
+
+def test_convergence_bonus_stays_in_band():
+    base = clamp_likelihood("yes", 0.7, cross_persona=False)
+    boosted = clamp_likelihood("yes", 0.7, cross_persona=True)
+    assert boosted > base and boosted <= 0.90
+
+
+# --- cites_real_evidence (symmetric burden) -------------------------------------
+
+def test_cites_real_evidence_true_and_false():
+    ev = ["GET /ftp/ 200 lists backup.bak", "robots.txt disallows /ftp"]
+    assert cites_real_evidence(["the /ftp listing shows backup.bak"], ev) is True
+    assert cites_real_evidence(["looks exploitable to me"], ev) is False
+    assert cites_real_evidence([], ev) is False
+
+
+# --- clusterer ------------------------------------------------------------------
+
+@pytest.mark.anyio
+async def test_clusterer_marks_cross_persona():
+    findings = [finding("broken_access_control", "insider"), finding("broken_access_control", "recon_maximalist")]
+    llm = Fake(clusterer=clusters_out(("c1", ["broken_access_control.insider",
+                                              "broken_access_control.recon_maximalist"], "broken_access_control")))
+    clusters = await cluster_findings(findings, llm=llm)
+    assert len(clusters) == 1 and clusters[0].cross_persona is True
+    assert set(clusters[0].personas) == {"insider", "recon_maximalist"}
+    assert "confidence" not in Cluster.model_fields
+
+
+@pytest.mark.anyio
+async def test_clusterer_drops_hallucinated_member_id():
+    findings = [finding("injection", "insider")]
+    llm = Fake(clusterer=clusters_out(("c1", ["injection.insider", "ghost.persona"], "injection")))
+    clusters = await cluster_findings(findings, llm=llm)
+    assert clusters[0].member_report_ids == ["injection.insider"]
+
+
+# --- falsifier ------------------------------------------------------------------
+
+@pytest.mark.anyio
+async def test_falsifier_produces_rebuttal_per_cluster():
+    clusters = [cluster(cid="c1"), cluster(cid="c2", vc="ssrf")]
+    llm = Fake(falsifier=rebuttal_out())
+    rebuttals = await falsify(clusters, llm=llm)
+    assert {r.cluster_id for r in rebuttals} == {"c1", "c2"}
+
+
+# --- prioritizer: the safety behaviors ------------------------------------------
+
+@pytest.mark.anyio
+async def test_support_no_drives_likelihood_down():
+    llm = Fake(prioritizer=ranking_out(item("c1", "no", basis=["backup.bak"], proposed=0.9, impact=0.8)))
+    r = await prioritize([cluster()], reb(), "conservative", llm=llm)
+    assert r.items[0].likelihood <= 0.15 and r.items[0].score <= 0.15 * 0.8 + 1e-9
+
+
+@pytest.mark.anyio
+async def test_yes_requires_cited_evidence():
+    llm = Fake(prioritizer=ranking_out(item("c1", "yes", basis=["trust me"], proposed=0.9, impact=0.8)))
+    r = await prioritize([cluster()], reb(), "conservative", llm=llm)
+    assert r.items[0].judgment.support != "yes" and r.items[0].likelihood < 0.60
+
+
+@pytest.mark.anyio
+async def test_convergence_is_not_evidence_for_yes():
+    c = cluster(personas=("insider", "recon_maximalist"), cross=True)
+    llm = Fake(prioritizer=ranking_out(item("c1", "yes", basis=["the personas agreed"], proposed=0.9, impact=0.8)))
+    r = await prioritize([c], reb(), "conservative", llm=llm)
+    assert r.items[0].judgment.support != "yes"
+
+
+@pytest.mark.anyio
+async def test_speculative_rebuttal_does_not_kill_supported():
+    c = cluster(evidence=("GET /ftp/ 200 lists backup.bak",))
+    llm = Fake(prioritizer=ranking_out(item("c1", "yes", basis=["lists backup.bak"], proposed=0.75, impact=0.6)))
+    r = await prioritize([c], reb(), "conservative", llm=llm)
+    assert r.items[0].judgment.support == "yes" and r.items[0].likelihood >= 0.60
+
+
+@pytest.mark.anyio
+async def test_uncertainty_is_partial_not_no():
+    c = cluster(evidence=("GET /assets/swagger.json 200",))
+    llm = Fake(prioritizer=ranking_out(item("c1", "partial", basis=["swagger.json"], proposed=0.45, impact=0.6)))
+    r = await prioritize([c], reb(), "conservative", llm=llm)
+    assert r.items[0].judgment.support == "partial" and 0.30 <= r.items[0].likelihood < 0.60
+
+
+@pytest.mark.anyio
+async def test_partial_requires_both_sides():
+    llm = Fake(prioritizer=ranking_out(item("c1", "partial", basis=["vibes"], proposed=0.45, impact=0.6)))
+    r = await prioritize([cluster()], reb(), "conservative", llm=llm)
+    assert r.items[0].judgment.support == "no" and r.items[0].likelihood <= 0.15
+
+
+@pytest.mark.anyio
+async def test_cross_persona_raises_likelihood():
+    it = item("c1", "yes", basis=["backup.bak"], proposed=0.7, impact=0.6)
+    r_solo = await prioritize([cluster(cross=False)], reb(), "conservative", llm=Fake(prioritizer=ranking_out(it)))
+    r_conv = await prioritize([cluster(personas=("insider", "recon_maximalist"), cross=True)], reb(),
+                              "conservative", llm=Fake(prioritizer=ranking_out(it)))
+    assert r_conv.items[0].likelihood > r_solo.items[0].likelihood
+
+
+@pytest.mark.anyio
+async def test_ranking_invariant_to_self_reported_confidence():
+    it = item("c1", "yes", basis=["backup.bak"], proposed=0.7, impact=0.6)
+    r1 = await prioritize([cluster()], reb(), "conservative", llm=Fake(prioritizer=ranking_out(it)))
+    r2 = await prioritize([cluster()], reb(), "conservative", llm=Fake(prioritizer=ranking_out(it)))
+    assert r1.items[0].likelihood == r2.items[0].likelihood
+
+
+@pytest.mark.anyio
+async def test_score_is_likelihood_times_impact():
+    llm = Fake(prioritizer=ranking_out(item("c1", "yes", basis=["backup.bak"], proposed=0.8, impact=0.5, learning=0.9)))
+    r = await prioritize([cluster()], reb(), "conservative", llm=llm)
+    assert abs(r.items[0].score - r.items[0].likelihood * r.items[0].impact) < 1e-9
+
+
+@pytest.mark.anyio
+async def test_ranking_ids_validated():
+    llm = Fake(prioritizer=ranking_out(item("ghost", "yes", basis=["backup.bak"], proposed=0.7)))
+    with pytest.raises(ValueError):
+        await prioritize([cluster()], reb(), "conservative", llm=llm)
+
+
+# --- planner --------------------------------------------------------------------
+
+@pytest.mark.anyio
+async def test_planner_includes_attack_pair_structure():
+    llm = Fake(planner=plan_out(attack_pair_structure="two specialists"))
+    plans = await plan_clusters([cluster()], llm=llm)
+    assert plans[0].cluster_id == "c1" and plans[0].attack_pair_structure == "two specialists"

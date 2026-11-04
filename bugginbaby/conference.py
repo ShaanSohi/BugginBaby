@@ -8,23 +8,37 @@ findings and emits ranked PLANS; execution is M5.
 
 The load-bearing safety invariant is in code, not prompts: `clamp_likelihood` maps the panel's
 evidence-support verdict to a fixed likelihood band, so a falsified claim (support="no") is
-floored below any amount of cross-persona agreement, and a rubber-stamped "yes" cannot clamp
-high without citing real evidence (`cites_real_evidence`). The panel is 7B; prompts cannot be
-trusted, so the floor lives where it can be proven. See the plan's Hardening + Step-1 notes.
+floored below any amount of cross-persona agreement, and a verdict ("yes"/"partial") that does
+not cite real evidence (`cites_real_evidence`) is downgraded — a rubber-stamp cannot clamp high.
+The panel is 7B; prompts cannot be trusted, so the floor lives where it can be proven. See the
+plan's Hardening + Step-1 notes.
 """
+import asyncio
+import re
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from bugginbaby.llm import complete
 from bugginbaby.store import Store
 
 CONFERENCE_YAML = Path(__file__).resolve().parent.parent / "config" / "conference.yaml"
+
+Support = Literal["yes", "no", "partial"]
+
+# The keystone bands (in code, never the prompt). partial's ceiling is 0.59 so a partial can
+# never reach the yes floor (0.60) — the half-open [0.30, 0.60) of the plan, made concrete.
+_BANDS: dict[str, tuple[float, float]] = {"no": (0.0, 0.15), "partial": (0.30, 0.59), "yes": (0.60, 0.90)}
+_CONVERGENCE_BONUS = 0.10
 
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+
+# =============================== config + inputs =================================
 
 class ConferenceConfig(_Strict):
     prioritizers: int = Field(ge=2, le=3)
@@ -37,7 +51,7 @@ class ConferenceConfig(_Strict):
 
 class Finding(_Strict):
     """One ideator report, normalized for the panel. `confidence` is carried for display/context
-    only — it is NEVER an input to clustering or ranking (tested invariant)."""
+    only — it is NEVER an input to clustering or ranking, and never reaches the prioritizer."""
     report_id: str
     agent: str
     vuln_class: str
@@ -64,3 +78,302 @@ async def load_findings(store: Store, run_id: str) -> list[Finding]:
                            observed_evidence=list(r.get("observed_evidence") or []),
                            affected_endpoints=list(r.get("affected_endpoints") or [])))
     return out
+
+
+# =============================== panel schemas ==================================
+
+class Cluster(_Strict):
+    """A merged hypothesis across personas. No confidence field: self-reported confidence is
+    never aggregated. `cross_persona` and `personas`/`evidence` are DERIVED from real members,
+    not asserted by the model."""
+    cluster_id: str
+    hypothesis: str
+    member_report_ids: list[str]
+    vuln_class: str
+    personas: list[str]
+    evidence: list[str]
+    rationale: str
+    cross_persona: bool
+
+
+class Rebuttal(_Strict):
+    cluster_id: str
+    strongest_counter: str
+    benign_explanations: list[str]
+    assumptions_required: list[str]
+    reasoning: str
+
+
+class EvidenceJudgment(_Strict):
+    support: Support
+    rebuttal_answer: str
+    what_would_make_it_real: str
+    basis: list[str]
+
+
+class RankedItem(_Strict):
+    cluster_id: str
+    judgment: EvidenceJudgment
+    likelihood: float        # the CLAMPED value (clamp_likelihood of the support verdict)
+    proposed_likelihood: float  # what the model asked for, kept for the transcript/audit
+    impact: float
+    learning_value: float    # a separate UI tag — NEVER in the score
+    reasoning: str
+
+    @property
+    def score(self) -> float:
+        return self.likelihood * self.impact
+
+
+class Ranking(_Strict):
+    items: list[RankedItem]
+    leaning: str
+    reasoning: str
+
+    def top(self, n: int) -> list[str]:
+        # cross_persona already contributed to the score via the clamp bonus, so a secondary
+        # cross_persona tiebreak is redundant; (-score, id) is deterministic.
+        return [i.cluster_id for i in sorted(self.items, key=lambda i: (-i.score, i.cluster_id))][:n]
+
+
+class Plan(_Strict):
+    cluster_id: str
+    title: str
+    steps: list[str]
+    attack_pair_structure: str
+    preconditions: list[str]
+    success_signal: str
+
+
+# =============================== keystone functions =============================
+
+def clamp_likelihood(support: str, proposed: float, cross_persona: bool) -> float:
+    """Map the evidence-support verdict to a fixed likelihood band and clamp the model's proposal
+    into it; cross-persona convergence adds a bounded bonus ONLY within the band. support="no" can
+    therefore never exceed 0.15, whatever the model proposed or however many personas agreed."""
+    lo, hi = _BANDS[support]
+    val = min(max(proposed, lo), hi)
+    if cross_persona:
+        val = min(val + _CONVERGENCE_BONUS, hi)
+    return val
+
+
+_STOP = {"the", "and", "for", "not", "was", "via", "get", "put", "api", "any", "all", "this", "that",
+         "with", "from", "are", "has", "200", "201", "204", "301", "302", "400", "401", "403", "404", "500"}
+_TOKEN = re.compile(r"[a-z0-9]{3,}")
+
+
+def _tokens(s: str) -> set[str]:
+    return {t for t in _TOKEN.findall((s or "").lower()) if t not in _STOP}
+
+
+def cites_real_evidence(basis: list[str], evidence: list[str]) -> bool:
+    """True iff some basis item shares a meaningful token with the cluster's observed evidence.
+    Closes the rubber-stamp door (a 'yes' citing nothing real is downgraded). Token-overlap, not
+    substring, so a paraphrased citation still matches — the residual (does the evidence ENTAIL
+    the claim) is the model's judgment, backstopped by the falsifier + weak-pile human review.
+    shortcut: lexical overlap, not semantic; a paraphrase with zero shared tokens under-promotes
+    (yes->partial) but never buries (lands in the human-reviewed pile) — upgrade if it bites."""
+    ev: set[str] = set().union(*(_tokens(e) for e in evidence)) if evidence else set()
+    return any(_tokens(b) & ev for b in basis)
+
+
+def _enforce_verdict(support: str, basis: list[str], evidence: list[str]) -> str:
+    """Symmetric burden: a 'yes'/'partial' must cite real evidence. Uncited: yes->partial,
+    partial->no (the plan's cascade). 'no' is unchanged (the floor needs no citation)."""
+    if support == "no" or cites_real_evidence(basis, evidence):
+        return support
+    return "partial" if support == "yes" else "no"
+
+
+# =============================== role prompts ===================================
+
+_COMMON_RULES = (
+    "Rank on likelihood × impact ONLY. 'learning_value' is a separate UI tag, never part of the "
+    "priority. Judge the EVIDENCE, not how confident the finder was — you are never told the "
+    "finder's confidence. 'does X follow from the observation?' is your question, not 'how sure "
+    "are you?'.")
+
+CLUSTERER_SYSTEM = (
+    "You are the Clusterer on a web-security review panel. Merge ideator findings that are the "
+    "same underlying hypothesis (same vulnerability on the same surface) into one cluster, even "
+    "when different personas phrased them differently. Keep distinct hypotheses separate. For "
+    "each cluster give a merged hypothesis, the member report ids it came from (use the exact ids "
+    "given), the vuln_class, and a short rationale. Do not invent member ids. " + _COMMON_RULES)
+
+FALSIFIER_SYSTEM = (
+    "You are the Falsifier (devil's advocate). For this hypothesis, argue why it is NOT a real "
+    "vulnerability: the strongest counter-argument, the benign explanations for the observed "
+    "evidence, and the assumptions the claim needs that the evidence does NOT establish. Ground "
+    "every counter in what the evidence actually shows; do not invent facts. Do not be persuaded "
+    "by how confident the finder was. Your job is to try hard to kill it so a survivor is earned.")
+
+PLANNER_SYSTEM = (
+    "You are the Planner. Turn this cluster into a concrete test plan for a later executor: a "
+    "title, ordered steps, the attack-pair execution structure (how two agents divide the work "
+    "for THIS plan, e.g. driver+reviewer or two specialists), preconditions, and the success "
+    "signal that would confirm the vulnerability. You describe execution; you never run anything.")
+
+
+def _priority_system(leaning: str) -> str:
+    return (
+        f"You are a Prioritizer on a web-security review panel (leaning: {leaning}). For EACH "
+        "cluster, first judge whether the observed evidence SUPPORTS the claim: 'yes', 'no', or "
+        "'partial', and answer the Falsifier's rebuttal. Cite the specific observed evidence your "
+        "judgment rests on in 'basis' (quote the evidence lines) — a 'yes' with no cited evidence "
+        "is not a 'yes'. Convergence between personas is NOT evidence; only the observation is. "
+        "Give what_would_make_it_real (the missing test), then propose a likelihood and an impact "
+        "in [0,1] and a separate learning_value. Rank EXACTLY the given clusters, each once. "
+        + _COMMON_RULES)
+
+
+# =============================== model-output schemas ===========================
+
+class _ClusterOut(BaseModel):
+    cluster_id: str
+    hypothesis: str
+    member_report_ids: list[str]
+    vuln_class: str
+    rationale: str
+
+
+class _ClusterList(BaseModel):
+    clusters: list[_ClusterOut]
+
+
+class _RebuttalOut(BaseModel):
+    strongest_counter: str
+    benign_explanations: list[str]
+    assumptions_required: list[str]
+    reasoning: str
+
+
+class _ItemOut(BaseModel):
+    cluster_id: str
+    support: Support
+    rebuttal_answer: str
+    what_would_make_it_real: str
+    basis: list[str]
+    proposed_likelihood: float = Field(ge=0, le=1)
+    impact: float = Field(ge=0, le=1)
+    learning_value: float = Field(ge=0, le=1)
+    reasoning: str
+
+
+class _RankingOut(BaseModel):
+    items: list[_ItemOut]
+    leaning: str
+    reasoning: str
+
+
+class _PlanOut(BaseModel):
+    title: str
+    steps: list[str]
+    attack_pair_structure: str
+    preconditions: list[str]
+    success_signal: str
+
+
+# =============================== briefs (user prompts) ==========================
+# NOTE: none of these include a finding's self-reported confidence — the containment invariant.
+
+def _findings_brief(findings: list[Finding]) -> str:
+    out = ["The ideator findings to cluster (id | vuln_class | persona | hypothesis | evidence):"]
+    for f in findings:
+        out.append(f"- {f.report_id} | {f.vuln_class} | {f.persona} | {f.hypothesis} | "
+                   f"evidence: {'; '.join(f.observed_evidence)}")
+    return "\n".join(out)
+
+
+def _cluster_brief(c: Cluster) -> str:
+    return (f"Cluster {c.cluster_id} ({c.vuln_class}); personas: {', '.join(c.personas)}\n"
+            f"Hypothesis: {c.hypothesis}\nObserved evidence:\n" + "\n".join(f"- {e}" for e in c.evidence))
+
+
+def _priority_brief(clusters: list[Cluster], rebuttals: list[Rebuttal], leaning: str,
+                    transcript: "Transcript | None") -> str:
+    reb = {r.cluster_id: r for r in rebuttals}
+    out = [f"Leaning: {leaning}. Judge the evidence for each cluster and rank them.\n"]
+    for c in clusters:
+        out.append(_cluster_brief(c))
+        r = reb.get(c.cluster_id)
+        if r:
+            out.append(f"Falsifier rebuttal: {r.strongest_counter} | benign: {'; '.join(r.benign_explanations)} | "
+                       f"needs-but-unshown: {'; '.join(r.assumptions_required)}")
+        out.append("")
+    if transcript and transcript.rounds():
+        out.append("Previous round's aggregate top (for reference, you may revise): "
+                   + ", ".join(transcript.last_top()))
+    return "\n".join(out)
+
+
+# =============================== roles ==========================================
+
+async def _ask(llm, role: str, system: str, user: str, schema):
+    out, _stats = await asyncio.to_thread(llm, role, system, user, schema)
+    return out
+
+
+async def cluster_findings(findings: list[Finding], *, llm=complete) -> list[Cluster]:
+    by_id = {f.report_id: f for f in findings}
+    out = await _ask(llm, "clusterer", CLUSTERER_SYSTEM, _findings_brief(findings), _ClusterList)
+    clusters = []
+    for i, c in enumerate(out.clusters):
+        members = [m for m in c.member_report_ids if m in by_id]   # drop hallucinated ids
+        if not members:
+            continue
+        mf = [by_id[m] for m in members]
+        personas = sorted({f.persona for f in mf})
+        evidence = [e for f in mf for e in f.observed_evidence]
+        clusters.append(Cluster(cluster_id=c.cluster_id or f"c{i + 1}", hypothesis=c.hypothesis,
+                                member_report_ids=members, vuln_class=c.vuln_class, personas=personas,
+                                evidence=evidence, rationale=c.rationale, cross_persona=len(personas) >= 2))
+    return clusters
+
+
+async def falsify(clusters: list[Cluster], *, llm=complete) -> list[Rebuttal]:
+    rebuttals = []
+    for c in clusters:
+        out = await _ask(llm, "falsifier", FALSIFIER_SYSTEM, _cluster_brief(c), _RebuttalOut)
+        rebuttals.append(Rebuttal(cluster_id=c.cluster_id, **out.model_dump()))  # we stamp the id, not the model
+    return rebuttals
+
+
+def _build_item(io: _ItemOut, cluster: Cluster) -> RankedItem:
+    support = _enforce_verdict(io.support, io.basis, cluster.evidence)
+    likelihood = clamp_likelihood(support, io.proposed_likelihood, cluster.cross_persona)
+    judgment = EvidenceJudgment(support=support, rebuttal_answer=io.rebuttal_answer,
+                                what_would_make_it_real=io.what_would_make_it_real, basis=list(io.basis))
+    return RankedItem(cluster_id=cluster.cluster_id, judgment=judgment, likelihood=likelihood,
+                      proposed_likelihood=io.proposed_likelihood, impact=io.impact,
+                      learning_value=io.learning_value, reasoning=io.reasoning)
+
+
+async def _rank(clusters, rebuttals, leaning, role, llm, transcript) -> Ranking:
+    by_id = {c.cluster_id: c for c in clusters}
+    ids = set(by_id)
+    system, user = _priority_system(leaning), _priority_brief(clusters, rebuttals, leaning, transcript)
+    for attempt in (1, 2):   # validate id-coverage; one retry, then raise
+        out = await _ask(llm, role, system, user if attempt == 1 else
+                         user + f"\n\nRank EXACTLY these clusters, each once: {', '.join(sorted(ids))}.", _RankingOut)
+        got = [io.cluster_id for io in out.items]
+        if set(got) == ids and len(got) == len(ids):
+            items = [_build_item(io, by_id[io.cluster_id]) for io in out.items]
+            return Ranking(items=items, leaning=out.leaning, reasoning=out.reasoning)
+    raise ValueError(f"prioritizer ranked {sorted(got)}, expected {sorted(ids)}")
+
+
+async def prioritize(clusters, rebuttals, leaning, *, llm=complete, transcript=None) -> Ranking:
+    return await _rank(clusters, rebuttals, leaning, "prioritizer", llm, transcript)
+
+
+async def lead_decide(clusters, rebuttals, *, llm=complete, transcript=None) -> Ranking:
+    return await _rank(clusters, rebuttals, "lead decision", "lead", llm, transcript)
+
+
+async def plan_clusters(clusters: list[Cluster], *, llm=complete) -> list[Plan]:
+    plans = []
+    for c in clusters:
+        out = await _ask(llm, "planner", PLANNER_SYSTEM, _cluster_brief(c), _PlanOut)
+        plans.append(Plan(cluster_id=c.cluster_id, **out.model_dump()))
+    return plans

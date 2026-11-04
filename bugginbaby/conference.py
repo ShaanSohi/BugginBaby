@@ -377,3 +377,71 @@ async def plan_clusters(clusters: list[Cluster], *, llm=complete) -> list[Plan]:
         out = await _ask(llm, "planner", PLANNER_SYSTEM, _cluster_brief(c), _PlanOut)
         plans.append(Plan(cluster_id=c.cluster_id, **out.model_dump()))
     return plans
+
+
+# =============================== the deliberation loop ==========================
+
+_LEANINGS = ["conservative", "impact-first", "breadth-first"]
+
+
+class Transcript:
+    """Append-only record of the deliberation; the replayable learning artifact. Round 0 is the
+    falsifier's rebuttals, so the scrutiny is visible before any score."""
+    def __init__(self):
+        self.entries: list[dict] = []
+        self._tops: list[list[str]] = []   # aggregate top per completed ranking round
+
+    def add(self, rnd: int, role: str, kind: str, reasoning: str, **data) -> None:
+        self.entries.append({"round": rnd, "role": role, "kind": kind, "reasoning": reasoning, **data})
+
+    def record_round_top(self, top: list[str]) -> None:
+        self._tops.append(list(top))
+
+    def rounds(self) -> list[list[str]]:
+        return self._tops
+
+    def last_top(self) -> list[str]:
+        return self._tops[-1] if self._tops else []
+
+
+def _aggregate_top(rankings: list[Ranking], n: int) -> list[str]:
+    """Combine the prioritizers' views by summed score per cluster (deterministic tie-break)."""
+    scores: dict[str, float] = {}
+    for r in rankings:
+        for it in r.items:
+            scores[it.cluster_id] = scores.get(it.cluster_id, 0.0) + it.score
+    return [cid for cid, _ in sorted(scores.items(), key=lambda kv: (-kv[1], kv[0]))][:n]
+
+
+async def deliberate(clusters, rebuttals, cfg, *, llm=complete, record):
+    """Round 0 = rebuttals; then each round every prioritizer posts an evidence-judged ranking;
+    consensus = the aggregate top-N identical for `consensus_repeat` rounds; at `round_cap` the
+    Lead decides. Returns (consensus_top_ids, how in {"consensus","lead"}, transcript)."""
+    tr = Transcript()
+    for r in rebuttals:
+        tr.add(0, "falsifier", "rebuttal", r.reasoning, cluster_id=r.cluster_id, strongest_counter=r.strongest_counter)
+        await record("rebuttal_posted", "falsifier", cluster_id=r.cluster_id, strongest_counter=r.strongest_counter)
+    if not clusters:
+        return [], "consensus", tr
+    leanings = _LEANINGS[:cfg.prioritizers]
+    recent: list[list[str]] = []
+    for rnd in range(1, cfg.round_cap + 1):
+        rankings = await asyncio.gather(*[prioritize(clusters, rebuttals, lean, llm=llm, transcript=tr)
+                                          for lean in leanings])
+        for lean, rk in zip(leanings, rankings):
+            tr.add(rnd, f"prioritizer:{lean}", "ranking", rk.reasoning, top=rk.top(cfg.consensus_top_n))
+            await record("ranking_posted", f"prioritizer.{lean.replace('-', '_')}", round=rnd, leaning=lean,
+                         top=rk.top(cfg.consensus_top_n))
+        top = _aggregate_top(rankings, cfg.consensus_top_n)
+        tr.record_round_top(top)
+        await record("conference_round", "panel", round=rnd, aggregate_top=top)
+        if len(clusters) == 1:                         # nothing to oscillate — trivial consensus
+            return top, "consensus", tr
+        recent.append(top)
+        if len(recent) >= cfg.consensus_repeat and all(t == top for t in recent[-cfg.consensus_repeat:]):
+            return top, "consensus", tr
+    lead = await lead_decide(clusters, rebuttals, llm=llm, transcript=tr)
+    top = lead.top(cfg.consensus_top_n)
+    tr.add(cfg.round_cap + 1, "lead", "ranking", lead.reasoning, top=top)
+    await record("lead_decided", "lead", top=top)
+    return top, "lead", tr

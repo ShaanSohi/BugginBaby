@@ -296,3 +296,107 @@ async def test_planner_includes_attack_pair_structure():
     llm = Fake(planner=plan_out(attack_pair_structure="two specialists"))
     plans = await plan_clusters([cluster()], llm=llm)
     assert plans[0].cluster_id == "c1" and plans[0].attack_pair_structure == "two specialists"
+
+
+# =================================================================================
+# Task 3 — the deliberation loop (falsify round 0 -> consensus / cap / Lead)
+# =================================================================================
+from bugginbaby.conference import Transcript, deliberate  # noqa: E402
+
+
+class Rec:
+    def __init__(self):
+        self.events = []
+
+    async def __call__(self, kind, agent, **payload):
+        self.events.append((kind, agent, payload))
+
+
+def fast_cfg(**over):
+    base = {"prioritizers": 2, "consensus_top_n": 3, "consensus_repeat": 2, "round_cap": 4,
+            "weak_pile_keep": 3, "weak_pile_min_score": 0.25}
+    return ConferenceConfig.model_validate({**base, **over})
+
+
+EV = ("GET /x 200 backup.bak",)
+
+
+def two_clusters():
+    return [cluster(cid="c1", evidence=EV), cluster(cid="c2", evidence=EV, vc="injection")]
+
+
+def two_rebuttals():
+    return [Rebuttal(cluster_id=c, strongest_counter="x", benign_explanations=["y"],
+                     assumptions_required=["z"], reasoning="r" * 20) for c in ("c1", "c2")]
+
+
+def favor(cid):  # a ranking that scores `cid` highest
+    other = "c2" if cid == "c1" else "c1"
+    return ranking_out(item(cid, "yes", basis=["backup.bak"], proposed=0.9, impact=0.9),
+                       item(other, "yes", basis=["backup.bak"], proposed=0.5, impact=0.4))
+
+
+@pytest.mark.anyio
+async def test_deliberate_reaches_consensus_two_rounds():
+    llm = Fake(prioritizer=favor("c1"))                 # every prioritizer, every round: same
+    top, how, tr = await deliberate(two_clusters(), two_rebuttals(), fast_cfg(), llm=llm, record=Rec())
+    assert how == "consensus" and top[0] == "c1"
+
+
+@pytest.mark.anyio
+async def test_transcript_round0_is_rebuttals():
+    rec = Rec()
+    _top, _how, tr = await deliberate(two_clusters(), two_rebuttals(), fast_cfg(), llm=Fake(prioritizer=favor("c1")), record=rec)
+    assert tr.entries[0]["round"] == 0 and tr.entries[0]["kind"] == "rebuttal"
+    first_ranking = next(e for e in tr.entries if e["kind"] == "ranking")
+    assert first_ranking["round"] >= 1                  # no ranking before the rebuttals
+    assert [k for k, _a, _p in rec.events][:2] == ["rebuttal_posted", "rebuttal_posted"]
+
+
+@pytest.mark.anyio
+async def test_transcript_is_append_only_and_ordered():
+    _top, _how, tr = await deliberate(two_clusters(), two_rebuttals(), fast_cfg(), llm=Fake(prioritizer=favor("c1")), record=Rec())
+    rounds = [e["round"] for e in tr.entries]
+    assert rounds == sorted(rounds)                     # monotonic non-decreasing
+
+
+@pytest.mark.anyio
+async def test_oscillation_hits_cap_then_lead():
+    # rankings flip every round: round1 favors c1, round2 favors c2, ... -> never 2 in a row equal
+    seq = [favor("c1"), favor("c1"), favor("c2"), favor("c2"),
+           favor("c1"), favor("c1"), favor("c2"), favor("c2")]
+    llm = Fake(prioritizer=seq, lead=favor("c1"))
+    top, how, tr = await deliberate(two_clusters(), two_rebuttals(), fast_cfg(round_cap=4), llm=llm, record=Rec())
+    assert how == "lead"
+
+
+@pytest.mark.anyio
+async def test_round_rejects_bogus_ids():
+    llm = Fake(prioritizer=ranking_out(item("ghost", "yes", basis=["backup.bak"], proposed=0.7)))
+    with pytest.raises(ValueError):
+        await deliberate(two_clusters(), two_rebuttals(), fast_cfg(), llm=llm, record=Rec())
+
+
+@pytest.mark.anyio
+async def test_deliberate_trivial_and_empty():
+    empty_top, empty_how, _tr = await deliberate([], [], fast_cfg(), llm=Fake(prioritizer=favor("c1")), record=Rec())
+    assert empty_top == [] and empty_how == "consensus"
+    one = [cluster(cid="c1", evidence=EV)]
+    one_reb = [Rebuttal(cluster_id="c1", strongest_counter="x", benign_explanations=["y"],
+                        assumptions_required=["z"], reasoning="r" * 20)]
+    llm = Fake(prioritizer=ranking_out(item("c1", "yes", basis=["backup.bak"], proposed=0.8, impact=0.6)))
+    top, how, _tr = await deliberate(one, one_reb, fast_cfg(), llm=llm, record=Rec())
+    assert top == ["c1"] and how == "consensus"
+
+
+@pytest.mark.anyio
+async def test_falsified_claim_ranks_below_supported():
+    """The overconfidence catch at the loop level: /ftp (yes, cited) outranks the IDOR (no)."""
+    ftp = cluster(cid="ftp", evidence=("GET /ftp/ 200 lists backup.bak",), vc="security_misconfiguration")
+    idor = cluster(cid="idor", evidence=("GET /api/users 200 public list",), vc="broken_access_control")
+    rebs = [Rebuttal(cluster_id=c, strongest_counter="x", benign_explanations=["y"],
+                     assumptions_required=["z"], reasoning="r" * 20) for c in ("ftp", "idor")]
+    ranking = ranking_out(item("ftp", "yes", basis=["lists backup.bak"], proposed=0.8, impact=0.6),
+                          item("idor", "no", basis=["public list"], proposed=0.85, impact=0.8))
+    top, how, _tr = await deliberate([ftp, idor], rebs, fast_cfg(), llm=Fake(prioritizer=ranking), record=Rec())
+    assert top[0] == "ftp" and top.index("ftp") < top.index("idor")

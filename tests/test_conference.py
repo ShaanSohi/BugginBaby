@@ -456,3 +456,134 @@ def test_weak_pile_carries_judgment_for_human():
 def test_empty_ranking_is_weak():
     res = assemble("run", ranking_of(), [], "consensus", CFG, 3)
     assert res.weak is True and res.ranked == []
+
+
+# =================================================================================
+# Task 5 — run_conference orchestration + DEEPEN + CLI + events + no-network gate
+# =================================================================================
+import asyncio  # noqa: E402
+
+from bugginbaby import __main__ as cli  # noqa: E402
+from bugginbaby import conference as confmod  # noqa: E402
+from bugginbaby.conference import run_conference  # noqa: E402
+
+
+def full_llm(**over):
+    base = dict(
+        clusterer=clusters_out(("c1", ["injection.insider"], "injection"),
+                               ("c2", ["ssrf.recon_maximalist"], "ssrf")),
+        falsifier=rebuttal_out(),
+        prioritizer=ranking_out(item("c1", "yes", basis=["backup.bak"], proposed=0.8, impact=0.6),
+                                item("c2", "partial", basis=["config.php"], proposed=0.4, impact=0.5)),
+        planner=plan_out())
+    base.update(over)
+    return Fake(**base)
+
+
+async def seed_two(store):
+    return await seed(store,
+                      report("injection", "insider", observed_evidence=["GET /x 200 backup.bak"]),
+                      report("ssrf", "recon_maximalist", observed_evidence=["GET /y 200 config.php"]))
+
+
+@pytest.mark.anyio
+async def test_confer_end_to_end_fake(store):
+    run_id = await seed_two(store)
+    result = await run_conference(run_id, store=store, cfg=fast_cfg(), llm=full_llm())
+    assert result.ranked and result.how in ("consensus", "lead")
+    kinds = [e["kind"] for e in await store.events(run_id)]
+    assert kinds[0] == "conference_started" and kinds[-1] == "conference_finished"
+    assert kinds.index("rebuttal_posted") < kinds.index("ranking_posted")   # falsify before ranking
+    assert "plan_developed" in kinds
+    assert any("how" in r for r in await store.reports(run_id))              # a conference report was saved
+
+
+@pytest.mark.anyio
+async def test_confer_empty_run_flags_weak(store):
+    run_id = await store.start_run("http://127.0.0.1:3000/")
+    result = await run_conference(run_id, store=store, cfg=fast_cfg(), llm=Fake())
+    assert result.weak is True and result.ranked == []
+    assert "weak_pile_flagged" in [e["kind"] for e in await store.events(run_id)]
+
+
+@pytest.mark.anyio
+async def test_confer_records_consensus_vs_lead(store):
+    run_id = await seed_two(store)
+    await run_conference(run_id, store=store, cfg=fast_cfg(), llm=full_llm())
+    assert "consensus_reached" in [e["kind"] for e in await store.events(run_id)]
+
+    run2 = await seed(store, report("injection", "insider", observed_evidence=["GET /x 200 backup.bak"]),
+                      report("ssrf", "recon_maximalist", observed_evidence=["GET /y 200 backup.bak"]))
+    osc = [favor("c1"), favor("c1"), favor("c2"), favor("c2"), favor("c1"), favor("c1"), favor("c2"), favor("c2")]
+    llm = full_llm(prioritizer=osc, lead=favor("c1"))
+    await run_conference(run2, store=store, cfg=fast_cfg(round_cap=4), llm=llm)
+    assert "lead_decided" in [e["kind"] for e in await store.events(run2)]
+
+
+def _weak_llm():
+    return Fake(clusterer=clusters_out(("c1", ["injection.insider"], "injection")),
+                falsifier=rebuttal_out(),
+                prioritizer=ranking_out(item("c1", "no", basis=["unrelated"], proposed=0.9, impact=0.8)),
+                planner=plan_out())
+
+
+@pytest.mark.anyio
+async def test_weak_pile_gate_default_does_not_deepen(store):
+    run_id = await seed(store, report("injection", "insider", observed_evidence=["GET /x 200 nothing here"]))
+    calls = {"n": 0}
+
+    async def deepen(result):
+        calls["n"] += 1
+
+    result = await run_conference(run_id, store=store, cfg=fast_cfg(), llm=_weak_llm(), deepen=deepen)
+    assert result.weak is True and calls["n"] == 0            # default gate returns False -> no pivot
+
+
+@pytest.mark.anyio
+async def test_deepen_runs_once_only_on_human_yes(store):
+    run_id = await seed(store, report("injection", "insider", observed_evidence=["GET /x 200 nothing here"]))
+    calls = {"n": 0}
+
+    async def deepen(result):
+        calls["n"] += 1
+
+    async def yes(result):
+        return True
+
+    result = await run_conference(run_id, store=store, cfg=fast_cfg(), llm=_weak_llm(), on_weak_pile=yes, deepen=deepen)
+    assert result.weak is True and calls["n"] == 1           # exactly one deepen, never a loop
+
+
+@pytest.mark.parametrize("weak, ranked, code", [(False, True, 0), (True, True, 1), (True, False, 1)])
+def test_cli_confer_exit_codes(tmp_path, monkeypatch, capsys, weak, ranked, code):
+    monkeypatch.setenv("BUGGINBABY_DATA", str(tmp_path))
+
+    async def mkrun():
+        async with await Store.open(tmp_path) as s:
+            rid = await s.start_run("http://127.0.0.1:3000/")
+            await s.event(rid, "run_started", "swarm")
+            return rid
+    rid = asyncio.run(mkrun())
+
+    from bugginbaby.conference import ConferenceResult, EvidenceJudgment as EJ  # noqa: N814
+    items = [RankedItem(cluster_id="c1", judgment=EJ(support="yes", rebuttal_answer="a",
+             what_would_make_it_real="b", basis=["e"]), likelihood=0.8, proposed_likelihood=0.8,
+             impact=0.6, learning_value=0.2, reasoning="r")] if ranked else []
+
+    async def fake_run(run_id, *, store, **k):
+        return ConferenceResult(run_id=run_id, ranked=items, plans=[], how="consensus", weak=weak, transcript_len=1)
+    monkeypatch.setattr(confmod, "run_conference", fake_run)
+    assert cli.main(["confer", rid]) == code
+
+
+def test_cli_confer_unknown_run(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("BUGGINBABY_DATA", str(tmp_path))
+    assert cli.main(["confer", "nonexistent-run"]) == 2
+
+
+def test_conference_has_no_network_imports():
+    """Gate 5: the Conference opens no network path; a rogue httpx in conference.py is caught."""
+    from tests.test_labclient import PKG, _violations_src
+    src = (PKG / "conference.py").read_text(encoding="utf-8")
+    assert _violations_src("conference.py", src) == []
+    assert _violations_src("conference.py", "import httpx") == ["bugginbaby/conference.py imports httpx"]

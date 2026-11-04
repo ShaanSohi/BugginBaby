@@ -475,8 +475,7 @@ async def deliberate(clusters, rebuttals, cfg, *, llm=complete, record):
     top = lead.top(cfg.consensus_top_n)
     tr.final = lead
     tr.add(cfg.round_cap + 1, "lead", "ranking", lead.reasoning, top=top)
-    await record("lead_decided", "lead", top=top)
-    return top, "lead", tr
+    return top, "lead", tr   # run_conference emits the terminal consensus_reached/lead_decided event
 
 
 # =============================== assembly + weak pile ===========================
@@ -490,3 +489,76 @@ def assemble(run_id: str, ranking: Ranking, plans: list[Plan], how: str, cfg: Co
     best = ranked[0].score if ranked else 0.0
     return ConferenceResult(run_id=run_id, ranked=ranked[:cfg.weak_pile_keep], plans=plans, how=how,
                             weak=best < cfg.weak_pile_min_score, transcript_len=transcript_len)
+
+
+# =============================== orchestration + DEEPEN =========================
+
+async def _default_weak_gate(result: ConferenceResult) -> bool:
+    return False   # surface and stop; DEEPEN happens only on explicit human approval
+
+
+async def _confer(run_id, store, cfg, llm, record) -> tuple[ConferenceResult, Transcript, list[Cluster]]:
+    findings = await load_findings(store, run_id)
+    clusters = await cluster_findings(findings, llm=llm) if findings else []
+    for c in clusters:
+        await record("cluster_formed", "conference", cluster_id=c.cluster_id, hypothesis=c.hypothesis,
+                     personas=c.personas, cross_persona=c.cross_persona, members=c.member_report_ids)
+    rebuttals = await falsify(clusters, llm=llm) if clusters else []
+    top, how, tr = await deliberate(clusters, rebuttals, cfg, llm=llm, record=record)
+    await record("consensus_reached" if how == "consensus" else "lead_decided", "conference", top=top)
+    final = tr.final or Ranking(items=[], leaning="panel", reasoning="none")
+    kept = [c for c in clusters if c.cluster_id in final.top(cfg.weak_pile_keep)]
+    plans = await plan_clusters(kept, llm=llm) if kept else []
+    for p in plans:
+        await record("plan_developed", "conference", cluster_id=p.cluster_id, title=p.title)
+    return assemble(run_id, final, plans, how, cfg, len(tr.entries)), tr, clusters
+
+
+async def run_conference(run_id, *, store, cfg=None, llm=complete, on_weak_pile=_default_weak_gate, deepen=None):
+    """Read one run's findings, deliberate, rank, plan the kept top, and flag the weak pile to the
+    human. DEEPEN runs at most once, only when the run is weak AND the human gate returns True —
+    never an autonomous loop. The Conference opens no network path; it emits ranked PLANS only."""
+    cfg = cfg or load_conference_config()
+
+    async def record(kind, agent, **payload):
+        await store.event(run_id, kind, agent, **payload)
+
+    await record("conference_started", "conference")
+    result, tr, clusters = await _confer(run_id, store, cfg, llm, record)
+    if result.weak:
+        areas = sorted({c.vuln_class for c in clusters})
+        await record("weak_pile_flagged", "conference", best=_best(result), suggested_areas=areas)
+        if deepen is not None and await on_weak_pile(result):
+            await record("deepen_started", "conference", areas=areas)
+            await deepen(result)
+            await record("deepen_finished", "conference")
+            result, tr, clusters = await _confer(run_id, store, cfg, llm, record)   # single re-confer, no further deepen
+    await _save_conference_report(store, run_id, result, tr)
+    await record("conference_finished", "conference", how=result.how, weak=result.weak, n_plans=len(result.plans))
+    return result
+
+
+def _best(result: ConferenceResult) -> float:
+    return result.ranked[0].score if result.ranked else 0.0
+
+
+async def _save_conference_report(store: Store, run_id: str, result: ConferenceResult, tr: Transcript) -> None:
+    raw = await store.reports(run_id)
+    target = next((r.get("target", "") for r in raw if r.get("target")), "")
+    lines = [f"{i.cluster_id}: support={i.judgment.support}, score={i.score:.2f}, "
+             f"likelihood={i.likelihood:.2f}, impact={i.impact:.2f}" for i in result.ranked]
+    report = {
+        "target": target, "model": "conference", "vuln_class": None, "persona": None, "confidence": None,
+        "hypothesis": f"Conference ranked {len(result.ranked)} clusters ({result.how}); weak={result.weak}.",
+        "reasoning": "\n".join(lines) or "nothing cleared the evidence bar; weak pile flagged for review.",
+        "observed_evidence": [f"{i.cluster_id}: {'; '.join(i.judgment.basis)}" for i in result.ranked],
+        "suggested_test": "; ".join(p.title for p in result.plans) or "none",
+        "affected_endpoints": [],
+        "recon_summary": f"how={result.how}; weak={result.weak}; transcript entries={result.transcript_len}",
+        # full fidelity for replay — extra keys are preserved in the stored JSON body:
+        "how": result.how, "weak": result.weak,
+        "ranked": [i.model_dump() for i in result.ranked],
+        "plans": [p.model_dump() for p in result.plans],
+        "transcript": tr.entries,
+    }
+    await store.save_report(run_id, "conference", report)

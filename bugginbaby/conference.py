@@ -15,6 +15,7 @@ plan's Hardening + Step-1 notes.
 """
 import asyncio
 import re
+import secrets
 from pathlib import Path
 from typing import Literal
 
@@ -72,6 +73,8 @@ async def load_findings(store: Store, run_id: str) -> list[Finding]:
     (unique within a run). A run with no reports yields []."""
     out = []
     for r in await store.reports(run_id):
+        if not r.get("vuln_class"):   # skip non-ideator reports (a saved Conference report has none)
+            continue
         agent = f"{r['vuln_class']}.{r['persona']}"
         out.append(Finding(report_id=agent, agent=agent, vuln_class=r["vuln_class"], persona=r["persona"],
                            hypothesis=r["hypothesis"], reasoning=r["reasoning"], confidence=float(r.get("confidence", 0.0)),
@@ -217,8 +220,11 @@ def _resolve_ids(items: list, ids: set[str]) -> dict | None:
             resolved[hit] = io
         else:
             leftover.append(io)
+    resolved_norms = {_norm(cid) for cid in resolved}
     remaining = [cid for cid in ids if cid not in resolved]
     for io in leftover:
+        if _norm(io.cluster_id) in resolved_norms:   # a duplicate of an already-covered cluster:
+            return None                               # ambiguous coverage -> reject and retry, never force-map
         toks = _tokens(io.cluster_id)
         matches = [cid for cid in remaining if _tokens(cid) & toks]
         if len(matches) == 1:
@@ -452,18 +458,15 @@ class Transcript:
         return self._tops[-1] if self._tops else []
 
 
-def _aggregate_top(rankings: list[Ranking], n: int) -> list[str]:
-    """Combine the prioritizers' views by summed score per cluster (deterministic tie-break)."""
-    scores: dict[str, float] = {}
-    for r in rankings:
-        for it in r.items:
-            scores[it.cluster_id] = scores.get(it.cluster_id, 0.0) + it.score
-    return [cid for cid, _ in sorted(scores.items(), key=lambda kv: (-kv[1], kv[0]))][:n]
+_SEVERITY = {"no": 0, "partial": 1, "yes": 2}
 
 
 def _merge(rankings: list[Ranking]) -> Ranking:
-    """One RankedItem per cluster: likelihoods/impacts averaged across the prioritizers, the
-    first prioritizer's judgment kept as representative. The panel's final per-cluster view."""
+    """One RankedItem per cluster. The merged verdict is the MOST SKEPTICAL support across the
+    prioritizers — a single well-grounded "no" floors the claim, because a majority of the same
+    over-confident 7B model must not be able to resurrect a falsified hypothesis by averaging
+    (the milestone's whole point). The averaged likelihood is RE-CLAMPED to that verdict's band,
+    so the falsification floor survives aggregation and the shown verdict matches the number."""
     by_cluster: dict[str, list[RankedItem]] = {}
     for r in rankings:
         for it in r.items:
@@ -471,13 +474,15 @@ def _merge(rankings: list[Ranking]) -> Ranking:
     items = []
     for cid, its in by_cluster.items():
         k = len(its)
-        items.append(RankedItem(cluster_id=cid, judgment=its[0].judgment,
-                                likelihood=sum(i.likelihood for i in its) / k,
+        verdict = min((i.judgment.support for i in its), key=lambda s: _SEVERITY[s])
+        rep = next(i for i in its if i.judgment.support == verdict)   # a judgment matching the verdict shown
+        lo, hi = _BANDS[verdict]
+        likelihood = min(max(sum(i.likelihood for i in its) / k, lo), hi)   # re-clamp into the band
+        items.append(RankedItem(cluster_id=cid, judgment=rep.judgment, likelihood=likelihood,
                                 proposed_likelihood=sum(i.proposed_likelihood for i in its) / k,
                                 impact=sum(i.impact for i in its) / k,
-                                learning_value=sum(i.learning_value for i in its) / k,
-                                reasoning=its[0].reasoning))
-    return Ranking(items=items, leaning="panel", reasoning="merged panel view")
+                                learning_value=sum(i.learning_value for i in its) / k, reasoning=rep.reasoning))
+    return Ranking(items=items, leaning="panel", reasoning="merged panel view (most-skeptical verdict, re-clamped)")
 
 
 async def deliberate(clusters, rebuttals, cfg, *, llm=complete, record):
@@ -500,8 +505,8 @@ async def deliberate(clusters, rebuttals, cfg, *, llm=complete, record):
             tr.add(rnd, f"prioritizer:{lean}", "ranking", rk.reasoning, top=rk.top(cfg.consensus_top_n))
             await record("ranking_posted", f"prioritizer.{lean.replace('-', '_')}", round=rnd, leaning=lean,
                          top=rk.top(cfg.consensus_top_n))
-        top = _aggregate_top(rankings, cfg.consensus_top_n)
         tr.final = _merge(rankings)
+        top = tr.final.top(cfg.consensus_top_n)   # consensus + shipped ranking use ONE score formula
         tr.record_round_top(top)
         await record("conference_round", "panel", round=rnd, aggregate_top=top)
         if len(clusters) == 1:                         # nothing to oscillate — trivial consensus
@@ -599,4 +604,4 @@ async def _save_conference_report(store: Store, run_id: str, result: ConferenceR
         "plans": [p.model_dump() for p in result.plans],
         "transcript": tr.entries,
     }
-    await store.save_report(run_id, "conference", report)
+    await store.save_report(run_id, f"conference.{secrets.token_hex(3)}", report)   # unique per run -> re-runnable

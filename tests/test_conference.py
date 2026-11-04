@@ -269,10 +269,28 @@ async def test_cross_persona_raises_likelihood():
 
 @pytest.mark.anyio
 async def test_ranking_invariant_to_self_reported_confidence():
-    it = item("c1", "yes", basis=["backup.bak"], proposed=0.7, impact=0.6)
-    r1 = await prioritize([cluster()], reb(), "conservative", llm=Fake(prioritizer=ranking_out(it)))
-    r2 = await prioritize([cluster()], reb(), "conservative", llm=Fake(prioritizer=ranking_out(it)))
-    assert r1.items[0].likelihood == r2.items[0].likelihood
+    """Perturb a finding's self-reported confidence through the real pipeline and get an identical
+    ranking — confidence reaches neither clustering nor the prioritizer (Gate 2)."""
+    co = clusters_out(("x", ["security_misconfiguration.recon_maximalist"], "security_misconfiguration"))
+    it = item("security_misconfiguration", "yes", basis=["backup.bak"], proposed=0.7, impact=0.6)
+    r = reb(cid="security_misconfiguration")
+    outs = []
+    for conf in (0.05, 0.95):
+        f = finding("security_misconfiguration", "recon_maximalist", confidence=conf,
+                    evidence=("GET /ftp/ 200 backup.bak",))
+        cl = await cluster_findings([f], llm=Fake(clusterer=co))
+        outs.append((await prioritize(cl, r, "conservative", llm=Fake(prioritizer=ranking_out(it)))).items[0].likelihood)
+    assert outs[0] == outs[1]
+
+
+def test_confidence_absent_from_prioritizer_inputs():
+    """Gate 2 (direct): the finder's confidence value appears in none of the panel's prompt inputs."""
+    from bugginbaby.conference import _cluster_brief, _findings_brief, _priority_brief
+    f = finding("injection", "insider", confidence=0.87654)
+    c = cluster(cid="injection", evidence=("GET / 200 backup.bak",))
+    assert "0.87654" not in _findings_brief([f])
+    assert "0.87654" not in _cluster_brief(c)
+    assert "0.87654" not in _priority_brief([c], reb(cid="injection"), "conservative", None)
 
 
 @pytest.mark.anyio
@@ -616,3 +634,55 @@ def test_conference_has_no_network_imports():
     src = (PKG / "conference.py").read_text(encoding="utf-8")
     assert _violations_src("conference.py", src) == []
     assert _violations_src("conference.py", "import httpx") == ["bugginbaby/conference.py imports httpx"]
+
+
+# =================================================================================
+# Review fix pass — merge floor (#1), re-run safety (#2), id mis-map (#3)
+# =================================================================================
+from bugginbaby.conference import _merge, _resolve_ids  # noqa: E402
+
+
+def _ranking_one(cid, support, likelihood, leaning):
+    j = EvidenceJudgment(support=support, rebuttal_answer="a", what_would_make_it_real="b", basis=["e"])
+    it = RankedItem(cluster_id=cid, judgment=j, likelihood=likelihood, proposed_likelihood=0.9,
+                    impact=0.8, learning_value=0.2, reasoning="r")
+    return Ranking(items=[it], leaning=leaning, reasoning="r")
+
+
+def test_merge_floors_disagreed_support_no():
+    """#1 (Critical): a support='no' from one prioritizer floors the MERGED likelihood below 0.15,
+    even when the other prioritizers rubber-stamp 'yes' — convergence cannot resurrect it through
+    averaging. The shown verdict and the number agree."""
+    merged = _merge([_ranking_one("c1", "no", 0.15, "conservative"),
+                     _ranking_one("c1", "yes", 0.80, "impact-first"),
+                     _ranking_one("c1", "yes", 0.80, "breadth-first")])
+    it = merged.items[0]
+    assert it.judgment.support == "no" and it.likelihood <= 0.15
+
+
+def test_merge_unanimous_yes_keeps_high_band():
+    merged = _merge([_ranking_one("c1", "yes", 0.80, "conservative"),
+                     _ranking_one("c1", "yes", 0.70, "impact-first")])
+    assert merged.items[0].judgment.support == "yes" and merged.items[0].likelihood >= 0.60
+
+
+def test_resolve_rejects_duplicate_cluster_coverage():
+    """#3 (Important): a duplicate of an already-resolved cluster (omitting a same-vuln-class
+    sibling) is rejected, not silently force-mapped to the sibling."""
+    class IO:
+        def __init__(self, cid):
+            self.cluster_id = cid
+    assert _resolve_ids([IO("injection"), IO("injection")], {"injection", "injection_2"}) is None
+
+
+@pytest.mark.anyio
+async def test_confer_twice_is_safe(store):
+    """#2 (Important): re-running confer on a run that already has a saved Conference report does
+    not crash (load_findings skips it) and does not collide on the report primary key."""
+    run_id = await seed_two(store)
+    await run_conference(run_id, store=store, cfg=fast_cfg(), llm=full_llm())
+    result2 = await run_conference(run_id, store=store, cfg=fast_cfg(), llm=full_llm())
+    assert result2.ranked
+    # findings reloaded on the second pass are only the two ideator reports, not the conference one
+    from bugginbaby.conference import load_findings
+    assert {f.report_id for f in await load_findings(store, run_id)} == {"injection.insider", "ssrf.recon_maximalist"}

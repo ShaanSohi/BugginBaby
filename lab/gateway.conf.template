@@ -1,0 +1,10 @@
+# Rendered to /etc/nginx/nginx.conf at container start by the nginx image's envsubst step,
+# from the gateway's BB_ROUTE_<port> environment. Those env values ARE the running routes,
+# and the governor reads them from `docker inspect` to verify each gateway port leads to the
+# target it claims (CHAT_REFERENCE §22). TCP passthrough, fixed upstreams: not an open proxy.
+events {}
+
+stream {
+    server { listen 3000; proxy_pass ${BB_ROUTE_3000}; }
+    server { listen 3001; proxy_pass ${BB_ROUTE_3001}; }
+}

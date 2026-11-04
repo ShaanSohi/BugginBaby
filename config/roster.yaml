@@ -1,0 +1,27 @@
+# The ideator roster (DESIGN §4): ~15 {vuln_class x persona} pairings from the 9x7 matrix.
+# Goals: every vuln class and every persona appears at least once (coverage), and several
+# classes are run through 2-3 different personas (contrast groups) so divergent reasoning about
+# the SAME bug class is visible side by side. Validated at load against config/matrix.yaml.
+
+roster:
+  # contrast group: broken access control through three different mindsets
+  - {vuln_class: broken_access_control, persona: insider,          why: "abuses legitimate access: what can an ordinary user reach that isn't theirs?"}
+  - {vuln_class: broken_access_control, persona: follow_the_money, why: "access control around baskets, orders, wallets: where value changes hands"}
+  - {vuln_class: broken_access_control, persona: recon_maximalist, why: "forced browsing: admin and unlinked routes the UI never shows"}
+  # contrast group: injection, theory-free vs. developer-mistake reasoning
+  - {vuln_class: injection,             persona: chaos_fuzzer,           why: "follows odd errors and inconsistent responses rather than a theory"}
+  - {vuln_class: injection,             persona: naive_developer_mirror, why: "where a rushed dev would concatenate input into a query"}
+  # contrast group: authentication through the human workflow vs. brute validation-distrust
+  - {vuln_class: auth_session,          persona: social_engineer,         why: "password reset, security questions, recovery flows"}
+  - {vuln_class: auth_session,          persona: brute_force_assumptions, why: "token handling and login checks assumed client-side until proven otherwise"}
+  # contrast group: client-side, fuzzing vs. framework-misuse
+  - {vuln_class: xss_client_side,       persona: chaos_fuzzer,           why: "reflected/stored content that comes back unexpectedly"}
+  - {vuln_class: xss_client_side,       persona: naive_developer_mirror, why: "sanitizer bypasses and unsafe sinks a hurried dev would add"}
+  # contrast group: business logic, value-seeking vs. edge-testing
+  - {vuln_class: business_logic,        persona: follow_the_money,        why: "coupons, prices, wallet balances, quantities"}
+  - {vuln_class: business_logic,        persona: brute_force_assumptions, why: "negative/zero/huge values and skipped steps"}
+  # coverage: the remaining classes, each with the persona most likely to find them
+  - {vuln_class: ssrf,                      persona: recon_maximalist,       why: "server-side fetch features hidden in the API surface"}
+  - {vuln_class: security_misconfiguration, persona: recon_maximalist,       why: "robots.txt, listings, verbose errors, exposed admin"}
+  - {vuln_class: file_path_upload,          persona: naive_developer_mirror, why: "upload filters and path handling that trust the client"}
+  - {vuln_class: sensitive_data_crypto,     persona: insider,                why: "secrets, tokens and PII leaking to someone already inside"}

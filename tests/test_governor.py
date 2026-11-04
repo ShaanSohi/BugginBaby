@@ -7,13 +7,17 @@ import pytest
 from bugginbaby import governor
 from bugginbaby.config import Settings
 from bugginbaby.governor import Mode, decide, govern
-from bugginbaby.lab import LabNet, LabTarget, inspect_labnet
+from bugginbaby.lab import LabNet, LabTarget, gateway_port_for, inspect_labnet
 
 SETTINGS = Settings(lab_subnet=IPv4Network("172.30.0.0/24"), lab_network="labnet")
 JUICE = IPv4Address("172.30.0.10")
 SUBNET = IPv4Network("172.30.0.0/24")
+DECOY = IPv4Address("172.30.0.20")
 JUICE_TARGETS = {JUICE: LabTarget(port=3000, gateway_port=3000)}
-LABNET = LabNet(subnet=SUBNET, internal=True, targets=JUICE_TARGETS, loopback_ports=frozenset({3000}))
+JUICE_ROUTES = {3000: (JUICE, 3000)}
+LABNET = LabNet(subnet=SUBNET, internal=True, targets=JUICE_TARGETS, routes=JUICE_ROUTES)
+TWO = LabNet(SUBNET, True, {JUICE: LabTarget(3000, 3000), DECOY: LabTarget(80, 3001)},
+             {3000: (JUICE, 3000), 3001: (DECOY, 80)})
 EXPECTED = LABNET
 
 
@@ -36,7 +40,7 @@ def test_refuse_when_labnet_missing():
 
 
 def test_refuse_when_not_internal():
-    unsealed = LabNet(SUBNET, internal=False, targets=JUICE_TARGETS, loopback_ports=LABNET.loopback_ports)
+    unsealed = LabNet(SUBNET, internal=False, targets=JUICE_TARGETS, routes=JUICE_ROUTES)
     d = decide("172.30.0.10", SETTINGS, unsealed)
     assert_refused(d)
     assert "sealed" in d.reason
@@ -63,7 +67,7 @@ def test_refuse_in_subnet_non_target(target):
 
 
 def test_refuse_ip_not_attached():
-    stopped = LabNet(SUBNET, internal=True, targets={}, loopback_ports=LABNET.loopback_ports)
+    stopped = LabNet(SUBNET, internal=True, targets={}, routes=JUICE_ROUTES)
     assert_refused(decide("172.30.0.10", SETTINGS, stopped))
 
 
@@ -80,7 +84,7 @@ def test_lab_endpoint_is_loopback_gateway(target, endpoint):
 
 
 def test_endpoint_uses_gateway_port_not_service_port():
-    net = LabNet(SUBNET, True, {JUICE: LabTarget(port=3000, gateway_port=13000)}, frozenset({13000}))
+    net = LabNet(SUBNET, True, {JUICE: LabTarget(port=3000, gateway_port=13000)}, {13000: (JUICE, 3000)})
     assert decide("http://172.30.0.10:3000/a", SETTINGS, net).endpoint == "http://127.0.0.1:13000/a"
 
 
@@ -92,14 +96,51 @@ def test_refuse_unserved_port(target):
     assert "not served" in d.reason
 
 
-@pytest.mark.parametrize("loopback_ports", [frozenset(), frozenset({4000})])
-def test_refuse_without_loopback_gateway(loopback_ports):
+@pytest.mark.parametrize("routes", [{}, {4000: (JUICE, 3000)}])
+def test_refuse_without_loopback_gateway(routes):
     """Gateway down, or published on a non-loopback address (so excluded): nothing to dial."""
-    net = LabNet(SUBNET, True, JUICE_TARGETS, loopback_ports)
+    net = LabNet(SUBNET, True, JUICE_TARGETS, routes)
     d = decide("http://172.30.0.10:3000/", SETTINGS, net)
     assert_refused(d)
     assert d.endpoint is None
     assert "gateway" in d.reason
+
+
+def test_lab_decision_carries_target_port():
+    assert decide("http://172.30.0.10:3000/a", SETTINGS, LABNET).port == 3000
+    assert decide("http://172.30.0.20:80/", SETTINGS, TWO).port == 80
+
+
+@pytest.mark.parametrize("target, endpoint", [
+    ("http://172.30.0.10:3000/x", "http://127.0.0.1:3000/x"),
+    ("http://172.30.0.20:80/x", "http://127.0.0.1:3001/x"),
+    ("http://172.30.0.20/", "http://127.0.0.1:3001/"),   # default port 80 is the decoy's served port
+])
+def test_two_targets_two_endpoints(target, endpoint):
+    d = decide(target, SETTINGS, TWO)
+    assert d.mode is Mode.LAB and d.endpoint == endpoint
+
+
+@pytest.mark.parametrize("routes", [
+    {3000: (JUICE, 3000), 3001: (JUICE, 3000)},     # 3001 actually leads to juice, not the decoy
+    {3000: (JUICE, 3000), 3001: (DECOY, 8080)},     # right host, wrong upstream port
+    {3000: (DECOY, 80), 3001: (JUICE, 3000)},       # fully swapped
+])
+def test_refuse_cross_wired_route(routes):
+    """The decoy's label says gateway port 3001; if 3001 doesn't really lead to 172.30.0.20:80,
+    there is no safe address to dial, even though both are registered lab targets."""
+    net = LabNet(SUBNET, True, TWO.targets, routes)
+    d = decide("http://172.30.0.20:80/", SETTINGS, net)
+    assert_refused(d)
+    assert d.endpoint is None and "does not route" in d.reason
+
+
+def test_gateway_port_for_unique_only():
+    assert gateway_port_for(TWO, DECOY, 80) == 3001
+    assert gateway_port_for(TWO, JUICE, 3000) == 3000
+    assert gateway_port_for(TWO, JUICE, 80) is None                      # no route at all
+    dup = LabNet(SUBNET, True, TWO.targets, {3000: (JUICE, 3000), 3002: (JUICE, 3000)})
+    assert gateway_port_for(dup, JUICE, 3000) is None                    # ambiguous -> no answer
 
 
 def test_bare_ip_has_no_endpoint():
@@ -182,15 +223,20 @@ def container(cid=ID_JUICE, networks=None, ports=None, labels=None):
     }
 
 
-def gateway(bindings=None):
-    """`docker inspect` entry for the gateway: actual bindings live in NetworkSettings.Ports."""
+GW_ENV = ["PATH=/usr/local/sbin:/usr/bin", "NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx", "BB_ROUTE_3000=172.30.0.10:3000"]
+
+
+def gateway(bindings=None, env=None, ports=None):
+    """`docker inspect` entry for the gateway: actual bindings live in NetworkSettings.Ports; the
+    routes nginx runs with come from BB_ROUTE_<container port> in Config.Env."""
     return {
         "Id": ID_GATEWAY,
-        "Config": {"Labels": {"bugginbaby.gateway": "true"}},
+        "Config": {"Labels": {"bugginbaby.gateway": "true"}, "Env": GW_ENV if env is None else env},
         "HostConfig": {"PortBindings": {}},
         "NetworkSettings": {
             "Networks": {"labnet": {"IPAddress": "172.30.0.2"}, "bugginbaby_edge": {"IPAddress": "172.18.0.2"}},
-            "Ports": {"3000/tcp": bindings if bindings is not None else [{"HostIp": "127.0.0.1", "HostPort": "3000"}]},
+            "Ports": ports or {"3000/tcp": bindings if bindings is not None
+                               else [{"HostIp": "127.0.0.1", "HostPort": "3000"}]},
         },
     }
 
@@ -228,7 +274,24 @@ def test_inspect_no_labelled_targets_means_none_attached():
 ])
 def test_gateway_published_beyond_loopback_contributes_nothing(bindings):
     net = inspect_labnet("labnet", run=fake_run(containers=[container(), gateway(bindings)]))
-    assert net is not None and net.loopback_ports == frozenset()
+    assert net is not None and net.routes == {}
+
+
+def test_routes_parsed_from_gateway_env():
+    """Host port -> container port -> BB_ROUTE_<container port>: the route nginx actually runs."""
+    gw = gateway(env=[*GW_ENV, "BB_ROUTE_3001=172.30.0.20:80"],
+                 ports={"3000/tcp": [{"HostIp": "127.0.0.1", "HostPort": "13000"}],
+                        "3001/tcp": [{"HostIp": "127.0.0.1", "HostPort": "13001"}]})
+    net = inspect_labnet("labnet", run=fake_run(containers=[container(), gw]))
+    assert net is not None and net.routes == {13000: (JUICE, 3000), 13001: (DECOY, 80)}
+
+
+@pytest.mark.parametrize("route", [None, "bad", "host:80", "[::1]:80", "172.30.0.10", "172.30.0.10:0",
+                                   "172.030.0.10:3000", "172.30.0.10:3000 ", "172.30.0.10:70000"])
+def test_gateway_with_bad_route_env_contributes_nothing(route):
+    env = [e for e in GW_ENV if not e.startswith("BB_ROUTE_")] + ([f"BB_ROUTE_3000={route}"] if route else [])
+    net = inspect_labnet("labnet", run=fake_run(containers=[container(), gateway(env=env)]))
+    assert net is not None and net.routes == {}
 
 
 def test_labels_rechecked_not_just_docker_filter():
@@ -237,12 +300,12 @@ def test_labels_rechecked_not_just_docker_filter():
     impostor_gw["Config"]["Labels"] = {}
     impostor_target = container(labels={**TARGET_LABELS, "bugginbaby.target": "false"})
     net = inspect_labnet("labnet", run=fake_run(containers=[impostor_target, impostor_gw]))
-    assert net is not None and net.targets == {} and net.loopback_ports == frozenset()
+    assert net is not None and net.targets == {} and net.routes == {}
 
 
 def test_no_running_gateway_means_no_loopback_ports():
     net = inspect_labnet("labnet", run=fake_run(gw_ps_out=""))
-    assert net is not None and net.loopback_ports == frozenset()
+    assert net is not None and net.routes == {}
 
 
 @pytest.mark.parametrize("labels", [

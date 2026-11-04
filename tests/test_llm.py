@@ -1,4 +1,5 @@
 import json
+import time
 
 import pytest
 from pydantic import BaseModel, Field
@@ -16,16 +17,18 @@ GOOD = json.dumps({"reasoning": "because the id is sequential", "confidence": 0.
 
 
 class FakeAdapter:
-    def __init__(self, *replies):
+    def __init__(self, *replies, server_ms=5.0, sleep_s=0.0):
         self.replies = list(replies)
         self.calls = []
+        self.server_ms, self.sleep_s = server_ms, sleep_s
 
     def __call__(self, spec, messages, json_schema):
         self.calls.append((spec, messages, json_schema))
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
-        return reply, 11, 22
+        time.sleep(self.sleep_s)
+        return reply, 11, 22, self.server_ms
 
 
 def test_returns_validated_model_and_stats():
@@ -65,3 +68,22 @@ def test_adapter_exception_becomes_llmerror():
 def test_unknown_backend_raises():
     with pytest.raises(LLMError, match="no adapter"):
         complete("ideator", "s", "u", Out, adapters={})
+
+
+def test_queue_wait_is_client_latency_minus_server_time():
+    """The pool's throughput signal: time spent waiting for the model vs. time it computed."""
+    fake = FakeAdapter(GOOD, server_ms=10.0, sleep_s=0.05)
+    _, stats = complete("ideator", "s", "u", Out, adapters={"ollama": fake})
+    assert stats.server_ms == 10.0
+    assert stats.queue_ms == pytest.approx(stats.latency_ms - 10.0)
+    assert stats.queue_ms >= 35
+
+
+def test_queue_wait_unknown_when_server_time_unknown():
+    _, stats = complete("ideator", "s", "u", Out, adapters={"ollama": FakeAdapter(GOOD, server_ms=None)})
+    assert stats.server_ms is None and stats.queue_ms is None
+
+
+def test_queue_wait_never_negative():
+    _, stats = complete("ideator", "s", "u", Out, adapters={"ollama": FakeAdapter(GOOD, server_ms=10_000.0)})
+    assert stats.queue_ms == 0.0

@@ -8,7 +8,12 @@ Hard invariant (CHAT_REFERENCE §19, Option 1):
     call, so nothing can dial around get();
   * proxy environment variables are ignored (a proxy mount would bypass the guard);
   * redirects are never followed — a Location is just data for the caller to re-govern.
+Per-target (CHAT_REFERENCE §22, carry-forward #1): a client is BOUND to one target. At bind
+time it looks up that target's gateway port independently of the governor's endpoint
+construction (reverse lookup in the live route table) and pins it; every get() must be for the
+bound target and must dial exactly 127.0.0.1:<pinned port>, even when the governor says LAB.
 GET only: ideators observe; write verbs don't exist here (capability absence).
+Synchronous by design: async callers use asyncio.to_thread(client.get, url).
 """
 import threading
 import time
@@ -18,8 +23,9 @@ from urllib.parse import urlsplit
 import httpx
 
 from bugginbaby import governor as _governor
+from bugginbaby.config import load_settings
 from bugginbaby.governor import Decision, Mode
-from bugginbaby.lab import LOOPBACK
+from bugginbaby.lab import LOOPBACK, gateway_port_for, inspect_labnet
 
 
 class Refused(Exception):
@@ -50,6 +56,12 @@ def _check_loopback(endpoint: str) -> None:
         raise ValueError(f"endpoint {endpoint!r} is not the loopback gateway")
 
 
+def _live_routes(ip, port) -> int | None:
+    """Independent of the governor's endpoint construction: reverse lookup in the live route table."""
+    labnet = inspect_labnet(load_settings().lab_network)
+    return gateway_port_for(labnet, ip, port) if labnet else None
+
+
 class _Guard(httpx.BaseTransport):
     """Sits under the httpx client: only the request authorized by the current get() passes."""
     def __init__(self, inner: httpx.BaseTransport, owner: "LabClient"):
@@ -68,8 +80,19 @@ class _Guard(httpx.BaseTransport):
 
 
 class LabClient:
-    def __init__(self, *, govern=_governor.govern, transport: httpx.BaseTransport | None = None,
+    def __init__(self, target_url: str, *, govern=_governor.govern, routes=_live_routes,
+                 transport: httpx.BaseTransport | None = None,
                  timeout: float = 10.0, max_bytes: int = 2_000_000):
+        bind = govern(target_url)
+        if bind.mode is not Mode.LAB or bind.endpoint is None or bind.port is None:
+            raise Refused(f"cannot bind to {target_url!r}: {bind.reason}", bind)
+        pinned = routes(bind.ip, bind.port)
+        if pinned is None:
+            raise Refused(f"no unique gateway route to {bind.ip}:{bind.port}", bind)
+        if urlsplit(bind.endpoint).port != pinned:  # two independent derivations must agree
+            raise Refused(f"governor endpoint {bind.endpoint} and route table (port {pinned}) disagree", bind)
+        self._bound = (bind.ip, bind.port)
+        self._pinned = pinned
         self._govern = govern
         self._max_bytes = max_bytes
         self._permit: httpx.URL | None = None
@@ -90,6 +113,11 @@ class LabClient:
             _check_loopback(decision.endpoint)
         except ValueError as e:
             raise Refused(str(e), decision) from None
+        if (decision.ip, decision.port) != self._bound:
+            raise Refused(f"{decision.ip}:{decision.port} is not this client's target "
+                          f"({self._bound[0]}:{self._bound[1]})", decision)
+        if urlsplit(decision.endpoint).port != self._pinned:
+            raise Refused(f"endpoint {decision.endpoint} is not this target's gateway port {self._pinned}", decision)
 
         with self._lock:
             self._permit = httpx.URL(decision.endpoint)

@@ -4,9 +4,11 @@ Fixed request set (persona-driven recon waits for M3): root page -> same-origin 
 robots.txt -> probe robots Disallow paths, then API paths seen in the scripts. All URLs are
 built in TARGET space and fetched through LabClient, which re-governs and dials only the
 loopback gateway. Other-origin links/redirects are logged, never fetched, never governed.
+Async: each fetch runs the (synchronous, audited) LabClient.get in a worker thread.
 """
+import asyncio
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
@@ -71,8 +73,8 @@ def _origin(url: str) -> tuple[str, str]:
     return p.scheme.lower(), p.netloc.lower()
 
 
-def observe(target_url: str, client: LabClient, *, max_requests: int = 25,
-            on_request: Callable[[LabResponse], None] = lambda r: None) -> Observation:
+async def observe(target_url: str, client: LabClient, *, max_requests: int = 25,
+                  on_request: Callable[[LabResponse], Awaitable[None]] | None = None) -> Observation:
     obs = Observation(target_url=target_url)
     origin = _origin(target_url)
     logged = set()
@@ -84,7 +86,7 @@ def observe(target_url: str, client: LabClient, *, max_requests: int = 25,
 
     refusals_in_a_row = 0
 
-    def fetch(url: str, *, root: bool = False) -> LabResponse | None:
+    async def fetch(url: str, *, root: bool = False) -> LabResponse | None:
         nonlocal refusals_in_a_row
         r = None
         for _ in range(MAX_HOPS + 1):
@@ -95,7 +97,7 @@ def observe(target_url: str, client: LabClient, *, max_requests: int = 25,
                 obs.refused.append({"url": url, "reason": "malformed URL in target content: logged, not fetched"})
                 return r
             try:
-                r = client.get(url)
+                r = await asyncio.to_thread(client.get, url)
             except Refused as e:
                 if root:
                     raise
@@ -108,7 +110,8 @@ def observe(target_url: str, client: LabClient, *, max_requests: int = 25,
             refusals_in_a_row = 0
             obs.requests += 1
             obs.truncated_bodies += r.truncated
-            on_request(r)
+            if on_request is not None:
+                await on_request(r)
             location = r.headers.get("location")
             if r.status is None or not (300 <= r.status < 400 and location):
                 return r
@@ -119,7 +122,7 @@ def observe(target_url: str, client: LabClient, *, max_requests: int = 25,
             url = nxt  # same origin: re-governed on the next client.get
         return r
 
-    root = fetch(target_url, root=True)
+    root = await fetch(target_url, root=True)
     try:
         if root is None:
             return obs
@@ -140,11 +143,11 @@ def observe(target_url: str, client: LabClient, *, max_requests: int = 25,
 
         paths = set()
         for url in obs.scripts[:MAX_SCRIPTS]:
-            if (r := fetch(url)) and r.status == 200:
+            if (r := await fetch(url)) and r.status == 200:
                 paths |= set(_API.findall(r.body))
         obs.api_paths = sorted(paths)[:MAX_API_PATHS]
 
-        robots = fetch(urljoin(target_url, "/robots.txt"))
+        robots = await fetch(urljoin(target_url, "/robots.txt"))
         disallowed = []
         if robots and robots.status == 200:
             obs.robots = robots.body[:2000]
@@ -154,7 +157,7 @@ def observe(target_url: str, client: LabClient, *, max_requests: int = 25,
         for path in dict.fromkeys(disallowed + obs.api_paths):
             if obs.requests >= max_requests:
                 break
-            if r := fetch(urljoin(target_url, path)):
+            if r := await fetch(urljoin(target_url, path)):
                 entry = {"path": path, "status": r.status, "snippet": _snippet(r)}
                 obs.probed.append(entry | ({"error": r.error} if r.error else {}))
     except _Stop:

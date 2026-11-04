@@ -967,4 +967,141 @@ began ran with NO destructive-command guard.**
 
 ---
 
+## 24. BUILD LOG — Milestone 3 COMPLETE (overnight); ready to merge (NOT merged)
+
+Built, reviewed, and left ready-to-merge overnight (Tue→Wed Nov 4) per the authorized
+overnight list. Branch `m3-pool-swarm`, 8 commits, clean tree. **CC did not merge — left
+as a morning decision.**
+
+### Tests & gates (all green)
+- **321 unit + 31 live pass.** Both real-model gates passed. Review came back clean (no
+  Critical / no fail-open); its one Important finding is fixed.
+- **Gate 1 — 4-agent real-model:** 100 requests, all `127.0.0.1:3000`, none `172.30.0.10`,
+  event log == socket wire, max concurrent 4.
+- **Gate 2 — structural:** only `labclient.py` touches the network; async networking banned
+  by name — **hardened after review** to also catch `from os import`, aliased imports, and
+  `getattr` shell-out indirection.
+- **Gate 3 — safeguard sweep (now 14):** removing any one `LabClient` safeguard turns a test red.
+- **Gate 4 — per-target gateway-port invariant:** tested against the decoy — a client refuses
+  any other target or any other port even on a LAB verdict.
+
+### The 15-agent run (the first real swarm)
+- ~16.5 min, **14/15 agents ok** (one model schema-failure, recorded).
+- **375 requests, every one to `127.0.0.1:3000`, none to `172.30.0.x`** — the invariant held
+  across FULL concurrency and two targets.
+- The pool climbed **2→3→4→5→6 one step at a time**, logging its reasoning each step
+  ("exploring one step up"), and held at the hard ceiling of 6. (On this laptop the model is
+  the bottleneck, so it pushed to the ceiling; a dedicated box would behave the same with more
+  headroom.)
+- NOTE: the morning report came through truncated and the requested reasoning SAMPLE (a
+  contrast pair + a strong and a weak/wrong hypothesis) was not included — surface it from
+  `MORNING_REPORT.md`; it's the learning payload worth reading.
+
+### Decisions left for the morning (from `MORNING_REPORT.md`)
+1. **Merge M3 → main (local)?** — recommended YES. Sequence: restart CC first (decision 3),
+   then `git checkout main && git merge --no-ff m3-pool-swarm`, then `pytest -q`.
+2. **Approve the M4 Conference plan?** — `docs/superpowers/plans/2026-11-04-milestone-4-conference.md`,
+   written not built. **READ IT PROPERLY before approving** — the Conference is the brain of
+   the system and where the weak/mangled-citation hypotheses are meant to get caught.
+3. **Restart CC to activate the two Windows fixes** (guard launch fix + guard workspace-root
+   env) — both load at session start. **Do this BEFORE the merge work.** Use `claude --continue`.
+4. **Mixed commit attribution** (Opus 5.5 early, 4.8 later, from the mid-milestone model switch)
+   — **DECISION: leave as the honest record; do NOT normalize.** The history truthfully showing
+   the switch is more accurate, and it's a solo local repo with no credit/legal weight on
+   authorship.
+
+### Model / safety-routing note (resolved)
+- The assistant helping architect this is **Opus 4.8**. Anthropic routes some queries from its
+  most-capable models down to Opus 4.8 as a **safety measure** on certain sensitive topics;
+  security/pentest content can trip it. This may or may not be what switched CC mid-build
+  (could also have been a manual change or availability).
+- **"Default to 5.5, auto-fall-back to 4.8 when a guardrail trips" is NOT a configurable
+  setting.** The routing runs ONE direction only (drops to the safer model on sensitive
+  content); there is no opt-in reverse fallback to wire up.
+- Gurshaan CAN select which model CC uses (a real setting). If he has Opus 5.5 and wants it for
+  build work, he simply selects it — that's model choice, not circumvention.
+- **BOUNDARY (logged):** building a subagent/architecture whose PURPOSE is to circumvent the
+  safety routing (so 5.5 handles what the safety layer would route to 4.8) is OUT and will not
+  be designed. Engineering specifically to defeat a safety mechanism is off the table regardless
+  of intent. (Consistent with every other boundary in this project.)
+- Reality check: all 3 milestones were built with every gate green on 4.8 (plus the switching).
+  The actual bottleneck is the local 7B models doing the pentesting, not the model that helps
+  architect — model-swapping on the build side doesn't change that.
+
+
+---
+
+## 25. BUILD LOG — M3 reasoning sample + the overconfidence finding → M4 Conference HARD REQUIREMENT
+
+The full overnight report's reasoning sample (truncated in the first paste) is the first
+real look at the swarm thinking, and it produced a load-bearing finding for M4.
+
+### The 15-agent reasoning sample (observed)
+- **Contrast pair, same vuln class (broken access control):** the **insider** persona went
+  for IDOR on the data endpoints; the **recon-maximalist** ignored the API and chased `/ftp`
+  as a forgotten feature — genuinely different attacker instincts. VALIDATES the
+  {vuln_class × persona} matrix: same class, different surface, different reasoning.
+- **Strong hypothesis:** security-misconfig / recon-maximalist correctly found the real
+  `/ftp` backup-file directory listing and noted `robots.txt` isn't access control. Legit.
+- **Weak hypothesis:** the insider's IDOR claim is the M2 failure repeating — **0.85
+  confidence on reasoning that contradicts its own evidence** (public list endpoints ≠
+  other-users' private objects).
+- **Pool:** climbed 2→3→4→5→6; queue ratio stayed ~0.01, so the **CAP (not the signals)
+  stopped it — exactly as §5 intends** (ceiling as the attention/coherence guard; on this
+  laptop the model is the bottleneck, so the queue never saturates).
+- **Convergence working:** insider and recon-maximalist did NOT converge on the IDOR → it
+  correctly got NO confidence boost.
+
+### THE KEY FINDING: the 7B models are systematically overconfident
+Self-reported confidence is an unreliable signal (0.85 on self-contradicting reasoning).
+This VALIDATES ranking on likelihood × impact (panel-assessed), NOT self-reported confidence.
+
+### HARD REQUIREMENT for the M4 Conference build
+The Conference exists to catch exactly the overconfident-wrong hypothesis above. BUT the
+panel is made of the SAME systematically-overconfident 7B-class models — so it only catches
+it if it **scrutinizes the evidence, rather than re-aggregating confidence.** The M4
+Conference MUST:
+1. **Ignore / heavily down-weight the ideator's self-reported confidence** and **RE-DERIVE
+   likelihood from the evidence itself.** The 0.85 carries no weight into the ranking.
+2. Include an explicit **falsification / devil's-advocate step** before ranking — "argue why
+   this is NOT a real vuln." This is what catches "public list endpoints ≠ other users'
+   objects." ("How confident are you?" anchors a 7B model high; "does X follow from Y?" is a
+   checkable question it does better on — so frame the panel's job as evidence-checking.)
+3. Make the Prioritizers' output an **evidence-support judgment** (does the evidence support
+   the claim: yes / no / partial, + what would have to be true), NOT a re-scored confidence.
+4. Treat **cross-persona convergence as a primary ranking input; self-reported confidence as
+   noise.** Ranking stays **likelihood × impact ONLY**; learning-value remains a separate UI
+   tag.
+
+**M4 review lens:** the first question to ask the M4 plan — does the panel RE-DERIVE
+likelihood from the evidence (with a falsification step), or does it RE-AGGREGATE the
+ideators' confidence? Former catches the bad IDOR; latter inherits the blind spot.
+
+### Panel model choice (the swap-seam lever)
+- **OPTIONAL:** run a heavier local model (e.g. a 14B if it fits in 32GB RAM, slowly) on
+  JUST the Prioritizer / Lead / Planner roles. Feasible because the Conference runs AFTER the
+  ideators, with few roles, not competing for concurrency. Better *calibrated*, but bigger
+  models are overconfident too — so this **complements** the structural fixes above, does not
+  replace them. It's a config change via the per-role model seam; worth A/B-ing the catch rate.
+- **NOT the approach:** a frontier API (Opus 5.5, etc.) as the automated judge. Reasons:
+  breaks local-first (cost + cloud dependency); REDUCES learning value (watching a frontier
+  model just succeed teaches less than watching local models deliberate + layered review
+  compensate); and a Claude model as the automated prioritization brain for REAL targets is
+  the field-mode boundary. Lab-only, a heavier model on the Lead is permissible, but it is not
+  the design's judge.
+
+### Overnight build-hygiene (completed)
+- **rm paths:** no committed `rm -rf $VAR`; CC's own commands now resolve scratch paths
+  explicitly.
+- **Guard workspace-root fix:** root cause was Windows path spelling (`C:/…` resolved against
+  `$PWD` in MSYS form). Fixed via a gitignored `.claude/settings.local.json` env
+  (`CLAUDE_PROJECT_DIR` / `GUARD_ALLOWED_EXTRA` in `/c/…` form) — verified in a probe, needs a
+  restart. CC did NOT edit the safety script. (This fix lives in the user's own repo config,
+  so it PERSISTS — unlike the `hooks.json` launch fix, which a plugin update overwrites.)
+- **Upstream issue:** FILED by Gurshaan on GitHub (fvadicamo/dev-agent-skills) — both Windows
+  bugs, with repro + root cause + one-line fix.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

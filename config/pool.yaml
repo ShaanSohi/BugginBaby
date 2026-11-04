@@ -1,0 +1,20 @@
+# Adaptive concurrency pool (DESIGN §5). Laptop-tuned: a dedicated lab device raises the
+# ceiling and limits HERE — no code change. Every value is validated at load; a typo or an
+# impossible combination stops the run before any agent or request starts.
+floor: 2               # never fewer agents running while work remains
+ceiling: 6             # HARD cap, independent of resources: protects attention, not the CPU
+tick_seconds: 3        # how often the controller decides add / hold / drop / pause
+min_dwell_seconds: 15  # after a change, let the signals settle before making another
+
+limits:                # add an agent only while every reading is at or below its limit
+  cpu_percent: 100     # observed, never blocks: CPU inference pegs the CPU on its own ("~100% is fine")
+  ram_percent: 90
+  vram_percent: 98     # skipped entirely when there's no NVIDIA GPU or NVML can't load
+
+extreme:
+  ram_percent: 97      # above this, agents pause BETWEEN steps (never mid-step) until it drops
+
+queue:                 # model-queue ratio = time agents wait for the model / time it computes
+  add_below: 0.25      # the model has spare capacity -> add an agent
+  drop_above: 1.0      # agents mostly wait -> lower the target (running agents finish; no refill)
+  window_calls: 6      # how many recent model calls the ratio is computed over

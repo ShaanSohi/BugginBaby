@@ -4,7 +4,15 @@ Identity is a {vuln_class, persona} pair from config/matrix.yaml. Recon goes thr
 (governed, loopback-only). The hypothesize node is built WITHOUT any network client — the
 model reasons over the observation text only, and its suggested_test is a plan for a later
 executor, never something this agent runs. Reasoning is a required, first-class field.
+
+Async since M3: nodes are coroutines; the synchronous LabClient and model call run in worker
+threads. `checkpoint` is awaited only at step BOUNDARIES (before observe, hypothesize, record),
+so the pool can hold an agent between steps but never interrupts one mid-step.
 """
+import asyncio
+import time
+from collections import Counter
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, TypedDict
@@ -15,11 +23,14 @@ from pydantic import BaseModel, Field
 
 from bugginbaby.governor import Mode, govern
 from bugginbaby.labclient import LabClient, Refused
-from bugginbaby.llm import LLMError, complete
+from bugginbaby.llm import CallStats, LLMError, complete
+from bugginbaby.pool import PoolConfig, Throughput, run_pool
 from bugginbaby.recon import Observation, observe
+from bugginbaby.resources import ResourceSample, make_sampler
 from bugginbaby.store import Store
 
 MATRIX_YAML = Path(__file__).resolve().parent.parent / "config" / "matrix.yaml"
+ROSTER_YAML = Path(__file__).resolve().parent.parent / "config" / "roster.yaml"
 ROLE = "ideator"
 
 
@@ -72,42 +83,53 @@ text). Do not invent endpoints or responses that are not in the observation. Reg
 no simplification. Confidence reflects how strongly the observed evidence supports the hypothesis."""
 
 
-def build_ideator(client: LabClient, store: Store, llm=complete):
+async def _no_checkpoint() -> None:
+    return None
+
+
+def build_ideator(client: LabClient, store: Store, llm=complete, *,
+                  checkpoint: Callable[[], Awaitable[None]] = _no_checkpoint,
+                  on_llm: Callable[[CallStats], None] = lambda stats: None):
     matrix = load_matrix()
 
-    def observe_node(s: State) -> State:
-        def log(r):
-            store.event(s["run_id"], "http_request", s["agent"], target_url=r.target_url, endpoint=r.endpoint,
-                        status=r.status, elapsed_ms=round(r.elapsed_ms, 2), bytes=len(r.body), truncated=r.truncated,
-                        error=r.error)
-        obs = observe(s["target_url"], client, max_requests=s["max_requests"], on_request=log)
-        store.event(s["run_id"], "recon_complete", s["agent"], requests=obs.requests, status=obs.status,
-                    api_paths=len(obs.api_paths), probed=len(obs.probed), refused=obs.refused,
-                    truncated_bodies=obs.truncated_bodies)
+    async def observe_node(s: State) -> State:
+        await checkpoint()
+
+        async def log(r):
+            await store.event(s["run_id"], "http_request", s["agent"], target_url=r.target_url, endpoint=r.endpoint,
+                              status=r.status, elapsed_ms=round(r.elapsed_ms, 2), bytes=len(r.body),
+                              truncated=r.truncated, error=r.error)
+        obs = await observe(s["target_url"], client, max_requests=s["max_requests"], on_request=log)
+        await store.event(s["run_id"], "recon_complete", s["agent"], requests=obs.requests, status=obs.status,
+                          api_paths=len(obs.api_paths), probed=len(obs.probed), refused=obs.refused,
+                          truncated_bodies=obs.truncated_bodies)
         return {"observation": obs}
 
-    def make_hypothesize(llm, store, matrix):  # no client in scope: capability absence
-        def hypothesize(s: State) -> State:
+    def make_hypothesize(llm, store, matrix, checkpoint, on_llm):  # no client in scope: capability absence
+        async def hypothesize(s: State) -> State:
+            await checkpoint()
             system = system_prompt(matrix["vuln_classes"][s["vuln_class"]], matrix["personas"][s["persona"]])
-            hyp, stats = llm(ROLE, system, s["observation"].summary(), Hypothesis)
-            store.event(s["run_id"], "llm_call", s["agent"], **asdict(stats))
+            hyp, stats = await asyncio.to_thread(llm, ROLE, system, s["observation"].summary(), Hypothesis)
+            on_llm(stats)
+            await store.event(s["run_id"], "llm_call", s["agent"], **asdict(stats))
             return {"hypothesis": hyp, "stats": stats}
         return hypothesize
 
-    def record_node(s: State) -> State:
+    async def record_node(s: State) -> State:
+        await checkpoint()
         obs, hyp = s["observation"], s["hypothesis"]
         report = {"target": s["target_url"], "vuln_class": s["vuln_class"], "persona": s["persona"],
                   "model": s["stats"].model, **hyp.model_dump(),
                   "recon_summary": f"{obs.requests} GET requests via the loopback gateway; root status {obs.status}; "
                                    f"{len(obs.api_paths)} API paths referenced in scripts; {len(obs.probed)} probed; "
                                    f"{len(obs.refused)} off-origin/refused URLs logged, not fetched."}
-        path = store.save_report(s["run_id"], s["agent"], report)
-        store.event(s["run_id"], "report_saved", s["agent"], path=str(path))
+        path = await store.save_report(s["run_id"], s["agent"], report)
+        await store.event(s["run_id"], "report_saved", s["agent"], path=str(path))
         return {"report_path": path}
 
     g = StateGraph(State)
     g.add_node("observe", observe_node)
-    g.add_node("hypothesize", make_hypothesize(llm, store, matrix))
+    g.add_node("hypothesize", make_hypothesize(llm, store, matrix, checkpoint, on_llm))
     g.add_node("record", record_node)
     g.add_edge(START, "observe")
     g.add_edge("observe", "hypothesize")
@@ -116,40 +138,167 @@ def build_ideator(client: LabClient, store: Store, llm=complete):
     return g.compile()
 
 
-def run_ideator(target_url: str, vuln_class: str, persona: str, *, store: Store, client: LabClient,
-                llm=complete, govern=None, max_requests: int = 25) -> Path:
+def check_ids(vuln_class: str, persona: str) -> None:
     matrix = load_matrix()
     if vuln_class not in matrix["vuln_classes"] or persona not in matrix["personas"]:
-        raise ValueError(f"unknown ids; valid vuln classes: {sorted(matrix['vuln_classes'])}; "
-                         f"valid personas: {sorted(matrix['personas'])}")
-    gate = govern if govern is not None else globals()["govern"]  # module lookup: patchable in tests
+        raise ValueError(f"unknown ids {vuln_class!r}/{persona!r}; valid vuln classes: "
+                         f"{sorted(matrix['vuln_classes'])}; valid personas: {sorted(matrix['personas'])}")
+
+
+async def ideate(run_id: str, vuln_class: str, persona: str, *, target_url: str, store: Store,
+                 client: LabClient, llm=complete, max_requests: int = 25,
+                 checkpoint: Callable[[], Awaitable[None]] = _no_checkpoint,
+                 on_llm: Callable[[CallStats], None] = lambda stats: None) -> Path:
+    """One agent inside an existing run. Records its own llm_error/error event, then re-raises."""
     agent = f"{vuln_class}.{persona}"
-    run_id = store.start_run(target_url)
-    store.event(run_id, "run_started", agent, target=target_url, vuln_class=vuln_class, persona=persona,
-                max_requests=max_requests)
-    decision = gate(target_url)
-    store.event(run_id, "governor_decision", agent, mode=decision.mode.value, reason=decision.reason,
-                endpoint=decision.endpoint)
     try:
-        if decision.mode is not Mode.LAB or decision.endpoint is None:
-            raise Refused(decision.reason, decision)
-        state = build_ideator(client, store, llm).invoke({
+        state = await build_ideator(client, store, llm, checkpoint=checkpoint, on_llm=on_llm).ainvoke({
             "run_id": run_id, "agent": agent, "target_url": target_url, "vuln_class": vuln_class,
             "persona": persona, "max_requests": max_requests})
     except Refused:
-        store.finish_run(run_id, "refused")
-        store.event(run_id, "run_finished", agent, status="refused")
         raise
     except LLMError as e:
-        store.event(run_id, "llm_error", agent, error=str(e))
-        store.finish_run(run_id, "llm_error")
-        store.event(run_id, "run_finished", agent, status="llm_error")
+        await store.event(run_id, "llm_error", agent, error=str(e))
         raise
     except Exception as e:
-        store.event(run_id, "error", agent, error=f"{type(e).__name__}: {e}")
-        store.finish_run(run_id, "error")
-        store.event(run_id, "run_finished", agent, status="error")
+        await store.event(run_id, "error", agent, error=f"{type(e).__name__}: {e}")
         raise
-    store.finish_run(run_id, "ok")
-    store.event(run_id, "run_finished", agent, status="ok")
     return state["report_path"]
+
+
+async def run_ideator(target_url: str, vuln_class: str, persona: str, *, store: Store,
+                      client_factory: Callable[[str], LabClient] = LabClient,
+                      llm=complete, govern=None, max_requests: int = 25) -> Path:
+    """A single-agent run (the M2 shape and events). The client is created only after the run's
+    governor gate passes, so a refused target is always recorded as a refused run."""
+    check_ids(vuln_class, persona)
+    gate = govern if govern is not None else globals()["govern"]  # module lookup: patchable in tests
+    agent = f"{vuln_class}.{persona}"
+    run_id = await store.start_run(target_url)
+    await store.event(run_id, "run_started", agent, target=target_url, vuln_class=vuln_class, persona=persona,
+                      max_requests=max_requests)
+    decision = gate(target_url)
+    await store.event(run_id, "governor_decision", agent, mode=decision.mode.value, reason=decision.reason,
+                      endpoint=decision.endpoint)
+    status, client = "error", None
+    try:
+        if decision.mode is not Mode.LAB or decision.endpoint is None:
+            raise Refused(decision.reason, decision)
+        client = await asyncio.to_thread(client_factory, target_url)
+        path = await ideate(run_id, vuln_class, persona, target_url=target_url, store=store, client=client,
+                            llm=llm, max_requests=max_requests)
+        status = "ok"
+        return path
+    except Refused:
+        status = "refused"
+        raise
+    except LLMError:
+        status = "llm_error"
+        raise
+    except asyncio.CancelledError:
+        status = "interrupted"
+        raise
+    finally:
+        if client is not None:
+            client.close()
+        await store.finish_run(run_id, status)
+        await store.event(run_id, "run_finished", agent, status=status)
+
+
+def load_roster(path: Path = ROSTER_YAML) -> list[tuple[str, str]]:
+    """The {vuln_class, persona} pairs to run, validated against the matrix: no empty roster,
+    no unknown ids, no duplicate pair (each agent name is a report filename within a run)."""
+    entries = (yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}).get("roster") or []
+    if not entries:
+        raise ValueError(f"roster {path} is empty")
+    try:
+        roster = [(e["vuln_class"], e["persona"]) for e in entries]
+    except (KeyError, TypeError) as e:
+        raise ValueError(f"roster entries need vuln_class and persona ({e})") from None
+    for vc, persona in roster:
+        check_ids(vc, persona)
+    if len(set(roster)) != len(roster):
+        raise ValueError("roster has duplicate {vuln_class, persona} pairs")
+    return roster
+
+
+async def _summary(store: Store, run_id: str, results: list, started: float) -> dict:
+    events = await store.events(run_id)
+    calls = [e["payload"] for e in events if e["kind"] == "llm_call"]
+    timed = [c for c in calls if c.get("server_ms")]
+    server = sum(c["server_ms"] for c in timed)
+    ok = sum(1 for _, st in results if st == "ok")
+    return {
+        "run_id": run_id,
+        "status": "ok" if results and ok == len(results) else ("failed" if ok == 0 else "partial"),
+        "agents": dict(Counter(st for _, st in results)),
+        "max_concurrent": max((e["payload"]["running"] for e in events if e["kind"] == "agent_started"), default=0),
+        "wall_s": round(time.monotonic() - started, 1),
+        "requests": sum(1 for e in events if e["kind"] == "http_request"),
+        "mean_llm_s": round(sum(c["latency_ms"] for c in calls) / len(calls) / 1000, 1) if calls else None,
+        "mean_queue_ratio": round(sum(c["queue_ms"] for c in timed) / server, 2) if server else None,
+        "tokens_per_s": round(sum(c["completion_tokens"] or 0 for c in timed) / (server / 1000), 1) if server else None,
+    }
+
+
+async def run_swarm(target_url: str, roster: list[tuple[str, str]], *, store: Store, pool_cfg: PoolConfig,
+                    llm=complete, govern=None, client_factory: Callable[[str], LabClient] = LabClient,
+                    sample: Callable[[], ResourceSample] | None = None, max_requests: int = 25,
+                    observer: Callable[[str, str, dict], None] = lambda kind, agent, payload: None) -> dict:
+    """One run, many ideators, through the adaptive pool. Every agent gets its OWN LabClient,
+    bound to the target and pinned to its gateway port; the target is gated once up front."""
+    for vc, persona in roster:
+        check_ids(vc, persona)
+    gate = govern if govern is not None else globals()["govern"]
+    spec = {f"{vc}.{persona}": (vc, persona) for vc, persona in roster}
+    run_id = await store.start_run(target_url)
+
+    async def record(event_kind: str, agent: str, **payload) -> None:
+        await store.event(run_id, event_kind, agent, **payload)
+        observer(event_kind, agent, payload)
+
+    await record("run_started", "swarm", run_kind="swarm", target=target_url, roster=list(spec),
+                 pool=pool_cfg.model_dump(), max_requests=max_requests)
+    decision = gate(target_url)
+    await record("governor_decision", "swarm", mode=decision.mode.value, reason=decision.reason,
+                 endpoint=decision.endpoint)
+    throughput = Throughput(pool_cfg.queue.window_calls)
+    started, status, summary = time.monotonic(), "error", None
+
+    async def worker(agent: str, checkpoint) -> str:
+        vc, persona = spec[agent]
+        try:
+            client = await asyncio.to_thread(client_factory, target_url)
+        except Refused as e:
+            await record("refused", agent, reason=e.reason)
+            return "refused"
+        try:
+            await ideate(run_id, vc, persona, target_url=target_url, store=store, client=client, llm=llm,
+                         max_requests=max_requests, checkpoint=checkpoint, on_llm=throughput.record)
+            return "ok"
+        except Refused as e:
+            await record("refused", agent, reason=e.reason)
+            return "refused"
+        except LLMError:
+            return "llm_error"  # ideate already recorded the llm_error event
+        finally:
+            client.close()
+
+    async def on_event(event_kind: str, **payload) -> None:
+        await record(event_kind, payload.get("item", "pool"), **payload)
+
+    try:
+        if decision.mode is not Mode.LAB or decision.endpoint is None:
+            status = "refused"
+            raise Refused(decision.reason, decision)
+        results = await run_pool(list(spec), worker, cfg=pool_cfg, sample=sample or make_sampler(),
+                                 throughput=throughput, on_event=on_event)
+        summary = await _summary(store, run_id, results, started)
+        status = summary["status"]
+        return summary
+    except asyncio.CancelledError:
+        status = "interrupted"
+        raise
+    finally:
+        await store.finish_run(run_id, status)
+        await record("run_finished", "swarm", status=status, summary=summary)

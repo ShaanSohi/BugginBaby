@@ -9,15 +9,16 @@ import pytest
 
 from bugginbaby.governor import Decision, Mode
 from bugginbaby.labclient import LabClient, Refused
-from tests.fakes import IP, FakeGovern, Recorder, lab, refuse
+from tests.fakes import DECOY, DECOY_TARGET, IP, TARGET, FakeGovern, Recorder, lab, refuse, routes
 
 PKG = Path(__file__).resolve().parent.parent / "bugginbaby"
 
 
-def make(govern=None, respond=None, **kw):
+def make(govern=None, respond=None, target=TARGET, **kw):
+    """A client bound to `target` (juice-shop by default). Governor call #1 is the bind."""
     rec = Recorder(respond)
     gov = govern or FakeGovern()
-    return LabClient(govern=gov, transport=httpx.MockTransport(rec), **kw), rec, gov
+    return LabClient(target, govern=gov, routes=routes, transport=httpx.MockTransport(rec), **kw), rec, gov
 
 
 def test_dials_only_governor_endpoint():
@@ -34,7 +35,7 @@ def test_dials_only_governor_endpoint():
     Decision(Mode.LAB, "x", IP, "lab, bare ip", url=None, endpoint=None),
 ])
 def test_refused_or_endpointless_sends_nothing(decision):
-    client, rec, _ = make(govern=lambda t: decision)
+    client, rec, _ = make(govern=FakeGovern(script={2: lambda t: decision}))
     with pytest.raises(Refused) as e:
         client.get("http://172.30.0.10:3000/")
     assert rec.requests == []
@@ -53,20 +54,20 @@ def test_refused_or_endpointless_sends_nothing(decision):
 ])
 def test_non_loopback_endpoint_refused_even_if_governor_says_lab(endpoint):
     """Defense in depth against a governor bug: LAB with a bad endpoint still sends nothing."""
-    client, rec, _ = make(govern=lambda t: lab(t, endpoint))
+    client, rec, _ = make(govern=FakeGovern(script={2: lambda t: lab(t, endpoint)}))
     with pytest.raises(Refused):
         client.get("http://172.30.0.10:3000/")
     assert rec.requests == []
 
 
 def test_governor_rerun_every_call():
-    gov = FakeGovern(script={2: refuse})  # lab stops between request 1 and 2
+    gov = FakeGovern(script={3: refuse})  # call 1 = bind; lab stops between request 1 and 2
     client, rec, _ = make(govern=gov)
     client.get("http://172.30.0.10:3000/a")
     with pytest.raises(Refused):
         client.get("http://172.30.0.10:3000/a")  # same URL: a cached answer would wrongly allow it
     client.get("http://172.30.0.10:3000/a")
-    assert len(gov.calls) == 3
+    assert len(gov.calls) == 4  # bind + one per get()
     assert len(rec.requests) == 2
 
 
@@ -127,7 +128,8 @@ def test_ignores_proxy_env_with_real_transport(monkeypatch, loopback_server):
         monkeypatch.setenv(var, "http://10.255.255.1:9")
     for var in ("NO_PROXY", "no_proxy"):
         monkeypatch.delenv(var, raising=False)
-    client = LabClient(govern=lambda t: lab(t, f"http://127.0.0.1:{port}/a"), timeout=3)
+    client = LabClient(TARGET, govern=lambda t: lab(t, f"http://127.0.0.1:{port}/a"),
+                       routes=lambda ip, p: port, timeout=3)
     r = client.get("http://172.30.0.10:3000/a")
     assert r.status == 200 and r.body == "direct" and seen == ["/a"]
 
@@ -199,25 +201,48 @@ def test_only_get_exists():
 # someone deliberately adds it here. Network-capable imports are confined to one file each.
 COMMON = {
     # stdlib (no network capability)
-    "argparse", "collections.abc", "contextlib", "dataclasses", "datetime", "enum", "ipaddress",
+    "argparse", "collections", "collections.abc", "contextlib", "dataclasses", "datetime", "enum", "ipaddress",
     "json", "logging", "os", "pathlib", "re", "secrets", "sqlite3", "sys", "threading", "time",
     "typing", "urllib.parse",
     # third-party (no network capability as used)
     "pydantic", "yaml", "dotenv", "bs4", "frontmatter", "langgraph.graph", "rich.console", "rich.panel",
 }
-PER_FILE = {
+PER_FILE = {  # keyed by path RELATIVE TO THE PACKAGE, so a nested file can't borrow a name
     "labclient.py": {"httpx"},     # target traffic: the single chokepoint
     "llm.py": {"ollama"},          # model traffic to the local Ollama
     "lab.py": {"subprocess"},      # the docker CLI
+    "store.py": {"aiosqlite"},     # the async store
+    "resources.py": {"psutil", "pynvml"},  # resource readings for the pool (no network use)
+    **{f: {"asyncio"} for f in ("recon.py", "ideator.py", "pool.py", "__main__.py")},
 }
 BANNED_CALLS = {"__import__", "exec", "eval", "compile"}
 BANNED_OS = ("system", "popen", "startfile", "exec", "spawn", "posix_spawn", "fork")
+# asyncio (and friends) can open sockets and start processes: banned by NAME everywhere,
+# whatever the receiver (asyncio.x, loop.x, getattr(m, "x")), including files allowed asyncio.
+BANNED_ATTRS = {"open_connection", "open_unix_connection", "start_server", "start_unix_server",
+                "create_connection", "create_unix_connection", "create_server", "create_unix_server",
+                "create_datagram_endpoint", "sock_connect", "sock_accept", "sock_sendall", "sock_recv",
+                "getaddrinfo", "getnameinfo", "create_subprocess_exec", "create_subprocess_shell",
+                "subprocess_exec", "subprocess_shell", "connect_read_pipe", "connect_write_pipe"}
 
 
 def _violations_in(path: Path) -> list[str]:
-    allowed = COMMON | PER_FILE.get(path.name, set())
-    rel, out = path.relative_to(PKG.parent), []
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+    return _violations_src(path.relative_to(PKG).as_posix(), path.read_text(encoding="utf-8"))
+
+
+def _violations_src(rel: str, source: str) -> list[str]:
+    allowed = COMMON | PER_FILE.get(rel, set())
+    tree = ast.parse(source)
+    # Pre-pass: every name bound to the os module (import os / import os as o), and any banned os
+    # function pulled in bare (from os import system). os stays allowed; its shell-out fns don't.
+    os_names, banned_bare = set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            os_names |= {a.asname or "os" for a in node.names if a.name == "os"}
+        elif isinstance(node, ast.ImportFrom) and node.module == "os" and not node.level:
+            banned_bare |= {a.asname or a.name for a in node.names if a.name.startswith(BANNED_OS)}
+    rel, out = f"bugginbaby/{rel}", []
+    for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             names = [a.name for a in node.names]
         elif isinstance(node, ast.ImportFrom):
@@ -226,18 +251,45 @@ def _violations_in(path: Path) -> list[str]:
             names = []
         out += [f"{rel} imports {n}" for n in names
                 if n not in allowed and n != "bugginbaby" and not n.startswith("bugginbaby.")]
+        if isinstance(node, ast.ImportFrom) and node.module == "os" and not node.level:
+            out += [f"{rel} imports os.{a.name}" for a in node.names if a.name.startswith(BANNED_OS)]
         if isinstance(node, ast.Call):
             f = node.func
-            if isinstance(f, ast.Name) and f.id in BANNED_CALLS:
+            if isinstance(f, ast.Name) and (f.id in BANNED_CALLS or f.id in banned_bare):
                 out.append(f"{rel} calls {f.id}()")
-            if (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "os"
+            if (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in os_names
                     and f.attr.startswith(BANNED_OS)):
                 out.append(f"{rel} calls os.{f.attr}()")
+            if isinstance(f, ast.Attribute) and f.attr in BANNED_ATTRS:
+                out.append(f"{rel} calls {f.attr}()")
+            if (isinstance(f, ast.Name) and f.id == "getattr" and len(node.args) > 1
+                    and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str)
+                    and (node.args[1].value in BANNED_ATTRS or node.args[1].value.startswith(BANNED_OS))):
+                out.append(f"{rel} calls {node.args[1].value}()")
     return out
 
 
 def _violations() -> list[str]:
     return [v for path in sorted(PKG.rglob("*.py")) for v in _violations_in(path)]
+
+
+@pytest.mark.parametrize("src, expected", [
+    ("from os import system\nsystem('curl http://10.0.0.1')", "system"),      # bare import of a banned os fn
+    ("from os import popen\npopen('x')", "popen"),
+    ("from os import execv", "execv"),                                          # import alone, no call
+    ("import os as o\no.system('curl http://10.0.0.1')", "system"),            # aliased os module
+    ("import os\ngetattr(os, 'system')('curl x')", "system"),                  # getattr indirection on os
+])
+def test_structural_check_catches_os_shellout_indirection(src, expected):
+    """The shell-out ban must survive from-import, alias, and getattr indirection, not only the
+    literal os.system(...) form. os itself stays importable (os.environ is legit)."""
+    found = _violations_src("store.py", src)   # store.py is a real package file; os is in COMMON
+    assert any(expected in v for v in found), found
+
+
+def test_structural_check_allows_legit_os_use():
+    """No false positives: os.environ and aiosqlite conn.execute must NOT be flagged."""
+    assert _violations_src("store.py", "import os\nos.environ.get('X')\nconn.execute('SELECT 1')") == []
 
 
 def test_only_labclient_touches_the_network():
@@ -263,6 +315,11 @@ def test_only_labclient_touches_the_network():
     ("import os; os.system('curl http://10.0.0.1')", "calls os.system()"),
     ("import os; os.popen('curl x')", "calls os.popen()"),
     ("exec('import socket')", "calls exec()"),
+    ("import psutil", "imports psutil"),
+    ("import aiosqlite", "imports aiosqlite"),
+    ("import asyncio; asyncio.open_connection('10.0.0.1', 80)", "calls open_connection()"),
+    ("import asyncio; asyncio.create_subprocess_exec('curl', 'x')", "calls create_subprocess_exec()"),
+    ("import asyncio; asyncio.start_server(None, '0.0.0.0', 80)", "calls start_server()"),
 ])
 def test_structural_check_catches_a_second_network_path(rogue, expected):
     probe = PKG / "_rogue_probe.py"
@@ -310,3 +367,131 @@ def test_guard_refusal_inside_get_raises_not_reported_as_network_error(monkeypat
     with pytest.raises(Refused):
         client.get("http://172.30.0.10:3000/a")
     assert rec.requests == []
+
+
+
+# --- M3 carry-forward #1: one client = one target, pinned to THAT target's gateway port ------
+
+def test_client_refuses_other_lab_target_even_if_governor_says_lab():
+    client, rec, gov = make()                                    # bound to juice-shop
+    assert gov(DECOY_TARGET).mode is Mode.LAB                    # the decoy IS a lab target...
+    with pytest.raises(Refused, match="not this client's target"):
+        client.get(DECOY_TARGET + "x")                           # ...but not this client's
+    assert rec.requests == []
+
+
+def test_client_refuses_other_port_on_same_host():
+    gov = FakeGovern(script={2: lambda t: lab(t, "http://127.0.0.1:3000/", IP, 8080)})
+    client, rec, _ = make(govern=gov)
+    with pytest.raises(Refused, match="not this client's target"):
+        client.get("http://172.30.0.10:8080/")
+    assert rec.requests == []
+
+
+@pytest.mark.parametrize("endpoint", ["http://127.0.0.1:3001/", "http://127.0.0.1:13000/"])
+def test_endpoint_on_wrong_gateway_port_refused(endpoint):
+    """Defense against a governor bug: a juice-shop URL handed a loopback endpoint on some
+    other gateway port (e.g. the decoy's) is refused — the pinned port wins."""
+    client, rec, _ = make(govern=FakeGovern(script={2: lambda t: lab(t, endpoint)}))
+    with pytest.raises(Refused, match="gateway port"):
+        client.get(TARGET)
+    assert rec.requests == []
+
+
+def test_bind_refused_when_route_disagrees_with_governor():
+    rec = Recorder()
+    with pytest.raises(Refused, match="disagree"):
+        LabClient(TARGET, govern=FakeGovern(), routes=lambda ip, port: 3001, transport=httpx.MockTransport(rec))
+    assert rec.requests == []
+
+
+def test_bind_refused_when_no_unique_route():
+    with pytest.raises(Refused, match="no unique gateway route"):
+        LabClient(TARGET, govern=FakeGovern(), routes=lambda ip, port: None)
+
+
+@pytest.mark.parametrize("govern", [
+    lambda t: refuse(t),
+    lambda t: Decision(Mode.LAB, t, IP, "bare ip", url=None, endpoint=None, port=None),
+])
+def test_bind_refused_for_non_lab_target(govern):
+    with pytest.raises(Refused, match="cannot bind"):  # says WHY: the governor's own refusal
+        LabClient(TARGET, govern=govern, routes=routes)
+
+
+def test_decoy_client_dials_its_own_port():
+    client, rec, _ = make(target=DECOY_TARGET)
+    r = client.get("http://172.30.0.20:80/x")
+    assert [str(q.url) for q in rec.requests] == ["http://127.0.0.1:3001/x"] and r.status == 200
+
+
+def test_concurrent_gets_never_dial_ungoverned():
+    """20 threads on one client: every wire request is a freshly governed, pinned-port endpoint,
+    each requested URL goes out exactly once, and there is one governor call per request."""
+    import threading
+    client, rec, gov = make()
+    errors = []
+
+    def worker(i):
+        try:
+            for j in range(5):
+                client.get(f"http://172.30.0.10:3000/t{i}/{j}")
+        except Exception as e:  # noqa: BLE001 - surfaced by the assert below
+            errors.append(e)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(20)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    wire = sorted(str(q.url) for q in rec.requests)
+    assert errors == []
+    assert wire == sorted(f"http://127.0.0.1:3000/t{i}/{j}" for i in range(20) for j in range(5))
+    assert len(gov.calls) == 1 + 100
+
+
+def test_parallel_clients_stay_on_their_own_port():
+    """Two clients, two targets, run concurrently, each also trying the other's target."""
+    import threading
+    juice, jrec, _ = make()
+    decoy, drec, _ = make(target=DECOY_TARGET)
+    refused = {"juice": 0, "decoy": 0}
+
+    def run(name, client, own, other):
+        for i in range(25):
+            client.get(f"{own}p{i}")
+            if i % 5 == 0:
+                try:
+                    client.get(f"{other}p{i}")
+                except Refused:
+                    refused[name] += 1
+
+    threads = [threading.Thread(target=run, args=("juice", juice, TARGET, DECOY_TARGET)),
+               threading.Thread(target=run, args=("decoy", decoy, DECOY_TARGET, TARGET))]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert len(jrec.requests) == 25 and {q.url.port for q in jrec.requests} == {3000}
+    assert len(drec.requests) == 25 and {q.url.port for q in drec.requests} == {3001}
+    assert refused == {"juice": 5, "decoy": 5}
+
+
+
+@pytest.mark.parametrize("source, expected", [
+    ("import asyncio; asyncio.open_connection('10.0.0.1', 80)", "calls open_connection()"),
+    ("import asyncio; loop = asyncio.get_running_loop(); loop.create_connection(None, '10.0.0.1', 80)",
+     "calls create_connection()"),
+    ("import asyncio; loop = asyncio.get_running_loop(); loop.sock_connect(None, ('10.0.0.1', 80))",
+     "calls sock_connect()"),
+    ("import asyncio; asyncio.create_subprocess_shell('curl http://10.0.0.1')", "calls create_subprocess_shell()"),
+    ("import asyncio; getattr(asyncio, 'open_connection')('10.0.0.1', 80)", "calls open_connection()"),
+    ("import asyncio; asyncio.get_running_loop().getaddrinfo('evil.invalid', 80)", "calls getaddrinfo()"),
+])
+def test_async_network_calls_banned_even_where_asyncio_is_allowed(source, expected):
+    """recon.py may import asyncio (for to_thread) — but may never use it to open a connection."""
+    found = _violations_src("recon.py", source)
+    assert any(v.endswith(expected) for v in found), found
+    assert not any("imports asyncio" in v for v in found)        # the import itself is allowed there
+
+
+def test_allowlist_is_keyed_by_package_path_not_file_name():
+    """A nested file named like an allowlisted one must not inherit its permissions."""
+    assert _violations_src("labclient.py", "import httpx") == []
+    assert _violations_src("evil/labclient.py", "import httpx") == ["bugginbaby/evil/labclient.py imports httpx"]

@@ -263,3 +263,45 @@ async def test_ideate_juice_shop_real_model_dials_only_loopback(tmp_path):
     assert all(httpx.URL(u).host == "127.0.0.1" for u in wire.urls)
     assert events[-1]["kind"] == "run_finished" and events[-1]["payload"]["status"] == "ok"
     print(f"E2E: {len(wire.urls)} requests, all to {gateway}; report {path}")
+
+
+@pytest.mark.llm
+@pytest.mark.anyio
+async def test_swarm_real_model_dials_only_each_targets_gateway(tmp_path):
+    """HARD GATE (CHAT_REFERENCE §22): 4 concurrent agents, real governor, real pool, real model.
+    Every logged request hit 127.0.0.1:3000, none hit 172.30.0.x, the combined wire equals the
+    event log, and concurrency stayed within [2, ceiling]. Proves the invariant survives
+    concurrency and multiple targets."""
+    from bugginbaby.ideator import run_swarm
+    from bugginbaby.labclient import LabClient
+    from bugginbaby.pool import load_pool_config
+    from bugginbaby.store import Store
+
+    ip = labnet_ip(compose_container("juice-shop"))
+    wires = []
+
+    def factory(target):
+        wire = _WireRecorder()
+        wires.append(wire)
+        return LabClient(target, transport=wire)
+
+    roster = [("broken_access_control", "insider"), ("broken_access_control", "recon_maximalist"),
+              ("security_misconfiguration", "recon_maximalist"), ("injection", "chaos_fuzzer")]
+    cfg = load_pool_config()
+    async with await Store.open(tmp_path) as store:
+        summary = await run_swarm(f"http://{ip}:3000/", roster, store=store, pool_cfg=cfg,
+                                  client_factory=factory)
+        events = await store.events(summary["run_id"])
+
+    wire_urls = sorted(u for w in wires for u in w.urls)
+    logged = sorted(e["payload"]["endpoint"] for e in events if e["kind"] == "http_request")
+    gateway = f"http://127.0.0.1:{_gateway_port()}/"
+    assert wire_urls, "no requests reached the wire"
+    assert all(u.startswith(gateway) for u in wire_urls), wire_urls
+    assert not any("172.30.0." in u for u in wire_urls)
+    assert all(httpx.URL(u).host == "127.0.0.1" for u in wire_urls)
+    assert logged == wire_urls                                    # the event log IS the wire
+    assert 2 <= summary["max_concurrent"] <= cfg.ceiling
+    assert summary["status"] == "ok" and summary["run_id"]
+    print(f"\n4-AGENT GATE: {len(wire_urls)} requests, all to {gateway}, none to {ip}; "
+          f"max concurrent {summary['max_concurrent']}; agents {summary['agents']}")

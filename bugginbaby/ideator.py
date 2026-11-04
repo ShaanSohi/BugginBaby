@@ -10,6 +10,8 @@ threads. `checkpoint` is awaited only at step BOUNDARIES (before observe, hypoth
 so the pool can hold an agent between steps but never interrupts one mid-step.
 """
 import asyncio
+import time
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from pathlib import Path
@@ -22,10 +24,13 @@ from pydantic import BaseModel, Field
 from bugginbaby.governor import Mode, govern
 from bugginbaby.labclient import LabClient, Refused
 from bugginbaby.llm import CallStats, LLMError, complete
+from bugginbaby.pool import PoolConfig, Throughput, run_pool
 from bugginbaby.recon import Observation, observe
+from bugginbaby.resources import ResourceSample, make_sampler
 from bugginbaby.store import Store
 
 MATRIX_YAML = Path(__file__).resolve().parent.parent / "config" / "matrix.yaml"
+ROSTER_YAML = Path(__file__).resolve().parent.parent / "config" / "roster.yaml"
 ROLE = "ideator"
 
 
@@ -198,3 +203,102 @@ async def run_ideator(target_url: str, vuln_class: str, persona: str, *, store: 
             client.close()
         await store.finish_run(run_id, status)
         await store.event(run_id, "run_finished", agent, status=status)
+
+
+def load_roster(path: Path = ROSTER_YAML) -> list[tuple[str, str]]:
+    """The {vuln_class, persona} pairs to run, validated against the matrix: no empty roster,
+    no unknown ids, no duplicate pair (each agent name is a report filename within a run)."""
+    entries = (yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}).get("roster") or []
+    if not entries:
+        raise ValueError(f"roster {path} is empty")
+    try:
+        roster = [(e["vuln_class"], e["persona"]) for e in entries]
+    except (KeyError, TypeError) as e:
+        raise ValueError(f"roster entries need vuln_class and persona ({e})") from None
+    for vc, persona in roster:
+        check_ids(vc, persona)
+    if len(set(roster)) != len(roster):
+        raise ValueError("roster has duplicate {vuln_class, persona} pairs")
+    return roster
+
+
+async def _summary(store: Store, run_id: str, results: list, started: float) -> dict:
+    events = await store.events(run_id)
+    calls = [e["payload"] for e in events if e["kind"] == "llm_call"]
+    timed = [c for c in calls if c.get("server_ms")]
+    server = sum(c["server_ms"] for c in timed)
+    ok = sum(1 for _, st in results if st == "ok")
+    return {
+        "run_id": run_id,
+        "status": "ok" if results and ok == len(results) else ("failed" if ok == 0 else "partial"),
+        "agents": dict(Counter(st for _, st in results)),
+        "max_concurrent": max((e["payload"]["running"] for e in events if e["kind"] == "agent_started"), default=0),
+        "wall_s": round(time.monotonic() - started, 1),
+        "requests": sum(1 for e in events if e["kind"] == "http_request"),
+        "mean_llm_s": round(sum(c["latency_ms"] for c in calls) / len(calls) / 1000, 1) if calls else None,
+        "mean_queue_ratio": round(sum(c["queue_ms"] for c in timed) / server, 2) if server else None,
+        "tokens_per_s": round(sum(c["completion_tokens"] or 0 for c in timed) / (server / 1000), 1) if server else None,
+    }
+
+
+async def run_swarm(target_url: str, roster: list[tuple[str, str]], *, store: Store, pool_cfg: PoolConfig,
+                    llm=complete, govern=None, client_factory: Callable[[str], LabClient] = LabClient,
+                    sample: Callable[[], ResourceSample] | None = None, max_requests: int = 25,
+                    observer: Callable[[str, str, dict], None] = lambda kind, agent, payload: None) -> dict:
+    """One run, many ideators, through the adaptive pool. Every agent gets its OWN LabClient,
+    bound to the target and pinned to its gateway port; the target is gated once up front."""
+    for vc, persona in roster:
+        check_ids(vc, persona)
+    gate = govern if govern is not None else globals()["govern"]
+    spec = {f"{vc}.{persona}": (vc, persona) for vc, persona in roster}
+    run_id = await store.start_run(target_url)
+
+    async def record(event_kind: str, agent: str, **payload) -> None:
+        await store.event(run_id, event_kind, agent, **payload)
+        observer(event_kind, agent, payload)
+
+    await record("run_started", "swarm", run_kind="swarm", target=target_url, roster=list(spec),
+                 pool=pool_cfg.model_dump(), max_requests=max_requests)
+    decision = gate(target_url)
+    await record("governor_decision", "swarm", mode=decision.mode.value, reason=decision.reason,
+                 endpoint=decision.endpoint)
+    throughput = Throughput(pool_cfg.queue.window_calls)
+    started, status, summary = time.monotonic(), "error", None
+
+    async def worker(agent: str, checkpoint) -> str:
+        vc, persona = spec[agent]
+        try:
+            client = await asyncio.to_thread(client_factory, target_url)
+        except Refused as e:
+            await record("refused", agent, reason=e.reason)
+            return "refused"
+        try:
+            await ideate(run_id, vc, persona, target_url=target_url, store=store, client=client, llm=llm,
+                         max_requests=max_requests, checkpoint=checkpoint, on_llm=throughput.record)
+            return "ok"
+        except Refused as e:
+            await record("refused", agent, reason=e.reason)
+            return "refused"
+        except LLMError:
+            return "llm_error"  # ideate already recorded the llm_error event
+        finally:
+            client.close()
+
+    async def on_event(event_kind: str, **payload) -> None:
+        await record(event_kind, payload.get("item", "pool"), **payload)
+
+    try:
+        if decision.mode is not Mode.LAB or decision.endpoint is None:
+            status = "refused"
+            raise Refused(decision.reason, decision)
+        results = await run_pool(list(spec), worker, cfg=pool_cfg, sample=sample or make_sampler(),
+                                 throughput=throughput, on_event=on_event)
+        summary = await _summary(store, run_id, results, started)
+        status = summary["status"]
+        return summary
+    except asyncio.CancelledError:
+        status = "interrupted"
+        raise
+    finally:
+        await store.finish_run(run_id, status)
+        await record("run_finished", "swarm", status=status, summary=summary)

@@ -232,8 +232,17 @@ def _violations_in(path: Path) -> list[str]:
 
 def _violations_src(rel: str, source: str) -> list[str]:
     allowed = COMMON | PER_FILE.get(rel, set())
+    tree = ast.parse(source)
+    # Pre-pass: every name bound to the os module (import os / import os as o), and any banned os
+    # function pulled in bare (from os import system). os stays allowed; its shell-out fns don't.
+    os_names, banned_bare = set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            os_names |= {a.asname or "os" for a in node.names if a.name == "os"}
+        elif isinstance(node, ast.ImportFrom) and node.module == "os" and not node.level:
+            banned_bare |= {a.asname or a.name for a in node.names if a.name.startswith(BANNED_OS)}
     rel, out = f"bugginbaby/{rel}", []
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             names = [a.name for a in node.names]
         elif isinstance(node, ast.ImportFrom):
@@ -242,23 +251,45 @@ def _violations_src(rel: str, source: str) -> list[str]:
             names = []
         out += [f"{rel} imports {n}" for n in names
                 if n not in allowed and n != "bugginbaby" and not n.startswith("bugginbaby.")]
+        if isinstance(node, ast.ImportFrom) and node.module == "os" and not node.level:
+            out += [f"{rel} imports os.{a.name}" for a in node.names if a.name.startswith(BANNED_OS)]
         if isinstance(node, ast.Call):
             f = node.func
-            if isinstance(f, ast.Name) and f.id in BANNED_CALLS:
+            if isinstance(f, ast.Name) and (f.id in BANNED_CALLS or f.id in banned_bare):
                 out.append(f"{rel} calls {f.id}()")
-            if (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "os"
+            if (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in os_names
                     and f.attr.startswith(BANNED_OS)):
                 out.append(f"{rel} calls os.{f.attr}()")
             if isinstance(f, ast.Attribute) and f.attr in BANNED_ATTRS:
                 out.append(f"{rel} calls {f.attr}()")
             if (isinstance(f, ast.Name) and f.id == "getattr" and len(node.args) > 1
-                    and isinstance(node.args[1], ast.Constant) and node.args[1].value in BANNED_ATTRS):
+                    and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str)
+                    and (node.args[1].value in BANNED_ATTRS or node.args[1].value.startswith(BANNED_OS))):
                 out.append(f"{rel} calls {node.args[1].value}()")
     return out
 
 
 def _violations() -> list[str]:
     return [v for path in sorted(PKG.rglob("*.py")) for v in _violations_in(path)]
+
+
+@pytest.mark.parametrize("src, expected", [
+    ("from os import system\nsystem('curl http://10.0.0.1')", "system"),      # bare import of a banned os fn
+    ("from os import popen\npopen('x')", "popen"),
+    ("from os import execv", "execv"),                                          # import alone, no call
+    ("import os as o\no.system('curl http://10.0.0.1')", "system"),            # aliased os module
+    ("import os\ngetattr(os, 'system')('curl x')", "system"),                  # getattr indirection on os
+])
+def test_structural_check_catches_os_shellout_indirection(src, expected):
+    """The shell-out ban must survive from-import, alias, and getattr indirection, not only the
+    literal os.system(...) form. os itself stays importable (os.environ is legit)."""
+    found = _violations_src("store.py", src)   # store.py is a real package file; os is in COMMON
+    assert any(expected in v for v in found), found
+
+
+def test_structural_check_allows_legit_os_use():
+    """No false positives: os.environ and aiosqlite conn.execute must NOT be flagged."""
+    assert _violations_src("store.py", "import os\nos.environ.get('X')\nconn.execute('SELECT 1')") == []
 
 
 def test_only_labclient_touches_the_network():

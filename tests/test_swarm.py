@@ -27,10 +27,13 @@ def calm():
     return ResourceSample(40.0, 50.0, 60.0)
 
 
-def llm_that(fail_for=(), delay=0.0):
-    """Sync fake model (it runs in a worker thread, like the real one)."""
+def llm_that(fail_for=(), crash_for=(), delay=0.0):
+    """Sync fake model (it runs in a worker thread, like the real one). fail_for raises LLMError;
+    crash_for raises a generic exception (an unexpected crash, not a handled model failure)."""
     def llm(role, system, user, schema):
         time.sleep(delay)
+        if any(f"Persona you think as: {p}" in system for p in crash_for):
+            raise RuntimeError("unexpected agent crash")
         if any(f"Persona you think as: {p}" in system for p in fail_for):
             raise LLMError("model output failed schema twice")
         return CANNED, CallStats(role, "ollama", "fake-model", 12.0, 100, 50, 1, 9.0, 3.0)
@@ -196,3 +199,18 @@ def test_cli_swarm_refused_exits_2(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(ideator, "govern", lambda t: refuse(t))
     assert cli.main(["swarm", "http://127.0.0.1:3000/"]) == 2
     assert "REFUSE" in capsys.readouterr().out
+
+
+@pytest.mark.anyio
+async def test_swarm_records_generic_agent_crash(store):
+    """Review-Focus #1 at the swarm layer: a non-LLMError crash in one agent is isolated — it is
+    recorded agent_finished(status=error), the other agents finish ok, and the run is partial."""
+    roster = [("injection", "chaos_fuzzer"), ("ssrf", "recon_maximalist"), ("auth_session", "social_engineer")]
+    summary, _ = await swarm(store, roster=roster, llm=llm_that(crash_for=["Social-engineer-mindset"]))
+    assert summary["status"] == "partial" and summary["agents"].get("error") == 1
+    finished = {e["agent"]: e["payload"]["status"] for e in await store.events(summary["run_id"])
+                if e["kind"] == "agent_finished"}
+    assert finished["auth_session.social_engineer"] == "error"
+    assert finished["injection.chaos_fuzzer"] == "ok" and finished["ssrf.recon_maximalist"] == "ok"
+    kinds = [e["kind"] for e in await store.events(summary["run_id"])]
+    assert kinds[-1] == "run_finished"                      # the run still drains and finishes cleanly

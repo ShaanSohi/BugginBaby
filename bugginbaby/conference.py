@@ -365,21 +365,34 @@ async def cluster_findings(findings: list[Finding], *, llm=complete) -> list[Clu
     by_id = {f.report_id: f for f in findings}
     out = await _ask(llm, "clusterer", CLUSTERER_SYSTEM, _findings_brief(findings), _ClusterList)
     clusters, used = [], {}
-    for i, c in enumerate(out.clusters):
+
+    def new_id(vuln_class: str) -> str:
+        # WE assign the id (a vuln_class slug), never the model: a meaningful id is echoed back
+        # faithfully by a 7B prioritizer; an opaque "1" gets renamed to "id_1" and breaks coverage.
+        base = _slug_id(vuln_class)
+        cid = base if base not in used else f"{base}_{used[base] + 1}"
+        used[base] = used.get(base, 0) + 1
+        return cid
+
+    for c in out.clusters:
         members = [m for m in c.member_report_ids if m in by_id]   # drop hallucinated ids
         if not members:
             continue
         mf = [by_id[m] for m in members]
         personas = sorted({f.persona for f in mf})
         evidence = [e for f in mf for e in f.observed_evidence]
-        # WE assign the id (a vuln_class slug), never the model: a meaningful id is echoed back
-        # faithfully by a 7B prioritizer; an opaque "1" gets renamed to "id_1" and breaks coverage.
-        base = _slug_id(c.vuln_class) or f"c{i + 1}"
-        cid = base if base not in used else f"{base}_{used[base] + 1}"
-        used[base] = used.get(base, 0) + 1
-        clusters.append(Cluster(cluster_id=cid, hypothesis=c.hypothesis, member_report_ids=members,
+        clusters.append(Cluster(cluster_id=new_id(c.vuln_class), hypothesis=c.hypothesis, member_report_ids=members,
                                 vuln_class=c.vuln_class, personas=personas, evidence=evidence,
                                 rationale=c.rationale, cross_persona=len(personas) >= 2))
+    # No finding is silently lost: any the clusterer did not place gets its own singleton cluster,
+    # so it still reaches the falsifier + panel and is floored if unsupported (nothing vanishes).
+    covered = {m for c in clusters for m in c.member_report_ids}
+    for f in findings:
+        if f.report_id not in covered:
+            clusters.append(Cluster(cluster_id=new_id(f.vuln_class), hypothesis=f.hypothesis,
+                                    member_report_ids=[f.report_id], vuln_class=f.vuln_class, personas=[f.persona],
+                                    evidence=list(f.observed_evidence), rationale="(singleton: not merged by the clusterer)",
+                                    cross_persona=False))
     return clusters
 
 

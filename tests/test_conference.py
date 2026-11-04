@@ -319,6 +319,19 @@ async def test_prioritizer_id_drift_is_tolerated():
 
 
 @pytest.mark.anyio
+async def test_clusterer_covers_every_finding():
+    """No finding is silently dropped: one the clusterer omits gets a singleton cluster, so it
+    still reaches the falsifier + panel (and is floored if unsupported) — nothing vanishes."""
+    findings = [finding("injection", "insider"), finding("ssrf", "recon_maximalist")]
+    llm = Fake(clusterer=clusters_out(("x1", ["injection.insider"], "injection")))   # ssrf omitted
+    clusters = await cluster_findings(findings, llm=llm)
+    covered = {m for c in clusters for m in c.member_report_ids}
+    assert covered == {"injection.insider", "ssrf.recon_maximalist"}
+    singleton = next(c for c in clusters if c.member_report_ids == ["ssrf.recon_maximalist"])
+    assert singleton.cross_persona is False
+
+
+@pytest.mark.anyio
 async def test_clusterer_ids_are_vuln_class_slugs():
     findings = [finding("security_misconfiguration", "recon_maximalist"),
                 finding("broken_access_control", "insider")]

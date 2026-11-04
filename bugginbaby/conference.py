@@ -195,6 +195,38 @@ def _enforce_verdict(support: str, basis: list[str], evidence: list[str]) -> str
     return "partial" if support == "yes" else "no"
 
 
+def _slug_id(s: str) -> str:
+    return re.sub(r"[^a-z0-9_]+", "_", (s or "").lower()).strip("_") or "cluster"
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (s or "").lower())
+
+
+def _resolve_ids(items: list, ids: set[str]) -> dict | None:
+    """Map each model item to a canonical cluster id, tolerating case/format/prefix drift — real
+    7B models rename ids (e.g. '1' -> 'id_1'). Normalized-exact first, then a unique token-overlap
+    fallback; spurious extra items are ignored. Returns {canonical_id: item} iff every cluster is
+    covered exactly once, else None (the round is rejected and retried)."""
+    canon = {_norm(cid): cid for cid in ids}
+    resolved: dict = {}
+    leftover: list = []
+    for io in items:
+        hit = canon.get(_norm(io.cluster_id))
+        if hit and hit not in resolved:
+            resolved[hit] = io
+        else:
+            leftover.append(io)
+    remaining = [cid for cid in ids if cid not in resolved]
+    for io in leftover:
+        toks = _tokens(io.cluster_id)
+        matches = [cid for cid in remaining if _tokens(cid) & toks]
+        if len(matches) == 1:
+            resolved[matches[0]] = io
+            remaining.remove(matches[0])
+    return resolved if set(resolved) == set(ids) else None
+
+
 # =============================== role prompts ===================================
 
 _COMMON_RULES = (
@@ -326,7 +358,7 @@ async def _ask(llm, role: str, system: str, user: str, schema):
 async def cluster_findings(findings: list[Finding], *, llm=complete) -> list[Cluster]:
     by_id = {f.report_id: f for f in findings}
     out = await _ask(llm, "clusterer", CLUSTERER_SYSTEM, _findings_brief(findings), _ClusterList)
-    clusters = []
+    clusters, used = [], {}
     for i, c in enumerate(out.clusters):
         members = [m for m in c.member_report_ids if m in by_id]   # drop hallucinated ids
         if not members:
@@ -334,9 +366,14 @@ async def cluster_findings(findings: list[Finding], *, llm=complete) -> list[Clu
         mf = [by_id[m] for m in members]
         personas = sorted({f.persona for f in mf})
         evidence = [e for f in mf for e in f.observed_evidence]
-        clusters.append(Cluster(cluster_id=c.cluster_id or f"c{i + 1}", hypothesis=c.hypothesis,
-                                member_report_ids=members, vuln_class=c.vuln_class, personas=personas,
-                                evidence=evidence, rationale=c.rationale, cross_persona=len(personas) >= 2))
+        # WE assign the id (a vuln_class slug), never the model: a meaningful id is echoed back
+        # faithfully by a 7B prioritizer; an opaque "1" gets renamed to "id_1" and breaks coverage.
+        base = _slug_id(c.vuln_class) or f"c{i + 1}"
+        cid = base if base not in used else f"{base}_{used[base] + 1}"
+        used[base] = used.get(base, 0) + 1
+        clusters.append(Cluster(cluster_id=cid, hypothesis=c.hypothesis, member_report_ids=members,
+                                vuln_class=c.vuln_class, personas=personas, evidence=evidence,
+                                rationale=c.rationale, cross_persona=len(personas) >= 2))
     return clusters
 
 
@@ -362,14 +399,15 @@ async def _rank(clusters, rebuttals, leaning, role, llm, transcript) -> Ranking:
     by_id = {c.cluster_id: c for c in clusters}
     ids = set(by_id)
     system, user = _priority_system(leaning), _priority_brief(clusters, rebuttals, leaning, transcript)
-    for attempt in (1, 2):   # validate id-coverage; one retry, then raise
+    for attempt in (1, 2):   # resolve id-coverage (drift-tolerant); one retry, then raise
         out = await _ask(llm, role, system, user if attempt == 1 else
-                         user + f"\n\nRank EXACTLY these clusters, each once: {', '.join(sorted(ids))}.", _RankingOut)
-        got = [io.cluster_id for io in out.items]
-        if set(got) == ids and len(got) == len(ids):
-            items = [_build_item(io, by_id[io.cluster_id]) for io in out.items]
+                         user + f"\n\nRank EXACTLY these clusters by their ids, each once: {', '.join(sorted(ids))}.",
+                         _RankingOut)
+        resolved = _resolve_ids(out.items, ids)
+        if resolved:
+            items = [_build_item(io, by_id[cid]) for cid, io in resolved.items()]
             return Ranking(items=items, leaning=out.leaning, reasoning=out.reasoning)
-    raise ValueError(f"prioritizer ranked {sorted(got)}, expected {sorted(ids)}")
+    raise ValueError(f"prioritizer ranked {[io.cluster_id for io in out.items]}, expected {sorted(ids)}")
 
 
 async def prioritize(clusters, rebuttals, leaning, *, llm=complete, transcript=None) -> Ranking:

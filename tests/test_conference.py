@@ -289,6 +289,27 @@ async def test_ranking_ids_validated():
         await prioritize([cluster()], reb(), "conservative", llm=llm)
 
 
+@pytest.mark.anyio
+async def test_prioritizer_id_drift_is_tolerated():
+    """Real 7B models rename cluster ids (case/format/prefix). A drifted id that still clearly
+    refers to the cluster resolves to the canonical id instead of failing the coverage check."""
+    c = cluster(cid="security_misconfiguration", evidence=("GET /ftp/ 200 backup.bak",))
+    llm = Fake(prioritizer=ranking_out(item("Security_Misconfiguration", "yes", basis=["backup.bak"],
+                                            proposed=0.8, impact=0.6)))
+    r = await prioritize([c], reb(cid="security_misconfiguration"), "conservative", llm=llm)
+    assert r.items[0].cluster_id == "security_misconfiguration"   # remapped to canonical
+
+
+@pytest.mark.anyio
+async def test_clusterer_ids_are_vuln_class_slugs():
+    findings = [finding("security_misconfiguration", "recon_maximalist"),
+                finding("broken_access_control", "insider")]
+    llm = Fake(clusterer=clusters_out(("x1", ["security_misconfiguration.recon_maximalist"], "security_misconfiguration"),
+                                      ("x2", ["broken_access_control.insider"], "broken_access_control")))
+    clusters = await cluster_findings(findings, llm=llm)
+    assert {c.cluster_id for c in clusters} == {"security_misconfiguration", "broken_access_control"}
+
+
 # --- planner --------------------------------------------------------------------
 
 @pytest.mark.anyio
@@ -469,15 +490,22 @@ from bugginbaby.conference import run_conference  # noqa: E402
 
 
 def full_llm(**over):
+    # the clusterer assigns vuln_class-slug ids, so the prioritizer items reference those
     base = dict(
-        clusterer=clusters_out(("c1", ["injection.insider"], "injection"),
-                               ("c2", ["ssrf.recon_maximalist"], "ssrf")),
+        clusterer=clusters_out(("x1", ["injection.insider"], "injection"),
+                               ("x2", ["ssrf.recon_maximalist"], "ssrf")),
         falsifier=rebuttal_out(),
-        prioritizer=ranking_out(item("c1", "yes", basis=["backup.bak"], proposed=0.8, impact=0.6),
-                                item("c2", "partial", basis=["config.php"], proposed=0.4, impact=0.5)),
+        prioritizer=ranking_out(item("injection", "yes", basis=["backup.bak"], proposed=0.8, impact=0.6),
+                                item("ssrf", "partial", basis=["config.php"], proposed=0.4, impact=0.5)),
         planner=plan_out())
     base.update(over)
     return Fake(**base)
+
+
+def favor_ij(hi):
+    lo = "ssrf" if hi == "injection" else "injection"
+    return ranking_out(item(hi, "yes", basis=["backup.bak"], proposed=0.9, impact=0.9),
+                       item(lo, "yes", basis=["backup.bak"], proposed=0.5, impact=0.4))
 
 
 async def seed_two(store):
@@ -514,16 +542,17 @@ async def test_confer_records_consensus_vs_lead(store):
 
     run2 = await seed(store, report("injection", "insider", observed_evidence=["GET /x 200 backup.bak"]),
                       report("ssrf", "recon_maximalist", observed_evidence=["GET /y 200 backup.bak"]))
-    osc = [favor("c1"), favor("c1"), favor("c2"), favor("c2"), favor("c1"), favor("c1"), favor("c2"), favor("c2")]
-    llm = full_llm(prioritizer=osc, lead=favor("c1"))
+    osc = [favor_ij("injection"), favor_ij("injection"), favor_ij("ssrf"), favor_ij("ssrf"),
+           favor_ij("injection"), favor_ij("injection"), favor_ij("ssrf"), favor_ij("ssrf")]
+    llm = full_llm(prioritizer=osc, lead=favor_ij("injection"))
     await run_conference(run2, store=store, cfg=fast_cfg(round_cap=4), llm=llm)
     assert "lead_decided" in [e["kind"] for e in await store.events(run2)]
 
 
 def _weak_llm():
-    return Fake(clusterer=clusters_out(("c1", ["injection.insider"], "injection")),
+    return Fake(clusterer=clusters_out(("x1", ["injection.insider"], "injection")),
                 falsifier=rebuttal_out(),
-                prioritizer=ranking_out(item("c1", "no", basis=["unrelated"], proposed=0.9, impact=0.8)),
+                prioritizer=ranking_out(item("injection", "no", basis=["unrelated"], proposed=0.9, impact=0.8)),
                 planner=plan_out())
 
 

@@ -400,3 +400,59 @@ async def test_falsified_claim_ranks_below_supported():
                           item("idor", "no", basis=["public list"], proposed=0.85, impact=0.8))
     top, how, _tr = await deliberate([ftp, idor], rebs, fast_cfg(), llm=Fake(prioritizer=ranking), record=Rec())
     assert top[0] == "ftp" and top.index("ftp") < top.index("idor")
+
+
+# =================================================================================
+# Task 4 — ranking assembly + weak-pile human gate
+# =================================================================================
+from bugginbaby.conference import ConferenceResult, EvidenceJudgment, assemble  # noqa: E402
+
+
+def _judg(support="yes"):
+    return EvidenceJudgment(support=support, rebuttal_answer="answered the counter",
+                            what_would_make_it_real="a cross-account test", basis=["backup.bak"])
+
+
+def ranked_item(cid, likelihood, impact, learning=0.3, support="yes"):
+    return RankedItem(cluster_id=cid, judgment=_judg(support), likelihood=likelihood,
+                      proposed_likelihood=likelihood, impact=impact, learning_value=learning, reasoning="r")
+
+
+def ranking_of(*items):
+    return Ranking(items=list(items), leaning="panel", reasoning="r")
+
+
+CFG = load_conference_config()
+
+
+def test_learning_value_never_scores():
+    a = ranked_item("A", 0.9, 0.9, learning=0.0)   # high score, zero learning
+    b = ranked_item("B", 0.3, 0.3, learning=1.0)   # low score, max learning
+    res = assemble("run", ranking_of(b, a), [], "consensus", CFG, 5)
+    assert res.ranked[0].cluster_id == "A"
+
+
+def test_weak_pile_flagged_below_threshold():
+    res = assemble("run", ranking_of(ranked_item("A", 0.5, 0.2)), [], "consensus", CFG, 5)   # score 0.10
+    assert res.weak is True
+
+
+def test_run_with_one_supported_finding_not_weak():
+    res = assemble("run", ranking_of(ranked_item("A", 0.8, 0.5), ranked_item("B", 0.1, 0.1)), [], "consensus", CFG, 5)
+    assert res.weak is False                         # best score 0.40 >= 0.25
+
+
+def test_top_kept_is_weak_pile_keep():
+    items = [ranked_item(c, 0.8, 0.6) for c in ("A", "B", "C", "D", "E")]
+    res = assemble("run", ranking_of(*items), [], "consensus", CFG, 5)
+    assert len(res.ranked) == CFG.weak_pile_keep
+
+
+def test_weak_pile_carries_judgment_for_human():
+    res = assemble("run", ranking_of(ranked_item("A", 0.5, 0.2, support="no")), [], "consensus", CFG, 5)
+    assert res.weak is True and res.ranked[0].judgment.basis and res.ranked[0].judgment.support == "no"
+
+
+def test_empty_ranking_is_weak():
+    res = assemble("run", ranking_of(), [], "consensus", CFG, 3)
+    assert res.weak is True and res.ranked == []

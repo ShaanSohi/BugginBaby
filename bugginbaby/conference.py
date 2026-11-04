@@ -145,6 +145,15 @@ class Plan(_Strict):
     success_signal: str
 
 
+class ConferenceResult(_Strict):
+    run_id: str
+    ranked: list[RankedItem]   # the kept top (each carries its evidence judgment for the human)
+    plans: list[Plan]
+    how: str                   # "consensus" | "lead"
+    weak: bool                 # best score below threshold -> FLAG the human
+    transcript_len: int
+
+
 # =============================== keystone functions =============================
 
 def clamp_likelihood(support: str, proposed: float, cross_persona: bool) -> float:
@@ -390,6 +399,7 @@ class Transcript:
     def __init__(self):
         self.entries: list[dict] = []
         self._tops: list[list[str]] = []   # aggregate top per completed ranking round
+        self.final: Ranking | None = None  # the panel's final per-cluster ranking (merged / lead)
 
     def add(self, rnd: int, role: str, kind: str, reasoning: str, **data) -> None:
         self.entries.append({"round": rnd, "role": role, "kind": kind, "reasoning": reasoning, **data})
@@ -413,6 +423,25 @@ def _aggregate_top(rankings: list[Ranking], n: int) -> list[str]:
     return [cid for cid, _ in sorted(scores.items(), key=lambda kv: (-kv[1], kv[0]))][:n]
 
 
+def _merge(rankings: list[Ranking]) -> Ranking:
+    """One RankedItem per cluster: likelihoods/impacts averaged across the prioritizers, the
+    first prioritizer's judgment kept as representative. The panel's final per-cluster view."""
+    by_cluster: dict[str, list[RankedItem]] = {}
+    for r in rankings:
+        for it in r.items:
+            by_cluster.setdefault(it.cluster_id, []).append(it)
+    items = []
+    for cid, its in by_cluster.items():
+        k = len(its)
+        items.append(RankedItem(cluster_id=cid, judgment=its[0].judgment,
+                                likelihood=sum(i.likelihood for i in its) / k,
+                                proposed_likelihood=sum(i.proposed_likelihood for i in its) / k,
+                                impact=sum(i.impact for i in its) / k,
+                                learning_value=sum(i.learning_value for i in its) / k,
+                                reasoning=its[0].reasoning))
+    return Ranking(items=items, leaning="panel", reasoning="merged panel view")
+
+
 async def deliberate(clusters, rebuttals, cfg, *, llm=complete, record):
     """Round 0 = rebuttals; then each round every prioritizer posts an evidence-judged ranking;
     consensus = the aggregate top-N identical for `consensus_repeat` rounds; at `round_cap` the
@@ -422,6 +451,7 @@ async def deliberate(clusters, rebuttals, cfg, *, llm=complete, record):
         tr.add(0, "falsifier", "rebuttal", r.reasoning, cluster_id=r.cluster_id, strongest_counter=r.strongest_counter)
         await record("rebuttal_posted", "falsifier", cluster_id=r.cluster_id, strongest_counter=r.strongest_counter)
     if not clusters:
+        tr.final = Ranking(items=[], leaning="panel", reasoning="no clusters")
         return [], "consensus", tr
     leanings = _LEANINGS[:cfg.prioritizers]
     recent: list[list[str]] = []
@@ -433,6 +463,7 @@ async def deliberate(clusters, rebuttals, cfg, *, llm=complete, record):
             await record("ranking_posted", f"prioritizer.{lean.replace('-', '_')}", round=rnd, leaning=lean,
                          top=rk.top(cfg.consensus_top_n))
         top = _aggregate_top(rankings, cfg.consensus_top_n)
+        tr.final = _merge(rankings)
         tr.record_round_top(top)
         await record("conference_round", "panel", round=rnd, aggregate_top=top)
         if len(clusters) == 1:                         # nothing to oscillate — trivial consensus
@@ -442,6 +473,20 @@ async def deliberate(clusters, rebuttals, cfg, *, llm=complete, record):
             return top, "consensus", tr
     lead = await lead_decide(clusters, rebuttals, llm=llm, transcript=tr)
     top = lead.top(cfg.consensus_top_n)
+    tr.final = lead
     tr.add(cfg.round_cap + 1, "lead", "ranking", lead.reasoning, top=top)
     await record("lead_decided", "lead", top=top)
     return top, "lead", tr
+
+
+# =============================== assembly + weak pile ===========================
+
+def assemble(run_id: str, ranking: Ranking, plans: list[Plan], how: str, cfg: ConferenceConfig,
+             transcript_len: int) -> ConferenceResult:
+    """Keep the top `weak_pile_keep`; flag the run weak (FLAG the human) when the best score is
+    below `weak_pile_min_score` — i.e. genuinely thin. An empty run is weak. Each kept item carries
+    its evidence judgment, so a wrongly-floored finding is legible to the human (DEEPEN-rescuable)."""
+    ranked = sorted(ranking.items, key=lambda i: (-i.score, i.cluster_id))
+    best = ranked[0].score if ranked else 0.0
+    return ConferenceResult(run_id=run_id, ranked=ranked[:cfg.weak_pile_keep], plans=plans, how=how,
+                            weak=best < cfg.weak_pile_min_score, transcript_len=transcript_len)

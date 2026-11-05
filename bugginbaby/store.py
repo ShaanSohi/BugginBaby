@@ -35,7 +35,9 @@ def _now() -> str:
 
 
 def _slug(target: str) -> str:
-    return re.sub(r"[^A-Za-z0-9.]+", "_", target).strip("_") or "target"
+    # strip leading/trailing dots too: "..", "../", "..\\" must NOT survive as a
+    # path-traversal component. Internal dots (IP octets) are kept.
+    return re.sub(r"[^A-Za-z0-9.]+", "_", target).strip("_.") or "target"
 
 
 class Store:

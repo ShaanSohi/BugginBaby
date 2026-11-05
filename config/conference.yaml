@@ -1,0 +1,7 @@
+# The Conference panel (DESIGN §7, M4). All values are config, not literals in code.
+prioritizers: 3          # 2-3 evidence-support judges
+consensus_top_n: 3       # top-N that must agree
+consensus_repeat: 2      # ...for this many consecutive rounds -> consensus
+round_cap: 10            # no consensus by here -> the Lead decides
+weak_pile_keep: 3        # keep the top N
+weak_pile_min_score: 0.25  # best likelihood*impact below this -> weak pile, FLAG the human

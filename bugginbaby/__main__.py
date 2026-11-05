@@ -2,6 +2,7 @@
   python -m bugginbaby govern <target>                                   exit 0 = LAB, 2 = REFUSE
   python -m bugginbaby ideate <target_url> --vuln-class X --persona Y    exit 0 = report, 1 = model failure, 2 = REFUSE
   python -m bugginbaby swarm <target_url> [--roster PATH]                exit 0 = all ok, 1 = partial/failed, 2 = REFUSE
+  python -m bugginbaby confer <run_id>                                   exit 0 = ranked, 1 = weak/nothing, 2 = unknown run
 """
 import argparse
 import asyncio
@@ -97,6 +98,38 @@ def _swarm(args) -> int:
     return 0 if summary["status"] == "ok" else 1
 
 
+def _confer(args) -> int:
+    from rich.console import Console
+
+    from bugginbaby import conference
+    from bugginbaby.store import Store
+
+    load_dotenv()
+    console = Console()
+
+    async def run():
+        async with await Store.open(Path(os.environ.get("BUGGINBABY_DATA", "data"))) as store:
+            if not await store.events(args.run_id):
+                return None
+            return await conference.run_conference(args.run_id, store=store)
+
+    result = asyncio.run(run())
+    if result is None:
+        console.print(f"unknown run {args.run_id}")
+        return 2
+    console.print(f"[bold]{result.how}[/bold]  (weak={result.weak})")
+    for i in result.ranked:
+        console.print(f"  {i.cluster_id}  support={i.judgment.support}  score={i.score:.2f}  "
+                      f"(likelihood {i.likelihood:.2f} x impact {i.impact:.2f})")
+    for p in result.plans:
+        console.print(f"  plan {p.cluster_id}: {p.title}  [{p.attack_pair_structure}]")
+    if result.weak:
+        console.print("[yellow]WEAK PILE — FLAG:[/yellow] nothing cleared the evidence bar. "
+                      "Review the ranked judgments and approve DEEPEN to re-task ideators; nothing pivots without you.")
+        return 1
+    return 0 if result.ranked else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="bugginbaby")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -110,12 +143,16 @@ def main(argv: list[str] | None = None) -> int:
     sw.add_argument("target_url")
     sw.add_argument("--roster", type=Path, default=None, help="roster YAML (default: config/roster.yaml)")
     sw.add_argument("--max-requests", type=_budget, default=MAX_REQUESTS)
+    cf = sub.add_parser("confer", help="run the Conference over a stored swarm run's findings")
+    cf.add_argument("run_id")
     args = parser.parse_args(argv)
 
     if args.command == "ideate":
         return _ideate(args)
     if args.command == "swarm":
         return _swarm(args)
+    if args.command == "confer":
+        return _confer(args)
     d = govern(args.target)
     print(f"{d.mode.value.upper():<7} {str(d.ip or '-'):<15} {d.reason}")
     if d.endpoint:

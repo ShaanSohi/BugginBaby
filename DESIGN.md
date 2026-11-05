@@ -78,7 +78,8 @@ can be disciplined rather than a pile of shortcuts. Specifically:
 General posture: Gurshaan explicitly does **not** want to do software engineering —
 he wants to configure and observe. So: you do the heavy lifting, keep him in the
 decide-and-watch seat, explain what you built in technical terms, and lean on the
-framework (LangGraph) and these skills rather than hand-rolling plumbing.
+framework (LangGraph for the ideator; the stdlib's `asyncio` for orchestration —
+see §3) and these skills rather than hand-rolling plumbing.
 
 ---
 
@@ -119,9 +120,15 @@ single chokepoint, not a concern smeared across the swarm.
 - **Language:** Python. (Not Rust/lower-level — the system is I/O- and
   inference-bound, not CPU-bound; a faster language optimizes the ~1% that is
   already free.)
-- **Agent framework:** **LangGraph** — the pipeline is a state graph; the Conference
-  is a cyclic subgraph; plugs into local Ollama. Chosen so Gurshaan configures
-  rather than builds plumbing.
+- **Agent framework:** **LangGraph for the single ideator** (`ideator.py` is a
+  `StateGraph`: observe→hypothesize→record), plugging into local Ollama. The
+  orchestration layers above it — the M3 concurrency pool (`pool.py`) and the M4
+  **Conference** (`conference.py`) — are **plain `asyncio`**: a bounded task pool and
+  an append-only round loop, not LangGraph subgraphs. *Why (deviation blessed
+  2026-11-05): they need concurrency and a simple bounded loop, not a checkpointed
+  state machine — plain async is less plumbing and one fewer heavy dependency, which
+  serves the minimal-plumbing goal better than forcing them into a graph. The
+  per-agent-role model-backend seam below is unaffected.*
 - **Models via Ollama (local):** `qwen2.5-coder:7b` (code/security reasoning) and
   `llama3.1:8b` (general). **Model backend MUST be a swappable per-agent-role
   config** from day one, so local↔(optional future API) is a one-line change per

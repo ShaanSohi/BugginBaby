@@ -164,6 +164,8 @@ def clamp_likelihood(support: str, proposed: float, cross_persona: bool) -> floa
     into it; cross-persona convergence adds a bounded bonus ONLY within the band. support="no" can
     therefore never exceed 0.15, whatever the model proposed or however many personas agreed."""
     lo, hi = _BANDS[support]
+    if proposed != proposed:  # NaN: a non-finite proposal floors to the band's low end, never escapes it
+        proposed = lo
     val = min(max(proposed, lo), hi)
     if cross_persona:
         val = min(val + _CONVERGENCE_BONUS, hi)

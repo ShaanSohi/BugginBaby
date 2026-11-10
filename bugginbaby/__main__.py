@@ -3,6 +3,7 @@
   python -m bugginbaby ideate <target_url> --vuln-class X --persona Y    exit 0 = report, 1 = model failure, 2 = REFUSE
   python -m bugginbaby swarm <target_url> [--roster PATH]                exit 0 = all ok, 1 = partial/failed, 2 = REFUSE
   python -m bugginbaby confer <run_id>                                   exit 0 = ranked, 1 = weak/nothing, 2 = unknown run
+  python -m bugginbaby attack <run_id>                                   exit 0 = confirmed, 1 = refuted/inconclusive/refused, 2 = unknown run
 """
 import argparse
 import asyncio
@@ -130,6 +131,53 @@ def _confer(args) -> int:
     return 0 if result.ranked else 1
 
 
+def _attack(args) -> int:
+    """Run the selected executor against a stored run's top-ranked plan. The executor is chosen by
+    the governor's mode for the run's target (lab pair vs. field refusing stub) — never by anything
+    a report said; all target traffic stays inside the executor's LabClient. Exit mirrors confer:
+    0 confirmed, 1 refuted/inconclusive/refused (or nothing to attack), 2 unknown run."""
+    from rich.console import Console
+
+    from bugginbaby.conference import Plan, RankedItem
+    from bugginbaby.executor import select_executor
+    from bugginbaby.store import Store
+
+    load_dotenv()
+    console = Console()
+
+    async def run():
+        async with await Store.open(Path(os.environ.get("BUGGINBABY_DATA", "data"))) as store:
+            if not await store.events(args.run_id):
+                return None
+            # the Conference report (vuln_class is None) carries the ranked items + their plans
+            confs = [r for r in await store.reports(args.run_id) if r.get("vuln_class") is None and "plans" in r]
+            report = confs[-1] if confs else None
+            if report is None or not report.get("ranked") or not report.get("plans"):
+                return "noplan"
+            ranked = [RankedItem.model_validate(d) for d in report["ranked"]]
+            plans = {p["cluster_id"]: Plan.model_validate(p) for p in report["plans"]}
+            ranked.sort(key=lambda i: (-i.score, i.cluster_id))   # top-ranked first (score = likelihood x impact)
+            top = next((i for i in ranked if i.cluster_id in plans), None)
+            if top is None:
+                return "noplan"
+            executor = select_executor(report.get("target") or "")
+            return await executor.execute(args.run_id, plans[top.cluster_id], top, store=store)
+
+    result = asyncio.run(run())
+    if result is None:
+        console.print(f"unknown run {args.run_id}")
+        return 2
+    if result == "noplan":
+        console.print(f"[yellow]nothing to attack[/yellow] for run {args.run_id}: no ranked plan in the Conference report")
+        return 1
+    colour = "green" if result.outcome == "confirmed" else "red"
+    console.print(f"[bold {colour}]{result.outcome.upper()}[/bold {colour}]  {result.cluster_id}  "
+                  f"(impact {result.impact_grade or '-'}, {result.requests} requests)")
+    console.print(f"  signal: {result.success_signal}")
+    console.print(f"  {result.reason}")
+    return 0 if result.outcome == "confirmed" else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="bugginbaby")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -145,6 +193,8 @@ def main(argv: list[str] | None = None) -> int:
     sw.add_argument("--max-requests", type=_budget, default=MAX_REQUESTS)
     cf = sub.add_parser("confer", help="run the Conference over a stored swarm run's findings")
     cf.add_argument("run_id")
+    at = sub.add_parser("attack", help="run the selected executor on a stored run's top-ranked plan")
+    at.add_argument("run_id")
     args = parser.parse_args(argv)
 
     if args.command == "ideate":
@@ -153,6 +203,8 @@ def main(argv: list[str] | None = None) -> int:
         return _swarm(args)
     if args.command == "confer":
         return _confer(args)
+    if args.command == "attack":
+        return _attack(args)
     d = govern(args.target)
     print(f"{d.mode.value.upper():<7} {str(d.ip or '-'):<15} {d.reason}")
     if d.endpoint:

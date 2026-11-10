@@ -268,7 +268,10 @@ PLANNER_SYSTEM = (
     "You are the Planner. Turn this cluster into a concrete test plan for a later executor: a "
     "title, ordered steps, the attack-pair execution structure (how two agents divide the work "
     "for THIS plan, e.g. driver+reviewer or two specialists), preconditions, and the success "
-    "signal that would confirm the vulnerability. You describe execution; you never run anything.")
+    "signal that would confirm the vulnerability. Make the success_signal concrete and "
+    "mechanically checkable wherever possible — a specific status-code transition, a differential "
+    "between two responses, or a byte/sentinel string the response would contain — so a later "
+    "code-check can adjudicate it automatically. You describe execution; you never run anything.")
 
 
 def _priority_system(leaning: str) -> str:

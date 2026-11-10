@@ -100,6 +100,14 @@ def test_adjudicate_corroborated_confirmed_is_high_confidence():
     assert low_conf is False
 
 
+def test_confirmed_without_reviewer_grade_defaults_to_low():
+    # Invariant: a CONFIRMED result ALWAYS carries an impact grade. If the reviewer confirmed but
+    # gave no grade, substitute a conservative default "low" on BOTH the uncorroborated (low_conf
+    # True) and corroborated (low_conf False) paths; low_confidence still follows corroboration.
+    assert adjudicate("confirmed", None, None) == ("confirmed", "low", True)
+    assert adjudicate("confirmed", None, True) == ("confirmed", "low", False)
+
+
 def test_inconclusive_never_becomes_refuted():
     for code in (True, False, None):
         outcome, impact, low_conf = adjudicate("inconclusive", None, code_corroborated=code)

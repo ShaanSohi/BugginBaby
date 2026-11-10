@@ -61,9 +61,11 @@ def adjudicate(
       * reviewer "confirmed" + code_corroborated is False (a mechanical check CONTRADICTS the
         reviewer) -> ("inconclusive", None, False): prefer inconclusive over a shaky confirmed.
       * reviewer "confirmed" + code_corroborated is None (no mechanical check was available) ->
-        ("confirmed", reviewer_impact, True): the reviewer stands, but flagged low-confidence.
+        ("confirmed", grade, True): the reviewer stands, but flagged low-confidence.
       * reviewer "confirmed" + code_corroborated is True (a check agrees) ->
-        ("confirmed", reviewer_impact, False): high-confidence.
+        ("confirmed", grade, False): high-confidence.
+    In both surviving-confirmed cases `grade` is the reviewer's impact, or a conservative default
+    "low" when the reviewer gave none — a CONFIRMED result ALWAYS carries an impact grade.
       * reviewer "refuted"/"inconclusive" (anything but "confirmed") passes through unchanged:
         (reviewer_outcome, None, False). Never upgraded, whatever the code-check says.
     """
@@ -73,8 +75,12 @@ def adjudicate(
     if code_corroborated is False:
         # A mechanical check contradicts the reviewer: drop to inconclusive, drop the impact grade.
         return "inconclusive", None, False
+    # A surviving "confirmed" MUST carry an impact grade (the invariant). If the reviewer gave none,
+    # substitute a conservative default "low" here, in one place, so BOTH the uncorroborated and the
+    # corroborated path below carry a grade. We never over-claim: the default is "low", not higher.
+    impact: ImpactGrade = reviewer_impact if reviewer_impact is not None else "low"  # type: ignore[assignment]
     if code_corroborated is None:
         # No code-check available: the reviewer stands, but is flagged lower-confidence.
-        return "confirmed", reviewer_impact, True  # type: ignore[return-value]
+        return "confirmed", impact, True
     # code_corroborated is True: reviewer and code agree -> high-confidence confirmed.
-    return "confirmed", reviewer_impact, False  # type: ignore[return-value]
+    return "confirmed", impact, False

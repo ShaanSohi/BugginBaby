@@ -6,4 +6,5 @@ falsifier:   {backend: ollama, model: "llama3.1:8b",      params: {temperature: 
 prioritizer: {backend: ollama, model: "llama3.1:8b",      params: {temperature: 0.2}}
 planner:     {backend: ollama, model: "llama3.1:8b",      params: {temperature: 0.2}}
 lead:        {backend: ollama, model: "llama3.1:8b",      params: {temperature: 0.2}}
-attack_pair: {backend: ollama, model: "qwen2.5-coder:7b", params: {temperature: 0.2}}
+attack_pair:     {backend: ollama, model: "qwen2.5-coder:7b", params: {temperature: 0.2}}  # the attack-pair driver (M5)
+attack_reviewer: {backend: ollama, model: "llama3.1:8b",      params: {temperature: 0.2}}  # the attack-pair reviewer (M5)

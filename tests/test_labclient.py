@@ -223,7 +223,7 @@ PER_FILE = {  # keyed by path RELATIVE TO THE PACKAGE, so a nested file can't bo
     "lab.py": {"subprocess"},      # the docker CLI
     "store.py": {"aiosqlite"},     # the async store
     "resources.py": {"psutil", "pynvml"},  # resource readings for the pool (no network use)
-    **{f: {"asyncio"} for f in ("recon.py", "ideator.py", "pool.py", "conference.py", "__main__.py")},
+    **{f: {"asyncio"} for f in ("recon.py", "ideator.py", "pool.py", "conference.py", "lab_executor.py", "__main__.py")},
 }
 BANNED_CALLS = {"__import__", "exec", "eval", "compile"}
 BANNED_OS = ("system", "popen", "startfile", "exec", "spawn", "posix_spawn", "fork")

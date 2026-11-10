@@ -9,7 +9,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-ROLES = ("ideator", "clusterer", "prioritizer", "planner", "lead", "attack_pair")
+ROLES = ("ideator", "clusterer", "prioritizer", "planner", "lead", "attack_pair", "attack_reviewer")
 MODELS_YAML = Path(__file__).resolve().parent.parent / "config" / "models.yaml"
 
 

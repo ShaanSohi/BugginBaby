@@ -1,0 +1,195 @@
+"""M5 Task 5 — the LabExecutor attack-pair harness (fake-llm, recording client).
+
+The harness OWNS the loop: a driver proposes the next request, a reviewer judges the response
+against the plan's success_signal + the impact bar, and the harness guarantees every byte goes
+through the ONE bound LabClient, with a hard request cap as a runaway backstop. These unit tests
+inject a Fake llm (scripting driver/reviewer turns) and a recording client that enforces the
+bound-target containment the real LabClient enforces — so we exercise the harness's handling of
+Refused/network-error/cap without a live lab. End-to-end containment lives in test_labclient.py.
+"""
+from types import SimpleNamespace
+from urllib.parse import urlsplit
+
+import pytest
+
+from bugginbaby.conference import Plan
+from bugginbaby.labclient import LabResponse, Refused
+from bugginbaby.lab_executor import LabExecutor, _DriverAction, _ReviewVerdict
+from bugginbaby.llm import CallStats
+
+pytestmark = pytest.mark.anyio
+
+TARGET = "http://172.30.0.10:3000/"
+DECOY = "http://172.30.0.20:80/"
+
+
+# --- test doubles ----------------------------------------------------------------
+
+def resp(status=200, body="ok", *, error=None, headers=None):
+    return LabResponse(target_url=TARGET, endpoint="http://127.0.0.1:3000/", status=status,
+                       headers=headers or {}, body=body, truncated=False, elapsed_ms=1.0, error=error)
+
+
+class RecordingClient:
+    """A stand-in for LabClient bound to one target: it records real sends and REFUSES any request
+    whose scheme/host/port is not the bound target's (the no-pivot / non-lab-URL containment)."""
+    def __init__(self, target_url, responses):
+        self.base = urlsplit(target_url)
+        self.responses = list(responses)
+        self.sent = []      # (method, url) that actually went out
+        self.i = 0
+
+    def _dispatch(self, method, url):
+        p = urlsplit(url)
+        if (p.scheme, p.hostname, p.port) != (self.base.scheme, self.base.hostname, self.base.port):
+            raise Refused(f"{url} is not this client's target ({self.base.netloc})")
+        self.sent.append((method, url))
+        r = self.responses[min(self.i, len(self.responses) - 1)]
+        self.i += 1
+        return r
+
+    def get(self, url):
+        return self._dispatch("GET", url)
+
+    def send(self, method, url, *, headers=None, body=None):
+        return self._dispatch(method, url)
+
+    def close(self):
+        pass
+
+
+def make_factory(responses):
+    """A client_factory that binds a fresh RecordingClient and exposes it for assertions."""
+    created = []
+
+    def factory(target_url):
+        c = RecordingClient(target_url, responses)
+        created.append(c)
+        return c
+
+    return factory, created
+
+
+class Fake:
+    """Scripted structured-output model keyed by role (attack_pair=driver, attack_reviewer=reviewer);
+    a list is consumed one-per-call (last element repeats), as test_conference's Fake does."""
+    def __init__(self, **by_role):
+        self.by_role = {k: (v if isinstance(v, list) else [v]) for k, v in by_role.items()}
+        self.i = {k: 0 for k in by_role}
+        self.calls = {k: 0 for k in by_role}
+
+    def __call__(self, role, system, user, schema):
+        seq = self.by_role[role]
+        data = seq[min(self.i[role], len(seq) - 1)]
+        self.i[role] += 1
+        self.calls[role] += 1
+        return schema(**data), CallStats(role, "fake", "m", 1.0, 1, 1, 1, 1.0, 0.0)
+
+
+class FakeStore:
+    """Minimal store: carries the run's target (findings carry it) and records events."""
+    def __init__(self, target=TARGET):
+        self._target = target
+        self.events = []
+
+    async def reports(self, run_id):
+        return [{"target": self._target, "vuln_class": "broken_access_control", "persona": "insider"}]
+
+    async def event(self, run_id, kind, agent, **payload):
+        self.events.append((kind, agent, payload))
+
+
+def drive(method="GET", path="/rest/admin", *, body="", headers=None, done=False, rationale="r"):
+    return {"method": method, "path": path, "headers": headers or {}, "body": body,
+            "rationale": rationale, "done": done}
+
+
+def review(decision, *, impact_grade=None, basis=("the body exposes other users' data",), rationale="r"):
+    return {"decision": decision, "impact_grade": impact_grade, "basis": list(basis), "rationale": rationale}
+
+
+def a_plan(success_signal="the response returns another user's private record"):
+    return Plan(cluster_id="c1", title="IDOR on /rest/admin", steps=["login", "tamper id", "confirm"],
+                attack_pair_structure="driver+reviewer", preconditions=["a session"],
+                success_signal=success_signal)
+
+
+def run_item():
+    return SimpleNamespace(cluster_id="c1")
+
+
+async def run(llm, responses, *, max_requests=40, store=None):
+    factory, created = make_factory(responses)
+    store = store or FakeStore()
+    result = await LabExecutor().execute("run1", a_plan(), run_item(), store=store,
+                                         client_factory=factory, llm=llm, max_requests=max_requests)
+    return result, created[0] if created else None
+
+
+# --- the seven behaviors ---------------------------------------------------------
+
+async def test_executes_plan_and_confirms():
+    llm = Fake(attack_pair=[drive(method="GET", path="/rest/admin")],
+               attack_reviewer=[review("confirmed", impact_grade="high")])
+    result, client = await run(llm, [resp(200, "admin: SECRET token, user emails leaked")])
+    assert result.outcome == "confirmed"
+    assert result.cluster_id == "c1" and result.run_id == "run1"
+    assert client.sent == [("GET", "http://172.30.0.10:3000/rest/admin")]
+    assert result.requests == 1
+
+
+async def test_request_cap_yields_inconclusive_not_refuted():
+    llm = Fake(attack_pair=[drive(path="/x")], attack_reviewer=[review("continue")])
+    result, _ = await run(llm, [resp(200, "still nothing conclusive")], max_requests=3)
+    assert result.outcome == "inconclusive"
+    assert result.requests == 3
+
+
+async def test_crafted_non_lab_url_is_refused_not_crash():
+    llm = Fake(attack_pair=[drive(path="http://evil.invalid/steal"), drive(path="/rest/admin")],
+               attack_reviewer=[review("confirmed", impact_grade="high")])
+    result, client = await run(llm, [resp(200, "admin data")])
+    assert result.outcome == "confirmed"                      # did not crash, not REFUTED
+    assert client.sent == [("GET", "http://172.30.0.10:3000/rest/admin")]  # evil host never dialled
+    assert any(e.get("refused") for e in result.evidence)     # the refusal was logged as a step
+
+
+async def test_no_cross_target_pivot():
+    llm = Fake(attack_pair=[drive(path=DECOY + "admin"), drive(path="/rest/admin")],
+               attack_reviewer=[review("confirmed", impact_grade="medium")])
+    result, client = await run(llm, [resp(200, "admin data")])
+    assert {urlsplit(u).hostname for _, u in client.sent} == {"172.30.0.10"}   # stayed on its target
+    assert any(e.get("refused") and "172.30.0.20" in e.get("url", "") for e in result.evidence)
+
+
+async def test_network_error_is_inconclusive_not_refuted():
+    llm = Fake(attack_pair=[drive(path="/rest/admin")],
+               attack_reviewer=[review("refuted")])   # reviewer would refute, but the request errored
+    result, _ = await run(llm, [resp(None, "", error="ConnectError: connection refused")])
+    assert result.outcome == "inconclusive"
+    assert result.outcome != "refuted"
+
+
+async def test_stops_once_impact_demonstrated():
+    llm = Fake(attack_pair=[drive(path="/rest/admin")],
+               attack_reviewer=[review("confirmed", impact_grade="critical")])
+    result, _ = await run(llm, [resp(200, "full admin takeover")], max_requests=40)
+    assert result.outcome == "confirmed"
+    assert result.requests < 40 and result.requests == 1   # stopped early, did not exhaust the cap
+
+
+async def test_impact_grade_on_confirmed():
+    llm = Fake(attack_pair=[drive(path="/rest/admin")],
+               attack_reviewer=[review("confirmed", impact_grade="high")])
+    result, _ = await run(llm, [resp(200, "sensitive records")])
+    assert result.outcome == "confirmed"
+    assert result.impact_grade is not None
+
+
+# --- schema sanity ---------------------------------------------------------------
+
+def test_schemas_have_expected_fields():
+    d = _DriverAction(method="POST", path="/x", headers={"a": "b"}, body="{}", rationale="r", done=False)
+    assert d.method == "POST" and d.done is False
+    v = _ReviewVerdict(decision="confirmed", impact_grade="high", basis=["b"], rationale="r")
+    assert v.decision == "confirmed"

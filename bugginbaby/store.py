@@ -34,10 +34,21 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="microseconds")
 
 
+# Windows device names: a directory/file whose stem is one of these is the device,
+# not a path, so mkdir(notebook/NUL/...) fails with WinError 3. Never emit one.
+_WIN_RESERVED = frozenset(
+    {"con", "prn", "aux", "nul"}
+    | {f"com{i}" for i in range(1, 10)} | {f"lpt{i}" for i in range(1, 10)}
+)
+
+
 def _slug(target: str) -> str:
     # strip leading/trailing dots too: "..", "../", "..\\" must NOT survive as a
     # path-traversal component. Internal dots (IP octets) are kept.
-    return re.sub(r"[^A-Za-z0-9.]+", "_", target).strip("_.") or "target"
+    s = re.sub(r"[^A-Za-z0-9.]+", "_", target).strip("_.") or "target"
+    if s.split(".", 1)[0].lower() in _WIN_RESERVED:  # mangle a reserved device-name stem
+        s = "_" + s
+    return s
 
 
 class Store:

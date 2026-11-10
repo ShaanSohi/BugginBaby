@@ -192,12 +192,19 @@ def cites_real_evidence(basis: list[str], evidence: list[str]) -> bool:
     return any(_tokens(b) & ev for b in basis)
 
 
-def _enforce_verdict(support: str, basis: list[str], evidence: list[str]) -> str:
+def _enforce_verdict(support: str, basis: list[str], evidence: list[str],
+                     what_would_make_it_real: str = "") -> str:
     """Symmetric burden: a 'yes'/'partial' must cite real evidence. Uncited: yes->partial,
-    partial->no (the plan's cascade). 'no' is unchanged (the floor needs no citation)."""
-    if support == "no" or cites_real_evidence(basis, evidence):
-        return support
-    return "partial" if support == "yes" else "no"
+    partial->no (the plan's cascade). 'no' is unchanged (the floor needs no citation).
+    A 'partial' must also name BOTH sides — the citation above AND the missing test; a
+    'partial' with an empty what_would_make_it_real downgrades to 'no' (conservative)."""
+    if support == "no":
+        return "no"
+    if not cites_real_evidence(basis, evidence):
+        return "partial" if support == "yes" else "no"
+    if support == "partial" and not (what_would_make_it_real or "").strip():
+        return "no"
+    return support
 
 
 def _slug_id(s: str) -> str:
@@ -407,7 +414,7 @@ async def falsify(clusters: list[Cluster], *, llm=complete) -> list[Rebuttal]:
 
 
 def _build_item(io: _ItemOut, cluster: Cluster) -> RankedItem:
-    support = _enforce_verdict(io.support, io.basis, cluster.evidence)
+    support = _enforce_verdict(io.support, io.basis, cluster.evidence, io.what_would_make_it_real)
     likelihood = clamp_likelihood(support, io.proposed_likelihood, cluster.cross_persona)
     judgment = EvidenceJudgment(support=support, rebuttal_answer=io.rebuttal_answer,
                                 what_would_make_it_real=io.what_would_make_it_real, basis=list(io.basis))

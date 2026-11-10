@@ -49,6 +49,31 @@ class Executor(Protocol):
         ...
 
 
+class FieldExecutor:
+    """The executor for every non-LAB target — a structurally-inert refusing stub (DESIGN §M5, Gate 2).
+
+    Field-mode execution is NOT built, and the "demonstrate full access" latitude is the lab executor's
+    alone: it must never reach this path. So this class exploits nothing and is SHAPED that way, which
+    `test_field_executor_structural.py` enforces by AST-walking the class body: no `.send`/`.get` call,
+    no `LabClient`, no request loop, no `asyncio.to_thread`. `execute` just reports a terminal refusal —
+    it never constructs a client, never dials, never raises. If field mode is ever built (M8), it is a
+    deliberate, separately-reviewed change to THIS shape, not a quiet edit the gate would miss.
+    """
+
+    async def execute(self, run_id: str, plan: Plan, ranked_item: RankedItem, *, store) -> ExecutionResult:
+        return ExecutionResult(
+            run_id=run_id,
+            cluster_id=getattr(ranked_item, "cluster_id", None) or getattr(plan, "cluster_id", "") or "",
+            outcome="refused",
+            impact_grade=None,
+            success_signal="n/a",
+            evidence=[],
+            telemetry={},
+            requests=0,
+            reason="field execution is not built (M8); external targets are never attacked",
+        )
+
+
 def select_executor(target: str, *, govern: Callable[[str], Decision] = govern,
                     lab: Executor | None = None, field: Executor | None = None) -> Executor:
     """Pick the executor for `target` by the governor's mode. `Mode.LAB` -> the lab executor; every

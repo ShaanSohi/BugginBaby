@@ -26,7 +26,9 @@ network/shell asyncio call stays banned by the structural tests; the import is o
 """
 import asyncio
 import re
+import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Literal
 from urllib.parse import urljoin, urlsplit
 
@@ -133,6 +135,45 @@ def _corroborate(success_signal: str, responses: list[LabResponse]) -> bool | No
     return None
 
 
+def _safe_cluster(cluster_id: str) -> str:
+    """The agent name becomes a report id and a notebook filename, so it must match the store's
+    `[a-z0-9_]+(\\.[a-z0-9_]+)*` rule. Fold the cluster_id down to one safe segment (lowercase,
+    non-`[a-z0-9_]` runs collapsed to `_`); an empty/garbage id yields a stable placeholder."""
+    safe = re.sub(r"[^a-z0-9_]+", "_", (cluster_id or "").lower()).strip("_")
+    return safe or "unknown"
+
+
+async def _save_attack_report(store, result: ExecutionResult) -> Path:
+    """Persist the attack pair's verdict + evidence + telemetry as a store report, mirroring the M4
+    Conference's `_save_conference_report`: the `_SECTIONS` keys feed the Markdown notebook mirror and
+    the extra keys (`outcome`/`impact_grade`/`evidence`/`telemetry`/...) are preserved verbatim in the
+    JSON body for human verification + replay. The target is read back from the run's findings (they
+    carry it, like the Conference does) — never derived from the loopback endpoint."""
+    raw = await store.reports(result.run_id)
+    target = next((r.get("target", "") for r in raw if r.get("target")), "")
+    evidence = result.evidence
+    endpoints = sorted({s.get("url", "") for s in evidence if s.get("url")})
+    graded = f" (impact={result.impact_grade})" if result.impact_grade else ""
+    report = {
+        "target": target, "model": "attack", "vuln_class": None, "persona": None, "confidence": None,
+        "hypothesis": f"Attack pair on cluster {result.cluster_id}: {result.outcome}{graded}.",
+        "reasoning": result.reason,
+        "observed_evidence": [_render_step(s) for s in evidence],
+        "suggested_test": result.success_signal,
+        "affected_endpoints": endpoints,
+        "recon_summary": (f"outcome={result.outcome}; requests={result.requests}; "
+                          f"impact_grade={result.impact_grade}"),
+        # full fidelity for replay — extra keys preserved verbatim in the stored JSON body:
+        "outcome": result.outcome,
+        "impact_grade": result.impact_grade,
+        "success_signal": result.success_signal,
+        "evidence": evidence,
+        "telemetry": result.telemetry,
+        "requests": result.requests,
+    }
+    return await store.save_report(result.run_id, f"attack.{_safe_cluster(result.cluster_id)}", report)
+
+
 class LabExecutor:
     """The real attack pair (lab-only). Implements `Executor`: reads the stored plan's target, binds
     ONE LabClient to it, and runs the driver/reviewer loop until a terminal reviewer verdict or the
@@ -148,6 +189,8 @@ class LabExecutor:
         requests = 0                     # actual network sends (incl. error responses)
         attempts = 0                     # loop iterations — the hard backstop (bounds refusals too)
         refused = 0
+        total_ms = 0.0                   # sum of LabResponse.elapsed_ms over the real sends
+        t0 = time.perf_counter()         # wall clock for time_to_verdict_ms
         telemetry: dict = {"llm_calls": 0, "llm_latency_ms": 0.0}
 
         async def ask(role: str, system: str, user: str, schema):
@@ -160,6 +203,9 @@ class LabExecutor:
             telemetry["requests"] = requests
             telemetry["attempts"] = attempts
             telemetry["refused_steps"] = refused
+            telemetry["total_ms"] = total_ms                       # target-request time (LabResponse.elapsed_ms)
+            telemetry["model_ms"] = telemetry["llm_latency_ms"]    # driver+reviewer CallStats.latency_ms
+            telemetry["time_to_verdict_ms"] = (time.perf_counter() - t0) * 1000  # wall time to the verdict
             return ExecutionResult(run_id=run_id, cluster_id=cluster_id, outcome=outcome,
                                    impact_grade=impact_grade, success_signal=success_signal,
                                    evidence=steps, telemetry=telemetry, requests=requests, reason=reason)
@@ -168,6 +214,16 @@ class LabExecutor:
             ev = getattr(store, "event", None)
             if ev is not None:
                 await ev(run_id, kind, "lab_executor", **payload)
+
+        async def terminate(outcome, impact_grade, reason, **event_payload) -> ExecutionResult:
+            """Build the terminal result, emit the ONE terminal verdict event (kind == the outcome),
+            and persist the report to the store (guarded: a minimal store without save_report, like the
+            Task-5 unit doubles, simply skips persistence)."""
+            result = finish(outcome, impact_grade, reason)
+            await record(outcome, impact_grade=impact_grade, reason=reason, **event_payload)
+            if getattr(store, "save_report", None) is not None:
+                await _save_attack_report(store, result)
+            return result
 
         # Resolve + bind the one target (findings carry it); a target we cannot bind is inconclusive.
         reports = await store.reports(run_id)
@@ -179,7 +235,7 @@ class LabExecutor:
         except Refused as e:
             return finish("inconclusive", None, f"could not bind a client to {target_url}: {e.reason}")
 
-        await record("lab_executor_started", target=target_url, cluster_id=cluster_id, max_requests=max_requests)
+        await record("attack_started", target=target_url, cluster_id=cluster_id, max_requests=max_requests)
         try:
             while attempts < max_requests:
                 attempts += 1
@@ -187,7 +243,7 @@ class LabExecutor:
                                    _plan_brief(plan) + "\n\n" + _transcript(steps) +
                                    "\n\nPropose the next request (or set done=true).", _DriverAction)
                 if action.done:
-                    return finish("inconclusive", None, "driver yielded without a confirmed impact")
+                    return await terminate("inconclusive", None, "driver yielded without a confirmed impact")
 
                 method = (action.method or "GET").strip().upper()
                 url = urljoin(target_url, action.path)   # bound base + relative path (absolute stays absolute)
@@ -207,11 +263,12 @@ class LabExecutor:
                     continue
 
                 requests += 1
+                total_ms += getattr(r, "elapsed_ms", 0.0) or 0.0
                 responses.append(r)
                 step = {"method": method, "url": url, "status": r.status, "error": r.error,
                         "snippet": (r.body or "")[:_BODY_SNIPPET]}
                 steps.append(step)
-                await record("request_sent", method=method, url=url, status=r.status,
+                await record("step_executed", method=method, url=url, status=r.status,
                              error=r.error, requests=requests)
 
                 verdict = await ask("attack_reviewer", _REVIEWER_SYSTEM,
@@ -231,18 +288,19 @@ class LabExecutor:
 
                 corroborated = _corroborate(success_signal, responses) if decision == "confirmed" else None
                 outcome, grade, low_conf = adjudicate(decision, verdict.impact_grade, corroborated)
-                await record("reviewer_verdict", decision=decision, outcome=outcome,
-                             impact_grade=grade, low_confidence=low_conf, corroborated=corroborated)
-                return finish(outcome, grade,
-                              f"reviewer {decision}"
-                              + (f" (code-check {'corroborated' if corroborated else 'uncorroborated'})"
-                                 if decision == "confirmed" else "")
-                              + (" [low-confidence]" if low_conf else ""))
+                return await terminate(
+                    outcome, grade,
+                    f"reviewer {decision}"
+                    + (f" (code-check {'corroborated' if corroborated else 'uncorroborated'})"
+                       if decision == "confirmed" else "")
+                    + (" [low-confidence]" if low_conf else ""),
+                    reviewer_decision=decision, low_confidence=low_conf, corroborated=corroborated)
 
             # Fell out of the loop: the cap is a backstop, never a REFUTED verdict.
-            await record("request_cap_reached", attempts=attempts, requests=requests)
-            return finish("inconclusive", None,
-                          f"request cap reached ({attempts} attempts, {requests} sent) without confirmation")
+            return await terminate(
+                "inconclusive", None,
+                f"request cap reached ({attempts} attempts, {requests} sent) without confirmation",
+                cap_reached=True, attempts=attempts)
         finally:
             close = getattr(client, "close", None)
             if close is not None:

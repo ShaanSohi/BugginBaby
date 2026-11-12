@@ -1,0 +1,1295 @@
+{
+  "targets": [
+    {
+      "target": "http://172.30.0.10:3000/",
+      "runs": 1,
+      "last_run_at": "2026-11-12T05:59:42.753699+00:00"
+    },
+    {
+      "target": "http://127.0.0.1:3000/",
+      "runs": 1,
+      "last_run_at": "2026-11-05T05:13:04.776487+00:00"
+    }
+  ],
+  "runs": [
+    {
+      "run_id": "20261112T055942Z-c86ba4",
+      "target": "http://172.30.0.10:3000/",
+      "started_at": "2026-11-12T05:59:42.753699+00:00",
+      "finished_at": "2026-11-12T05:59:42.803863+00:00",
+      "status": "complete"
+    },
+    {
+      "run_id": "20261105T051304Z-8f3b45",
+      "target": "http://127.0.0.1:3000/",
+      "started_at": "2026-11-05T05:13:04.776487+00:00",
+      "finished_at": null,
+      "status": null
+    }
+  ],
+  "bundles": {
+    "20261112T055942Z-c86ba4": {
+      "overview": {
+        "run_id": "20261112T055942Z-c86ba4",
+        "target": "http://172.30.0.10:3000/",
+        "started_at": "2026-11-12T05:59:42.753699+00:00",
+        "finished_at": "2026-11-12T05:59:42.803863+00:00",
+        "status": "complete",
+        "counts": {
+          "findings": 3,
+          "clusters": 3,
+          "plans": 2,
+          "attacks": 2
+        },
+        "verdicts": {
+          "confirmed": 1,
+          "refuted": 1,
+          "inconclusive": 0
+        },
+        "how": "consensus",
+        "weak": false,
+        "events": 37
+      },
+      "replay": {
+        "steps": [
+          {
+            "seq": 1,
+            "ts": "2026-11-12T05:59:42.756346+00:00",
+            "phase": "recon",
+            "kind": "run_started",
+            "agent": "orchestrator",
+            "title": "Run started",
+            "summary": "target=http://172.30.0.10:3000/",
+            "reasoning": "",
+            "data": {
+              "target": "http://172.30.0.10:3000/"
+            }
+          },
+          {
+            "seq": 2,
+            "ts": "2026-11-12T05:59:42.757126+00:00",
+            "phase": "recon",
+            "kind": "governor_decision",
+            "agent": "governor",
+            "title": "Governor decision",
+            "summary": "lab",
+            "reasoning": "",
+            "data": {
+              "mode": "lab",
+              "target": "http://172.30.0.10:3000/"
+            }
+          },
+          {
+            "seq": 4,
+            "ts": "2026-11-12T05:59:42.760485+00:00",
+            "phase": "recon",
+            "kind": "report_saved",
+            "agent": "security_misconfiguration.recon_maximalist",
+            "title": "Finding \u00b7 security_misconfiguration",
+            "summary": "A browsable /ftp directory exposes backup artifacts to the public.",
+            "reasoning": "robots.txt disallows /ftp but that is not access control; the listing and its .bak files remain directly reachable, so the backups are effectively public.",
+            "data": {
+              "persona": "recon_maximalist",
+              "confidence": 0.85,
+              "evidence": [
+                "/ftp is browsable and lists acquisitions.md, announcement_encrypted.md, coupons_2013.md.bak",
+                "robots.txt disallows /ftp but does not prevent direct access"
+              ],
+              "endpoints": [
+                "/ftp"
+              ]
+            }
+          },
+          {
+            "seq": 6,
+            "ts": "2026-11-12T05:59:42.771156+00:00",
+            "phase": "recon",
+            "kind": "report_saved",
+            "agent": "broken_access_control.insider",
+            "title": "Finding \u00b7 broken_access_control",
+            "summary": "An ordinary user can read other users' baskets by changing the id in the URL.",
+            "reasoning": "several /api list endpoints return data without auth, so object ids are likely not scoped to the caller \u2014 an IDOR on /api/baskets/{id} seems plausible.",
+            "data": {
+              "persona": "insider",
+              "confidence": 0.85,
+              "evidence": [
+                "/api/Products and /api/Challenges return lists without authentication"
+              ],
+              "endpoints": [
+                "/api/baskets"
+              ]
+            }
+          },
+          {
+            "seq": 8,
+            "ts": "2026-11-12T05:59:42.775041+00:00",
+            "phase": "recon",
+            "kind": "report_saved",
+            "agent": "injection.chaos_fuzzer",
+            "title": "Finding \u00b7 injection",
+            "summary": "The product search may be SQL-injectable via the q parameter.",
+            "reasoning": "the search reflects the query into what looks like a LIKE clause; a quote may break it.",
+            "data": {
+              "persona": "chaos_fuzzer",
+              "confidence": 0.6,
+              "evidence": [
+                "/rest/products/search?q= reflects the term into the response"
+              ],
+              "endpoints": [
+                "/rest/products/search"
+              ]
+            }
+          },
+          {
+            "seq": 9,
+            "ts": "2026-11-12T05:59:42.775994+00:00",
+            "phase": "recon",
+            "kind": "recon_complete",
+            "agent": "orchestrator",
+            "title": "Recon complete",
+            "summary": "findings=3",
+            "reasoning": "",
+            "data": {
+              "findings": 3
+            }
+          },
+          {
+            "seq": 10,
+            "ts": "2026-11-12T05:59:42.776955+00:00",
+            "phase": "conference",
+            "kind": "conference_started",
+            "agent": "conference",
+            "title": "Conference convened",
+            "summary": "",
+            "reasoning": "",
+            "data": {}
+          },
+          {
+            "seq": 11,
+            "ts": "2026-11-12T05:59:42.778005+00:00",
+            "phase": "conference",
+            "kind": "cluster_formed",
+            "agent": "conference",
+            "title": "Cluster formed",
+            "summary": "security_misconfiguration cluster",
+            "reasoning": "",
+            "data": {
+              "cluster_id": "security_misconfiguration",
+              "members": [
+                "security_misconfiguration.x"
+              ],
+              "personas": [
+                "x"
+              ]
+            }
+          },
+          {
+            "seq": 12,
+            "ts": "2026-11-12T05:59:42.779079+00:00",
+            "phase": "conference",
+            "kind": "cluster_formed",
+            "agent": "conference",
+            "title": "Cluster formed",
+            "summary": "broken_access_control cluster",
+            "reasoning": "",
+            "data": {
+              "cluster_id": "broken_access_control",
+              "members": [
+                "broken_access_control.x"
+              ],
+              "personas": [
+                "x"
+              ]
+            }
+          },
+          {
+            "seq": 13,
+            "ts": "2026-11-12T05:59:42.780017+00:00",
+            "phase": "conference",
+            "kind": "cluster_formed",
+            "agent": "conference",
+            "title": "Cluster formed",
+            "summary": "injection cluster",
+            "reasoning": "",
+            "data": {
+              "cluster_id": "injection",
+              "members": [
+                "injection.x"
+              ],
+              "personas": [
+                "x"
+              ]
+            }
+          },
+          {
+            "seq": 14,
+            "ts": "2026-11-12T05:59:42.780939+00:00",
+            "phase": "conference",
+            "kind": "rebuttal_posted",
+            "agent": "falsifier",
+            "title": "Falsifier rebuttal",
+            "summary": "against security_misconfiguration",
+            "reasoning": "Could the /ftp listing be an intended public mirror? The .bak extension and confidential names argue no.",
+            "data": {
+              "cluster_id": "security_misconfiguration"
+            }
+          },
+          {
+            "seq": 15,
+            "ts": "2026-11-12T05:59:42.781919+00:00",
+            "phase": "conference",
+            "kind": "rebuttal_posted",
+            "agent": "falsifier",
+            "title": "Falsifier rebuttal",
+            "summary": "against broken_access_control",
+            "reasoning": "The evidence is public list endpoints; it does not show one user reading another's private object.",
+            "data": {
+              "cluster_id": "broken_access_control"
+            }
+          },
+          {
+            "seq": 16,
+            "ts": "2026-11-12T05:59:42.782869+00:00",
+            "phase": "conference",
+            "kind": "rebuttal_posted",
+            "agent": "falsifier",
+            "title": "Falsifier rebuttal",
+            "summary": "against injection",
+            "reasoning": "Reflection of the search term is not injection; a breaking payload is needed.",
+            "data": {
+              "cluster_id": "injection"
+            }
+          },
+          {
+            "seq": 17,
+            "ts": "2026-11-12T05:59:42.783808+00:00",
+            "phase": "conference",
+            "kind": "ranking_posted",
+            "agent": "prioritizer.conservative",
+            "title": "Prioritizer \u00b7 conservative",
+            "summary": "round 1",
+            "reasoning": "security_misconfiguration is supported by the exposed .bak; broken_access_control is not supported; injection is partial.",
+            "data": {}
+          },
+          {
+            "seq": 18,
+            "ts": "2026-11-12T05:59:42.784715+00:00",
+            "phase": "conference",
+            "kind": "ranking_posted",
+            "agent": "prioritizer.impact-first",
+            "title": "Prioritizer \u00b7 impact-first",
+            "summary": "round 1",
+            "reasoning": "misconfig has the clearest impact (leaked backups); IDOR unproven; injection high-impact-if-real.",
+            "data": {}
+          },
+          {
+            "seq": 19,
+            "ts": "2026-11-12T05:59:42.785714+00:00",
+            "phase": "conference",
+            "kind": "ranking_posted",
+            "agent": "prioritizer.breadth-first",
+            "title": "Prioritizer \u00b7 breadth-first",
+            "summary": "round 1",
+            "reasoning": "agree misconfig leads; IDOR evidence is just public lists; injection partial.",
+            "data": {}
+          },
+          {
+            "seq": 20,
+            "ts": "2026-11-12T05:59:42.786731+00:00",
+            "phase": "conference",
+            "kind": "ranking_posted",
+            "agent": "prioritizer.conservative",
+            "title": "Prioritizer \u00b7 conservative",
+            "summary": "round 2",
+            "reasoning": "unchanged: misconfig, injection, then IDOR floored.",
+            "data": {}
+          },
+          {
+            "seq": 21,
+            "ts": "2026-11-12T05:59:42.787425+00:00",
+            "phase": "conference",
+            "kind": "ranking_posted",
+            "agent": "prioritizer.impact-first",
+            "title": "Prioritizer \u00b7 impact-first",
+            "summary": "round 2",
+            "reasoning": "unchanged ordering.",
+            "data": {}
+          },
+          {
+            "seq": 22,
+            "ts": "2026-11-12T05:59:42.788079+00:00",
+            "phase": "conference",
+            "kind": "ranking_posted",
+            "agent": "prioritizer.breadth-first",
+            "title": "Prioritizer \u00b7 breadth-first",
+            "summary": "round 2",
+            "reasoning": "unchanged ordering; consensus.",
+            "data": {}
+          },
+          {
+            "seq": 23,
+            "ts": "2026-11-12T05:59:42.788768+00:00",
+            "phase": "conference",
+            "kind": "conference_round",
+            "agent": "panel",
+            "title": "Round aggregate",
+            "summary": "round 2 top: security_misconfiguration, injection, broken_access_control",
+            "reasoning": "",
+            "data": {
+              "round": 2,
+              "aggregate_top": [
+                "security_misconfiguration",
+                "injection",
+                "broken_access_control"
+              ]
+            }
+          },
+          {
+            "seq": 24,
+            "ts": "2026-11-12T05:59:42.789390+00:00",
+            "phase": "conference",
+            "kind": "consensus_reached",
+            "agent": "conference",
+            "title": "Consensus reached",
+            "summary": "top: security_misconfiguration, injection, broken_access_control",
+            "reasoning": "",
+            "data": {
+              "top": [
+                "security_misconfiguration",
+                "injection",
+                "broken_access_control"
+              ]
+            }
+          },
+          {
+            "seq": 25,
+            "ts": "2026-11-12T05:59:42.790018+00:00",
+            "phase": "conference",
+            "kind": "plan_developed",
+            "agent": "conference",
+            "title": "Plan developed",
+            "summary": "Download the exposed backup",
+            "reasoning": "",
+            "data": {
+              "cluster_id": "security_misconfiguration"
+            }
+          },
+          {
+            "seq": 26,
+            "ts": "2026-11-12T05:59:42.790612+00:00",
+            "phase": "conference",
+            "kind": "plan_developed",
+            "agent": "conference",
+            "title": "Plan developed",
+            "summary": "Attempt cross-user basket read",
+            "reasoning": "",
+            "data": {
+              "cluster_id": "broken_access_control"
+            }
+          },
+          {
+            "seq": 27,
+            "ts": "2026-11-12T05:59:42.792690+00:00",
+            "phase": "conference",
+            "kind": "conference_finished",
+            "agent": "conference",
+            "title": "Conference finished",
+            "summary": "how=consensus, weak=False, n_plans=2",
+            "reasoning": "",
+            "data": {
+              "how": "consensus",
+              "weak": false,
+              "n_plans": 2
+            }
+          },
+          {
+            "seq": 28,
+            "ts": "2026-11-12T05:59:42.793413+00:00",
+            "phase": "attack",
+            "kind": "attack_started",
+            "agent": "attack.security_misconfiguration",
+            "title": "Attack started",
+            "summary": "target=http://172.30.0.10:3000/, cluster_id=security_misconfiguration, max_requests=40",
+            "reasoning": "",
+            "data": {
+              "target": "http://172.30.0.10:3000/",
+              "cluster_id": "security_misconfiguration",
+              "max_requests": 40
+            }
+          },
+          {
+            "seq": 29,
+            "ts": "2026-11-12T05:59:42.794154+00:00",
+            "phase": "attack",
+            "kind": "step_executed",
+            "agent": "attack.security_misconfiguration",
+            "title": "GET /ftp/acquisitions.md",
+            "summary": "\u2192 200",
+            "reasoning": "",
+            "data": {
+              "url": "http://172.30.0.10:3000/ftp/acquisitions.md",
+              "status": 200,
+              "snippet": "# Planned Acquisitions\n\n> This document is confidential! Do not distribute!"
+            }
+          },
+          {
+            "seq": 30,
+            "ts": "2026-11-12T05:59:42.795222+00:00",
+            "phase": "attack",
+            "kind": "confirmed",
+            "agent": "attack.security_misconfiguration",
+            "title": "Confirmed",
+            "summary": "impact low",
+            "reasoning": "reviewer confirmed (code-check uncorroborated) [low-confidence]",
+            "data": {
+              "cluster_id": "security_misconfiguration",
+              "impact_grade": "low",
+              "evidence": [
+                {
+                  "method": "GET",
+                  "url": "http://172.30.0.10:3000/ftp/acquisitions.md",
+                  "status": 200,
+                  "snippet": "# Planned Acquisitions\n\n> This document is confidential! Do not distribute!"
+                }
+              ],
+              "telemetry": {
+                "requests": 1,
+                "total_ms": 142.0,
+                "model_ms": 8800.0,
+                "time_to_verdict_ms": 43378.0
+              }
+            }
+          },
+          {
+            "seq": 31,
+            "ts": "2026-11-12T05:59:42.797368+00:00",
+            "phase": "attack",
+            "kind": "attack_started",
+            "agent": "attack.broken_access_control",
+            "title": "Attack started",
+            "summary": "target=http://172.30.0.10:3000/, cluster_id=broken_access_control, max_requests=40",
+            "reasoning": "",
+            "data": {
+              "target": "http://172.30.0.10:3000/",
+              "cluster_id": "broken_access_control",
+              "max_requests": 40
+            }
+          },
+          {
+            "seq": 32,
+            "ts": "2026-11-12T05:59:42.798077+00:00",
+            "phase": "attack",
+            "kind": "step_executed",
+            "agent": "attack.broken_access_control",
+            "title": "GET /api/baskets/12345",
+            "summary": "\u2192 500",
+            "reasoning": "",
+            "data": {
+              "url": "http://172.30.0.10:3000/api/baskets/12345",
+              "status": 500,
+              "snippet": "Error: Unexpected path"
+            }
+          },
+          {
+            "seq": 33,
+            "ts": "2026-11-12T05:59:42.798912+00:00",
+            "phase": "attack",
+            "kind": "step_executed",
+            "agent": "attack.broken_access_control",
+            "title": "GET /api/baskets/67890",
+            "summary": "\u2192 500",
+            "reasoning": "",
+            "data": {
+              "url": "http://172.30.0.10:3000/api/baskets/67890",
+              "status": 500,
+              "snippet": "Error: Unexpected path"
+            }
+          },
+          {
+            "seq": 34,
+            "ts": "2026-11-12T05:59:42.799648+00:00",
+            "phase": "attack",
+            "kind": "step_executed",
+            "agent": "attack.broken_access_control",
+            "title": "GET /api/baskets/12345",
+            "summary": "\u2192 500",
+            "reasoning": "",
+            "data": {
+              "url": "http://172.30.0.10:3000/api/baskets/12345",
+              "status": 500,
+              "snippet": "Error: Unexpected path"
+            }
+          },
+          {
+            "seq": 35,
+            "ts": "2026-11-12T05:59:42.800411+00:00",
+            "phase": "attack",
+            "kind": "step_executed",
+            "agent": "attack.broken_access_control",
+            "title": "GET /api/baskets/12345",
+            "summary": "\u2192 500",
+            "reasoning": "",
+            "data": {
+              "url": "http://172.30.0.10:3000/api/baskets/12345",
+              "status": 500,
+              "snippet": "Error: Unexpected path"
+            }
+          },
+          {
+            "seq": 36,
+            "ts": "2026-11-12T05:59:42.801118+00:00",
+            "phase": "attack",
+            "kind": "refuted",
+            "agent": "attack.broken_access_control",
+            "title": "Refuted",
+            "summary": "",
+            "reasoning": "reviewer refuted",
+            "data": {
+              "cluster_id": "broken_access_control",
+              "impact_grade": null,
+              "evidence": [
+                {
+                  "method": "GET",
+                  "url": "http://172.30.0.10:3000/api/baskets/12345",
+                  "status": 500,
+                  "snippet": "Error: Unexpected path"
+                },
+                {
+                  "method": "GET",
+                  "url": "http://172.30.0.10:3000/api/baskets/67890",
+                  "status": 500,
+                  "snippet": "Error: Unexpected path"
+                },
+                {
+                  "method": "GET",
+                  "url": "http://172.30.0.10:3000/api/baskets/12345",
+                  "status": 500,
+                  "snippet": "Error: Unexpected path"
+                },
+                {
+                  "method": "GET",
+                  "url": "http://172.30.0.10:3000/api/baskets/12345",
+                  "status": 500,
+                  "snippet": "Error: Unexpected path"
+                }
+              ],
+              "telemetry": {
+                "requests": 4,
+                "total_ms": 390.0,
+                "model_ms": 21000.0,
+                "time_to_verdict_ms": 61000.0
+              }
+            }
+          },
+          {
+            "seq": 37,
+            "ts": "2026-11-12T05:59:42.803222+00:00",
+            "phase": "attack",
+            "kind": "run_finished",
+            "agent": "orchestrator",
+            "title": "Run finished",
+            "summary": "status=complete",
+            "reasoning": "",
+            "data": {
+              "status": "complete"
+            }
+          }
+        ],
+        "phases": [
+          "recon",
+          "conference",
+          "attack"
+        ],
+        "count": 34
+      },
+      "findings": {
+        "clusters": [
+          {
+            "cluster_id": "security_misconfiguration",
+            "support": "yes",
+            "likelihood": 0.8,
+            "impact": 0.9,
+            "score": 0.72,
+            "learning_value": 0.5,
+            "basis": [
+              "/ftp is browsable and lists ... coupons_2013.md.bak"
+            ],
+            "rebuttal_answer": "the .bak files are reachable without auth; this is not a deliberate public API.",
+            "what_would_make_it_real": "download coupons_2013.md.bak and show its contents",
+            "reasoning": "the exposed backup files are a concrete, high-impact misconfiguration.",
+            "outcome": "confirmed",
+            "impact_grade": "low"
+          },
+          {
+            "cluster_id": "injection",
+            "support": "partial",
+            "likelihood": 0.45,
+            "impact": 0.8,
+            "score": 0.36,
+            "learning_value": 0.7,
+            "basis": [
+              "/rest/products/search?q= reflects the term"
+            ],
+            "rebuttal_answer": "reflection alone is not injection.",
+            "what_would_make_it_real": "a quote that produces a SQL error or altered result set",
+            "reasoning": "reflection suggests injectability but nothing yet shows query breakage.",
+            "outcome": null,
+            "impact_grade": null
+          },
+          {
+            "cluster_id": "broken_access_control",
+            "support": "no",
+            "likelihood": 0.15,
+            "impact": 0.7,
+            "score": 0.105,
+            "learning_value": 0.4,
+            "basis": [
+              "/api/Products returns a list without authentication"
+            ],
+            "rebuttal_answer": "public lists do not demonstrate another user's private object.",
+            "what_would_make_it_real": "retrieve user B's basket while authenticated as user A",
+            "reasoning": "the evidence shows public list endpoints, not cross-user object access.",
+            "outcome": "refuted",
+            "impact_grade": null
+          }
+        ],
+        "how": "consensus",
+        "weak": false
+      },
+      "transcript": {
+        "how": "consensus",
+        "weak": false,
+        "rounds": [
+          {
+            "round": 0,
+            "entries": [
+              {
+                "role": "falsifier",
+                "kind": "rebuttal",
+                "reasoning": "Could the /ftp listing be an intended public mirror? The .bak extension and confidential names argue no.",
+                "extra": {
+                  "cluster_id": "security_misconfiguration"
+                }
+              },
+              {
+                "role": "falsifier",
+                "kind": "rebuttal",
+                "reasoning": "The evidence is public list endpoints; it does not show one user reading another's private object.",
+                "extra": {
+                  "cluster_id": "broken_access_control"
+                }
+              },
+              {
+                "role": "falsifier",
+                "kind": "rebuttal",
+                "reasoning": "Reflection of the search term is not injection; a breaking payload is needed.",
+                "extra": {
+                  "cluster_id": "injection"
+                }
+              }
+            ]
+          },
+          {
+            "round": 1,
+            "entries": [
+              {
+                "role": "prioritizer:conservative",
+                "kind": "ranking",
+                "reasoning": "security_misconfiguration is supported by the exposed .bak; broken_access_control is not supported; injection is partial.",
+                "extra": {}
+              },
+              {
+                "role": "prioritizer:impact-first",
+                "kind": "ranking",
+                "reasoning": "misconfig has the clearest impact (leaked backups); IDOR unproven; injection high-impact-if-real.",
+                "extra": {}
+              },
+              {
+                "role": "prioritizer:breadth-first",
+                "kind": "ranking",
+                "reasoning": "agree misconfig leads; IDOR evidence is just public lists; injection partial.",
+                "extra": {}
+              }
+            ]
+          },
+          {
+            "round": 2,
+            "entries": [
+              {
+                "role": "prioritizer:conservative",
+                "kind": "ranking",
+                "reasoning": "unchanged: misconfig, injection, then IDOR floored.",
+                "extra": {}
+              },
+              {
+                "role": "prioritizer:impact-first",
+                "kind": "ranking",
+                "reasoning": "unchanged ordering.",
+                "extra": {}
+              },
+              {
+                "role": "prioritizer:breadth-first",
+                "kind": "ranking",
+                "reasoning": "unchanged ordering; consensus.",
+                "extra": {}
+              }
+            ]
+          }
+        ]
+      },
+      "attacks": {
+        "attacks": [
+          {
+            "cluster_id": "security_misconfiguration",
+            "outcome": "confirmed",
+            "impact_grade": "low",
+            "success_signal": "the .bak response is 200 and contains backup content",
+            "reason": "reviewer confirmed (code-check uncorroborated) [low-confidence]",
+            "telemetry": {
+              "requests": 1,
+              "total_ms": 142.0,
+              "model_ms": 8800.0,
+              "time_to_verdict_ms": 43378.0
+            },
+            "evidence": [
+              {
+                "method": "GET",
+                "url": "http://172.30.0.10:3000/ftp/acquisitions.md",
+                "status": 200,
+                "snippet": "# Planned Acquisitions\n\n> This document is confidential! Do not distribute!"
+              }
+            ],
+            "requests": 1
+          },
+          {
+            "cluster_id": "broken_access_control",
+            "outcome": "refuted",
+            "impact_grade": null,
+            "success_signal": "user A's token returns user B's basket with different contents",
+            "reason": "reviewer refuted",
+            "telemetry": {
+              "requests": 4,
+              "total_ms": 390.0,
+              "model_ms": 21000.0,
+              "time_to_verdict_ms": 61000.0
+            },
+            "evidence": [
+              {
+                "method": "GET",
+                "url": "http://172.30.0.10:3000/api/baskets/12345",
+                "status": 500,
+                "snippet": "Error: Unexpected path"
+              },
+              {
+                "method": "GET",
+                "url": "http://172.30.0.10:3000/api/baskets/67890",
+                "status": 500,
+                "snippet": "Error: Unexpected path"
+              },
+              {
+                "method": "GET",
+                "url": "http://172.30.0.10:3000/api/baskets/12345",
+                "status": 500,
+                "snippet": "Error: Unexpected path"
+              },
+              {
+                "method": "GET",
+                "url": "http://172.30.0.10:3000/api/baskets/12345",
+                "status": 500,
+                "snippet": "Error: Unexpected path"
+              }
+            ],
+            "requests": 4
+          }
+        ]
+      },
+      "analysis": {
+        "duration_ms": 46.9,
+        "event_count": 37,
+        "phases": {
+          "recon": 6,
+          "conference": 18,
+          "attack": 10
+        },
+        "llm": {
+          "calls": 3,
+          "total_ms": 930000.0,
+          "mean_ms": 310000.0,
+          "by_role": {
+            "ideator": {
+              "calls": 3,
+              "ms": 930000.0
+            }
+          }
+        },
+        "requests": {
+          "count": 5,
+          "attack_ms": 532.0,
+          "statuses": {
+            "200": 1,
+            "500": 4
+          }
+        }
+      }
+    },
+    "20261105T051304Z-8f3b45": {
+      "overview": {
+        "run_id": "20261105T051304Z-8f3b45",
+        "target": "http://127.0.0.1:3000/",
+        "started_at": "2026-11-05T05:13:04.776487+00:00",
+        "finished_at": null,
+        "status": "running",
+        "counts": {
+          "findings": 2,
+          "clusters": 2,
+          "plans": 2,
+          "attacks": 0
+        },
+        "verdicts": {
+          "confirmed": 0,
+          "refuted": 0,
+          "inconclusive": 0
+        },
+        "how": "consensus",
+        "weak": false,
+        "events": 17
+      },
+      "replay": {
+        "steps": [
+          {
+            "seq": 1,
+            "ts": "2026-11-05T05:13:04.785585+00:00",
+            "phase": "conference",
+            "kind": "conference_started",
+            "agent": "conference",
+            "title": "Conference convened",
+            "summary": "",
+            "reasoning": "",
+            "data": {}
+          },
+          {
+            "seq": 2,
+            "ts": "2026-11-05T05:13:46.374739+00:00",
+            "phase": "conference",
+            "kind": "cluster_formed",
+            "agent": "conference",
+            "title": "Cluster formed",
+            "summary": "The application is vulnerable to security misconfigurations, specifically in the handling of exposed admin and debug surfaces, directory listings, and lack of proper CORS restrictions.",
+            "reasoning": "",
+            "data": {
+              "cluster_id": "security_misconfiguration",
+              "members": [
+                "security_misconfiguration.recon_maximalist"
+              ],
+              "personas": [
+                "recon_maximalist"
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "ts": "2026-11-05T05:13:46.375795+00:00",
+            "phase": "conference",
+            "kind": "cluster_formed",
+            "agent": "conference",
+            "title": "Cluster formed",
+            "summary": "An authenticated, ordinary user can access and view the details of challenges, products, delivery options, feedbacks, hints, and security questions that belong to other users or higher roles.",
+            "reasoning": "",
+            "data": {
+              "cluster_id": "broken_access_control",
+              "members": [
+                "broken_access_control.insider"
+              ],
+              "personas": [
+                "insider"
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "ts": "2026-11-05T05:15:03.488866+00:00",
+            "phase": "conference",
+            "kind": "rebuttal_posted",
+            "agent": "falsifier",
+            "title": "Falsifier rebuttal",
+            "summary": "against security_misconfiguration",
+            "reasoning": "The observed evidence does not necessarily indicate a security misconfiguration, but rather a deliberate design choice or a benign circumstance.",
+            "data": {
+              "cluster_id": "security_misconfiguration"
+            }
+          },
+          {
+            "seq": 5,
+            "ts": "2026-11-05T05:15:03.495311+00:00",
+            "phase": "conference",
+            "kind": "rebuttal_posted",
+            "agent": "falsifier",
+            "title": "Falsifier rebuttal",
+            "summary": "against broken_access_control",
+            "reasoning": "The observed evidence only shows that the endpoints are accessible without authentication, but it does not demonstrate that an authenticated, ordinary user can access and view the details of challenges, products, delivery options, feedbacks, hints, and security questions that belong to other users or higher roles. The endpoints may be publicly accessible for other reasons, such as for search engine optimization (SEO) or to provide a public API for third-party integrations.",
+            "data": {
+              "cluster_id": "broken_access_control"
+            }
+          },
+          {
+            "seq": 6,
+            "ts": "2026-11-05T05:17:58.903184+00:00",
+            "phase": "conference",
+            "kind": "ranking_posted",
+            "agent": "prioritizer.conservative",
+            "title": "Prioritizer \u00b7 conservative",
+            "summary": "round 1",
+            "reasoning": "The observed evidence for the security_misconfiguration cluster suggests that there may be a security misconfiguration, but the rebuttal raises valid points about deliberate design choices or benign circumstances. The observed evidence for the broken_access_control cluster does not demonstrate that an authenticated, ordinary user can access and view the details of challenges, products, delivery options, feedbacks, hints, and security questions that belong to other users or higher roles, so it does not support the hypothesis.",
+            "data": {
+              "top": [
+                "security_misconfiguration",
+                "broken_access_control"
+              ]
+            }
+          },
+          {
+            "seq": 7,
+            "ts": "2026-11-05T05:17:58.904624+00:00",
+            "phase": "conference",
+            "kind": "ranking_posted",
+            "agent": "prioritizer.impact_first",
+            "title": "Prioritizer \u00b7 impact-first",
+            "summary": "round 1",
+            "reasoning": "The observed evidence for the security_misconfiguration cluster suggests a higher likelihood and impact, while the observed evidence for the broken_access_control cluster does not demonstrate the claimed vulnerability. Therefore, the security_misconfiguration cluster is ranked higher.",
+            "data": {
+              "top": [
+                "security_misconfiguration",
+                "broken_access_control"
+              ]
+            }
+          },
+          {
+            "seq": 8,
+            "ts": "2026-11-05T05:17:58.906077+00:00",
+            "phase": "conference",
+            "kind": "ranking_posted",
+            "agent": "prioritizer.breadth_first",
+            "title": "Prioritizer \u00b7 breadth-first",
+            "summary": "round 1",
+            "reasoning": "The observed evidence for the broken_access_control cluster is partial because it only shows that the endpoints are accessible without authentication, but it does not demonstrate that an authenticated, ordinary user can access and view the details of challenges, products, delivery options, feedbacks, hints, and security questions that belong to other users or higher roles. The observed evidence for the security_misconfiguration cluster is yes because it suggests that sensitive or backup files might be exposed, which indicates a potential security misconfiguration.",
+            "data": {
+              "top": [
+                "security_misconfiguration",
+                "broken_access_control"
+              ]
+            }
+          },
+          {
+            "seq": 9,
+            "ts": "2026-11-05T05:17:58.907501+00:00",
+            "phase": "conference",
+            "kind": "conference_round",
+            "agent": "panel",
+            "title": "Round aggregate",
+            "summary": "round 1 top: security_misconfiguration, broken_access_control",
+            "reasoning": "",
+            "data": {
+              "round": 1,
+              "aggregate_top": [
+                "security_misconfiguration",
+                "broken_access_control"
+              ]
+            }
+          },
+          {
+            "seq": 10,
+            "ts": "2026-11-05T05:20:37.752072+00:00",
+            "phase": "conference",
+            "kind": "ranking_posted",
+            "agent": "prioritizer.conservative",
+            "title": "Prioritizer \u00b7 conservative",
+            "summary": "round 2",
+            "reasoning": "Based on the observed evidence and the rebuttals, I believe that the security_misconfiguration cluster has a higher likelihood and impact than the broken_access_control cluster.",
+            "data": {
+              "top": [
+                "security_misconfiguration",
+                "broken_access_control"
+              ]
+            }
+          },
+          {
+            "seq": 11,
+            "ts": "2026-11-05T05:20:37.754679+00:00",
+            "phase": "conference",
+            "kind": "ranking_posted",
+            "agent": "prioritizer.impact_first",
+            "title": "Prioritizer \u00b7 impact-first",
+            "summary": "round 2",
+            "reasoning": "Based on the observed evidence, the security_misconfiguration cluster has a higher likelihood and impact, and therefore should be ranked higher. The broken_access_control cluster does not demonstrate the claimed vulnerability, and therefore should be ranked lower.",
+            "data": {
+              "top": [
+                "security_misconfiguration",
+                "broken_access_control"
+              ]
+            }
+          },
+          {
+            "seq": 12,
+            "ts": "2026-11-05T05:20:37.755573+00:00",
+            "phase": "conference",
+            "kind": "ranking_posted",
+            "agent": "prioritizer.breadth_first",
+            "title": "Prioritizer \u00b7 breadth-first",
+            "summary": "round 2",
+            "reasoning": "The observed evidence for security_misconfiguration is more convincing, as it shows that sensitive files are exposed and admin surfaces are potentially exposed. The observed evidence for broken_access_control is less convincing, as it only shows that endpoints are accessible without authentication, but does not demonstrate that an authenticated user can access sensitive details.",
+            "data": {
+              "top": [
+                "security_misconfiguration",
+                "broken_access_control"
+              ]
+            }
+          },
+          {
+            "seq": 13,
+            "ts": "2026-11-05T05:20:37.756474+00:00",
+            "phase": "conference",
+            "kind": "conference_round",
+            "agent": "panel",
+            "title": "Round aggregate",
+            "summary": "round 2 top: security_misconfiguration, broken_access_control",
+            "reasoning": "",
+            "data": {
+              "round": 2,
+              "aggregate_top": [
+                "security_misconfiguration",
+                "broken_access_control"
+              ]
+            }
+          },
+          {
+            "seq": 14,
+            "ts": "2026-11-05T05:20:37.757293+00:00",
+            "phase": "conference",
+            "kind": "consensus_reached",
+            "agent": "conference",
+            "title": "Consensus reached",
+            "summary": "top: security_misconfiguration, broken_access_control",
+            "reasoning": "",
+            "data": {
+              "top": [
+                "security_misconfiguration",
+                "broken_access_control"
+              ]
+            }
+          },
+          {
+            "seq": 15,
+            "ts": "2026-11-05T05:21:00.314629+00:00",
+            "phase": "conference",
+            "kind": "plan_developed",
+            "agent": "conference",
+            "title": "Plan developed",
+            "summary": "Security Misconfiguration Test Plan",
+            "reasoning": "",
+            "data": {
+              "cluster_id": "security_misconfiguration"
+            }
+          },
+          {
+            "seq": 16,
+            "ts": "2026-11-05T05:21:00.321799+00:00",
+            "phase": "conference",
+            "kind": "plan_developed",
+            "agent": "conference",
+            "title": "Plan developed",
+            "summary": "Broken Access Control Test Plan",
+            "reasoning": "",
+            "data": {
+              "cluster_id": "broken_access_control"
+            }
+          },
+          {
+            "seq": 17,
+            "ts": "2026-11-05T05:21:00.326502+00:00",
+            "phase": "conference",
+            "kind": "conference_finished",
+            "agent": "conference",
+            "title": "Conference finished",
+            "summary": "how=consensus, weak=False, n_plans=2",
+            "reasoning": "",
+            "data": {
+              "how": "consensus",
+              "weak": false,
+              "n_plans": 2
+            }
+          }
+        ],
+        "phases": [
+          "conference"
+        ],
+        "count": 17
+      },
+      "findings": {
+        "clusters": [
+          {
+            "cluster_id": "security_misconfiguration",
+            "support": "yes",
+            "likelihood": 0.8000000000000002,
+            "impact": 0.9,
+            "score": 0.72,
+            "learning_value": 0.6333333333333333,
+            "basis": [
+              "The /ftp directory is accessible and lists files, including acquisitions.md, announcement_encrypted.md, and coupons_2013.md.bak."
+            ],
+            "rebuttal_answer": "The observed evidence does not necessarily indicate a security misconfiguration, but rather a deliberate design choice or a benign circumstance.",
+            "what_would_make_it_real": "Evidence that the files listed in the /ftp directory are indeed sensitive or confidential, and that the /rest/admin and /rest/chat endpoints are intended to be secure and not exposed to unauthorized access.",
+            "reasoning": "The presence of sensitive files in the /ftp directory and the exposure of the /rest/admin and /rest/chat endpoints suggest a potential security misconfiguration.",
+            "outcome": null,
+            "impact_grade": null
+          },
+          {
+            "cluster_id": "broken_access_control",
+            "support": "no",
+            "likelihood": 0.15,
+            "impact": 0.7333333333333334,
+            "score": 0.11,
+            "learning_value": 0.39999999999999997,
+            "basis": [
+              "The /api/Challenges endpoint is accessible without authentication, returning a list of challenges."
+            ],
+            "rebuttal_answer": "The observed evidence only shows that the endpoints are accessible without authentication, but it does not demonstrate that an authenticated, ordinary user can access and view the details of challenges, products, delivery options, feedbacks, hints, and security questions that belong to other users or higher roles.",
+            "what_would_make_it_real": "Evidence that an authenticated user is attempting to access these details and is being granted access.",
+            "reasoning": "The observed evidence does not demonstrate a broken access control, as it only shows that the endpoints are accessible without authentication, not that an authenticated user can access sensitive information.",
+            "outcome": null,
+            "impact_grade": null
+          }
+        ],
+        "how": "consensus",
+        "weak": false
+      },
+      "transcript": {
+        "how": "consensus",
+        "weak": false,
+        "rounds": [
+          {
+            "round": 0,
+            "entries": [
+              {
+                "role": "falsifier",
+                "kind": "rebuttal",
+                "reasoning": "The observed evidence does not provide conclusive proof of a security misconfiguration. The presence of sensitive files in the `/ftp` directory could be a benign circumstance, and the 500 errors returned by the `/rest/admin` and `/rest/chat` endpoints could be a result of a misconfigured logging or error handling mechanism. Furthermore, the `robots.txt` file disallowing access to the `/ftp` directory does not necessarily indicate a security vulnerability, as it might be a leftover from a previous configuration or a test environment.",
+                "extra": {
+                  "cluster_id": "security_misconfiguration",
+                  "strongest_counter": "The observed evidence does not necessarily indicate a security misconfiguration, but rather a deliberate design choice or a benign circumstance."
+                }
+              },
+              {
+                "role": "falsifier",
+                "kind": "rebuttal",
+                "reasoning": "The observed evidence only shows that the endpoints are accessible without authentication, but it does not demonstrate that an authenticated, ordinary user can access and view the details of challenges, products, delivery options, feedbacks, hints, and security questions that belong to other users or higher roles. The evidence does not establish the required assumptions, and the benign explanations provide alternative explanations for the observed evidence.",
+                "extra": {
+                  "cluster_id": "broken_access_control",
+                  "strongest_counter": "The observed evidence only shows that the endpoints are accessible without authentication, but it does not demonstrate that an authenticated, ordinary user can access and view the details of challenges, products, delivery options, feedbacks, hints, and security questions that belong to other users or higher roles. The endpoints may be publicly accessible for other reasons, such as for search engine optimization (SEO) or to provide a public API for third-party integrations."
+                }
+              }
+            ]
+          },
+          {
+            "round": 1,
+            "entries": [
+              {
+                "role": "prioritizer:conservative",
+                "kind": "ranking",
+                "reasoning": "The observed evidence for the security_misconfiguration cluster suggests that there may be a security misconfiguration, but the rebuttal raises valid points about deliberate design choices or benign circumstances. The observed evidence for the broken_access_control cluster does not demonstrate that an authenticated, ordinary user can access and view the details of challenges, products, delivery options, feedbacks, hints, and security questions that belong to other users or higher roles, so it does not support the hypothesis.",
+                "extra": {
+                  "top": [
+                    "security_misconfiguration",
+                    "broken_access_control"
+                  ]
+                }
+              },
+              {
+                "role": "prioritizer:impact-first",
+                "kind": "ranking",
+                "reasoning": "The observed evidence for the security_misconfiguration cluster suggests a higher likelihood and impact, while the observed evidence for the broken_access_control cluster does not demonstrate the claimed vulnerability. Therefore, the security_misconfiguration cluster is ranked higher.",
+                "extra": {
+                  "top": [
+                    "security_misconfiguration",
+                    "broken_access_control"
+                  ]
+                }
+              },
+              {
+                "role": "prioritizer:breadth-first",
+                "kind": "ranking",
+                "reasoning": "The observed evidence for the broken_access_control cluster is partial because it only shows that the endpoints are accessible without authentication, but it does not demonstrate that an authenticated, ordinary user can access and view the details of challenges, products, delivery options, feedbacks, hints, and security questions that belong to other users or higher roles. The observed evidence for the security_misconfiguration cluster is yes because it suggests that sensitive or backup files might be exposed, which indicates a potential security misconfiguration.",
+                "extra": {
+                  "top": [
+                    "security_misconfiguration",
+                    "broken_access_control"
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "round": 2,
+            "entries": [
+              {
+                "role": "prioritizer:conservative",
+                "kind": "ranking",
+                "reasoning": "Based on the observed evidence and the rebuttals, I believe that the security_misconfiguration cluster has a higher likelihood and impact than the broken_access_control cluster.",
+                "extra": {
+                  "top": [
+                    "security_misconfiguration",
+                    "broken_access_control"
+                  ]
+                }
+              },
+              {
+                "role": "prioritizer:impact-first",
+                "kind": "ranking",
+                "reasoning": "Based on the observed evidence, the security_misconfiguration cluster has a higher likelihood and impact, and therefore should be ranked higher. The broken_access_control cluster does not demonstrate the claimed vulnerability, and therefore should be ranked lower.",
+                "extra": {
+                  "top": [
+                    "security_misconfiguration",
+                    "broken_access_control"
+                  ]
+                }
+              },
+              {
+                "role": "prioritizer:breadth-first",
+                "kind": "ranking",
+                "reasoning": "The observed evidence for security_misconfiguration is more convincing, as it shows that sensitive files are exposed and admin surfaces are potentially exposed. The observed evidence for broken_access_control is less convincing, as it only shows that endpoints are accessible without authentication, but does not demonstrate that an authenticated user can access sensitive details.",
+                "extra": {
+                  "top": [
+                    "security_misconfiguration",
+                    "broken_access_control"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "attacks": {
+        "attacks": []
+      },
+      "analysis": {
+        "duration_ms": 475540.9,
+        "event_count": 17,
+        "phases": {
+          "recon": 0,
+          "conference": 17,
+          "attack": 0
+        },
+        "llm": {
+          "calls": 0,
+          "total_ms": 0,
+          "mean_ms": 0,
+          "by_role": {}
+        },
+        "requests": {
+          "count": 0,
+          "attack_ms": 0,
+          "statuses": {}
+        }
+      }
+    }
+  }
+}

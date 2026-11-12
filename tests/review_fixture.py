@@ -180,30 +180,42 @@ async def build_minimal(data_dir) -> str:
         await store.close()
 
 
+def _bundle_for(rd, run_id: str) -> dict:
+    from bugginbaby.review import views
+    run = rd.run(run_id)
+    events, reports = rd.events(run_id), rd.reports(run_id)
+    return {"overview": views.run_overview(run, events, reports), "replay": views.replay(events, reports),
+            "findings": views.findings_board(reports), "transcript": views.transcript(reports),
+            "attacks": views.attacks_log(reports), "analysis": views.analysis(events, reports)}
+
+
 def dump_frontend_fixtures(out_dir: Path) -> None:
-    """Build a fixture in a temp store, shape it through views, and write the JSON the frontend loads."""
+    """Build fixtures and write the multi-run index the frontend loads: a run list + a per-run bundle
+    each (the exact shape the held server will serve at /api/run/<id>). Includes the synthetic full run
+    and, when present, the real data/ store's runs — so the run browser is exercised with >1 run."""
     import tempfile
     from bugginbaby.review.data import ReviewData
-    from bugginbaby.review import views
 
     tmp = Path(tempfile.mkdtemp())
-    run_id = asyncio.run(build_fixture(tmp))
+    asyncio.run(build_fixture(tmp))
+    runs, bundles, targets = [], {}, {}
+    sources = [tmp]
+    real = Path("data")
+    if (real / "bugginbaby.db").exists():
+        sources.append(real)
+    for src in sources:
+        with ReviewData(src) as rd:
+            for t in rd.targets():
+                targets[t["target"]] = t
+                for r in rd.runs(t["target"]):
+                    runs.append(r)
+                    bundles[r["run_id"]] = _bundle_for(rd, r["run_id"])
+    runs.sort(key=lambda r: r.get("started_at", ""), reverse=True)
+    index = {"targets": sorted(targets.values(), key=lambda t: t.get("last_run_at", ""), reverse=True),
+             "runs": runs, "bundles": bundles}
     out_dir.mkdir(parents=True, exist_ok=True)
-    with ReviewData(tmp) as rd:
-        run = rd.run(run_id)
-        events, reports = rd.events(run_id), rd.reports(run_id)
-        bundle = {
-            "targets": rd.targets(),
-            "runs": rd.runs(TARGET),
-            "overview": views.run_overview(run, events, reports),
-            "replay": views.replay(events, reports),
-            "findings": views.findings_board(reports),
-            "transcript": views.transcript(reports),
-            "attacks": views.attacks_log(reports),
-            "analysis": views.analysis(events, reports),
-        }
-    (out_dir / "run.json").write_text(json.dumps(bundle, indent=2, default=str), encoding="utf-8")
-    print(f"wrote {out_dir/'run.json'} (run {run_id})")
+    (out_dir / "index.json").write_text(json.dumps(index, indent=2, default=str), encoding="utf-8")
+    print(f"wrote {out_dir/'index.json'} ({len(runs)} run(s), {len(targets)} target(s))")
 
 
 if __name__ == "__main__":

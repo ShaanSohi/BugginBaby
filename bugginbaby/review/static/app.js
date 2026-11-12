@@ -9,39 +9,58 @@ const ms = (v) => v == null ? "—" : v >= 1000 ? (v / 1000).toFixed(v >= 10000 
 const statusClass = (s) => s == null ? "" : "s" + String(s)[0];
 const when = (iso) => { if (!iso) return "—"; try { return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); } catch { return iso; } };
 
-let B = null;          // the run bundle
-let STEPS = [], IDX = 0, PLAYING = null;
+let DATA = null;       // the index: {targets, runs, bundles}
+let B = null;          // the active run's bundle: {overview, replay, findings, transcript, attacks, analysis}
+let CUR_RUN = null, STEPS = [], IDX = 0, PLAYING = null;
+
+// Data source. Tonight both read the bundled index.json; the held server swaps these two bodies
+// for `fetch("/api/targets"|"/api/runs")` and `fetch("/api/run/"+id)` — nothing else changes.
+async function loadIndex() { return (await fetch("fixtures/index.json", { cache: "no-store" })).json(); }
+async function loadRun(id) { return DATA.bundles[id]; }
 
 async function boot() {
   try {
-    B = await (await fetch("fixtures/run.json", { cache: "no-store" })).json();
+    DATA = await loadIndex();
   } catch (e) {
     $(".stage").innerHTML = `<div class="empty">No run data to review yet. Run a pentest, then reopen this page.</div>`;
     return;
   }
-  STEPS = (B.replay && B.replay.steps) || [];
-  renderRail(); renderRunbar();
-  renderReplay(); renderFindings(); renderTranscript(); renderAttacks(); renderAnalysis();
-  wireTabs(); wireKeys();
-  const q = new URLSearchParams(location.search);          // deep-link a view / replay step
+  if (!DATA.runs || !DATA.runs.length) { $(".stage").innerHTML = `<div class="empty">No runs recorded yet.</div>`; return; }
+  renderRail(); wireTabs(); wireKeys();
+  const q = new URLSearchParams(location.search);          // deep-link a run / view / replay step
+  const want = q.get("run");
+  const first = DATA.runs.find((r) => r.run_id === want) || DATA.runs[0];
+  await selectRun(first.run_id);
   if (q.get("step") != null) go(parseInt(q.get("step"), 10) || 0);
   const view = q.get("view");
   show(["replay", "findings", "transcript", "attacks", "analysis"].includes(view) ? view : "replay");
 }
 
+async function selectRun(id) {
+  CUR_RUN = id;
+  B = await loadRun(id);
+  STEPS = (B.replay && B.replay.steps) || [];
+  renderRunbar(); renderReplay(); renderFindings(); renderTranscript(); renderAttacks(); renderAnalysis();
+  [...$("#rail-runs").querySelectorAll(".run")].forEach((n) => n.classList.toggle("on", n.dataset.run === id));
+}
+
 /* ---- run browser ---- */
 function renderRail() {
-  const host = (B.overview && hostOf(B.overview.target)) || "target";
   const wrap = $("#rail-runs"); wrap.innerHTML = "";
-  const head = el("div", "tgt");
-  head.innerHTML = `<span class="host">${esc(host)}</span><span class="n">${(B.runs || []).length} run${(B.runs || []).length === 1 ? "" : "s"}</span>`;
-  wrap.appendChild(head);
-  (B.runs || []).forEach((r, i) => {
-    const b = el("button", "run" + (i === 0 ? " on" : ""));
-    b.innerHTML = `<span class="id">${esc(r.run_id)}</span>
-      <span class="meta"><span class="dot ${esc(r.status || "running")}"></span>${esc(r.status || "running")} · ${when(r.started_at)}</span>`;
-    wrap.appendChild(b); // single-run fixture tonight; selection wiring lands with the server
-  });
+  const byTarget = new Map();
+  DATA.runs.forEach((r) => { if (!byTarget.has(r.target)) byTarget.set(r.target, []); byTarget.get(r.target).push(r); });
+  for (const [target, runs] of byTarget) {
+    const head = el("div", "tgt");
+    head.innerHTML = `<span class="host">${esc(hostOf(target))}</span><span class="n">${runs.length} run${runs.length === 1 ? "" : "s"}</span>`;
+    wrap.appendChild(head);
+    runs.forEach((r) => {
+      const b = el("button", "run"); b.dataset.run = r.run_id;
+      b.innerHTML = `<span class="id">${esc(r.run_id)}</span>
+        <span class="meta"><span class="dot ${esc(r.status || "running")}"></span>${esc(r.status || "running")} · ${when(r.started_at)}</span>`;
+      b.onclick = () => selectRun(r.run_id);
+      wrap.appendChild(b);
+    });
+  }
 }
 
 function renderRunbar() {

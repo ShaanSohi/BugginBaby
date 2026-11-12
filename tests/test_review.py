@@ -1,0 +1,97 @@
+"""Tests for the Review UI read + shaping layer (bugginbaby.review). Builds a complete synthetic
+run via the real Store, reads it back read-only, and asserts the display shapes."""
+import pytest
+
+from bugginbaby.review.data import ReviewData
+from bugginbaby.review import views
+from tests.review_fixture import build_fixture, TARGET
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+async def built(tmp_path):
+    run_id = await build_fixture(tmp_path)
+    return tmp_path, run_id
+
+
+def _read(data_dir, run_id):
+    with ReviewData(data_dir) as rd:
+        return rd, rd.run(run_id), rd.events(run_id), rd.reports(run_id)
+
+
+async def test_data_is_read_only(built):
+    data_dir, run_id = built
+    with ReviewData(data_dir) as rd:
+        import sqlite3
+        with pytest.raises(sqlite3.OperationalError):  # the UI can never mutate the run it reviews
+            rd._conn.execute("INSERT INTO events (run_id, ts, kind, agent, payload) VALUES ('x','x','x','x','{}')")
+
+
+async def test_targets_and_runs(built):
+    data_dir, run_id = built
+    with ReviewData(data_dir) as rd:
+        targets = rd.targets()
+        assert any(t["target"] == TARGET and t["runs"] >= 1 for t in targets)
+        runs = rd.runs(TARGET)
+        assert runs and runs[0]["run_id"] == run_id and runs[0]["status"] == "complete"
+
+
+async def test_replay_is_ordered_telemetry_free_and_enriched(built):
+    data_dir, run_id = built
+    _rd, run, events, reports = _read(data_dir, run_id)
+    rep = views.replay(events, reports)
+    steps = rep["steps"]
+    assert [s["seq"] for s in steps] == sorted(s["seq"] for s in steps)  # ordered
+    assert all(s["kind"] not in ("llm_call", "http_request", "llm_error") for s in steps)  # telemetry filtered
+    assert rep["phases"] == ["recon", "conference", "attack"]
+    # a falsifier rebuttal carries its reasoning; a request frame titles method+path; a verdict carries impact
+    assert any(s["kind"] == "rebuttal_posted" and "private object" in s["reasoning"] for s in steps)
+    assert any(s["kind"] == "step_executed" and s["title"].startswith("GET /ftp") for s in steps)
+    assert any(s["kind"] == "confirmed" and s["data"]["impact_grade"] == "low" for s in steps)
+    # a recon finding frame is enriched from its report
+    assert any(s["kind"] == "report_saved" and s["data"].get("evidence") for s in steps)
+
+
+async def test_findings_board_joins_outcome_and_sorts_by_score(built):
+    data_dir, run_id = built
+    _rd, run, events, reports = _read(data_dir, run_id)
+    board = views.findings_board(reports)["clusters"]
+    scores = [c["score"] for c in board]
+    assert scores == sorted(scores, reverse=True)  # highest priority first
+    smc = next(c for c in board if c["cluster_id"] == "security_misconfiguration")
+    assert smc["support"] == "yes" and smc["outcome"] == "confirmed" and smc["impact_grade"] == "low"
+    idor = next(c for c in board if c["cluster_id"] == "broken_access_control")
+    assert idor["support"] == "no" and idor["outcome"] == "refuted" and idor["score"] <= 0.15 * 0.70 + 1e-9
+    assert idor["learning_value"] is not None  # the separate learning-value tag survives
+
+
+async def test_transcript_grouped_by_round(built):
+    data_dir, run_id = built
+    _rd, run, events, reports = _read(data_dir, run_id)
+    t = views.transcript(reports)
+    assert t["how"] == "consensus"
+    rounds = {r["round"]: r["entries"] for r in t["rounds"]}
+    assert set(rounds) == {0, 1, 2}
+    assert all(e["role"] == "falsifier" for e in rounds[0])  # round 0 is the falsifier's rebuttals
+
+
+async def test_attacks_log_is_target_space(built):
+    data_dir, run_id = built
+    _rd, run, events, reports = _read(data_dir, run_id)
+    atks = views.attacks_log(reports)["attacks"]
+    assert {a["outcome"] for a in atks} == {"confirmed", "refuted"}
+    for a in atks:
+        for ev in a["evidence"]:
+            assert "127.0.0.1" not in ev["url"]  # evidence is target-space, never the loopback gateway
+
+
+async def test_overview_and_analysis(built):
+    data_dir, run_id = built
+    _rd, run, events, reports = _read(data_dir, run_id)
+    ov = views.run_overview(run, events, reports)
+    assert ov["counts"] == {"findings": 3, "clusters": 3, "plans": 2, "attacks": 2}
+    assert ov["verdicts"] == {"confirmed": 1, "refuted": 1, "inconclusive": 0}
+    an = views.analysis(events, reports)
+    assert an["phases"]["recon"] >= 1 and an["phases"]["conference"] >= 1 and an["phases"]["attack"] >= 1
+    assert an["requests"]["count"] >= 5  # the attack steps

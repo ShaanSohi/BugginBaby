@@ -174,10 +174,10 @@ b{font-weight:600}
 .stat .big{font-family:var(--mono);font-size:30px;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.1}
 .stat .lab{color:var(--ink-faint);font-size:12px;margin-top:4px}
 .stat .sub{color:var(--ink-dim);font-size:12.5px;margin-top:10px}
-.barrow{display:flex;align-items:center;gap:10px;margin-top:7px;font-size:12.5px}
-.barrow .k{width:120px;color:var(--ink-dim);font-family:var(--mono);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.barrow .track2{flex:1;height:7px;background:#0d1014;border:1px solid var(--line-soft);border-radius:4px;overflow:hidden}
-.barrow .f2{height:100%;background:linear-gradient(90deg,#394a6e,var(--recon))}
+.barrow{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:12.5px}
+.barrow .k{width:132px;color:var(--ink-dim);font-family:var(--mono);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.barrow .track2{flex:1;height:9px;background:#0b0e12;border:1px solid var(--line);border-radius:5px;overflow:hidden}
+.barrow .f2{height:100%;border-radius:5px;box-shadow:0 0 10px -4px currentColor;filter:brightness(1.15)}
 .barrow .v{width:66px;text-align:right;font-family:var(--mono);color:var(--ink-dim);font-size:12px}
 
 h3.sec{font-size:13px;font-weight:600;color:var(--ink-dim);margin:2px 0 14px}

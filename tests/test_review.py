@@ -4,7 +4,7 @@ import pytest
 
 from bugginbaby.review.data import ReviewData
 from bugginbaby.review import views
-from tests.review_fixture import build_fixture, TARGET
+from tests.review_fixture import build_fixture, build_minimal, TARGET
 
 pytestmark = pytest.mark.anyio
 
@@ -95,3 +95,18 @@ async def test_overview_and_analysis(built):
     an = views.analysis(events, reports)
     assert an["phases"]["recon"] >= 1 and an["phases"]["conference"] >= 1 and an["phases"]["attack"] >= 1
     assert an["requests"]["count"] >= 5  # the attack steps
+
+
+async def test_partial_run_shapes_without_crashing(tmp_path):
+    """An in-progress run (recon only, no Conference/attacks) must shape cleanly to empty states."""
+    run_id = await build_minimal(tmp_path)
+    with ReviewData(tmp_path) as rd:
+        run, events, reports = rd.run(run_id), rd.events(run_id), rd.reports(run_id)
+    assert views.replay(events, reports)["phases"] == ["recon"]
+    assert views.findings_board(reports)["clusters"] == []       # no conference ran
+    assert views.transcript(reports)["rounds"] == []
+    assert views.attacks_log(reports)["attacks"] == []
+    ov = views.run_overview(run, events, reports)
+    assert ov["counts"]["findings"] == 1 and ov["counts"]["attacks"] == 0
+    assert ov["verdicts"] == {"confirmed": 0, "refuted": 0, "inconclusive": 0}
+    views.analysis(events, reports)  # must not raise on a near-empty timeline

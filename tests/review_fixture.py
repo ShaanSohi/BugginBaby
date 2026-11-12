@@ -164,6 +164,22 @@ async def build_fixture(data_dir) -> str:
         await store.close()
 
 
+async def build_minimal(data_dir) -> str:
+    """An in-progress run: recon started with one finding, no Conference, no attacks yet.
+    The UI must review this without crashing (empty states, not errors)."""
+    store = await Store.open(data_dir)
+    try:
+        run_id = await store.start_run(TARGET)
+        await store.event(run_id, "run_started", "orchestrator", target=TARGET)
+        f = FINDINGS[0]
+        agent = f"{f['vuln_class']}.{f['persona']}"
+        await store.save_report(run_id, agent, f)
+        await store.event(run_id, "report_saved", agent, vuln_class=f["vuln_class"], persona=f["persona"])
+        return run_id
+    finally:
+        await store.close()
+
+
 def dump_frontend_fixtures(out_dir: Path) -> None:
     """Build a fixture in a temp store, shape it through views, and write the JSON the frontend loads."""
     import tempfile

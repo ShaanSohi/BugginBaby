@@ -47,6 +47,8 @@ async def test_replay_is_ordered_telemetry_free_and_enriched(built):
     assert rep["phases"] == ["recon", "conference", "attack"]
     # a falsifier rebuttal carries its reasoning; a request frame titles method+path; a verdict carries impact
     assert any(s["kind"] == "rebuttal_posted" and "private object" in s["reasoning"] for s in steps)
+    # a prioritizer ranking frame is enriched with its actual judgment from the transcript
+    assert any(s["kind"] == "ranking_posted" and "supported by the exposed" in s["reasoning"] for s in steps)
     assert any(s["kind"] == "step_executed" and s["title"].startswith("GET /ftp") for s in steps)
     assert any(s["kind"] == "confirmed" and s["data"]["impact_grade"] == "low" for s in steps)
     # a recon finding frame is enriched from its report

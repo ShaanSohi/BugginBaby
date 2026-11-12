@@ -49,7 +49,7 @@ _TITLE = {
 }
 
 
-def _frame(ev: dict, findings_by_agent: dict, attacks_by_cluster: dict) -> dict:
+def _frame(ev: dict, findings_by_agent: dict, attacks_by_cluster: dict, rank_reasoning: dict) -> dict:
     kind, p = ev["kind"], ev.get("payload") or {}
     phase = _PHASE.get(kind, "conference")
     title = _TITLE.get(kind, kind.replace("_", " ").capitalize())
@@ -74,6 +74,7 @@ def _frame(ev: dict, findings_by_agent: dict, attacks_by_cluster: dict) -> dict:
         lean = p.get("leaning", "")
         title = f"Prioritizer · {lean}" if lean else title
         summary = f"round {p.get('round', '?')}"
+        reasoning = rank_reasoning.get((p.get("round"), lean), "")  # the actual judgment, from the transcript
         data = {k: v for k, v in p.items() if k not in ("round", "leaning")}
     elif kind == "conference_round":
         summary = f"round {p.get('round', '?')} top: {', '.join(p.get('aggregate_top', []) or [])}"
@@ -121,10 +122,13 @@ def _path(url: str) -> str:
 def replay(events: list[dict], reports: list[dict]) -> dict:
     """The centerpiece: ordered frames off the event stream, telemetry filtered out, each frame
     enriched with the reasoning/data of the moment it records."""
-    findings, _conf, attacks = split_reports(reports)
+    findings, conf, attacks = split_reports(reports)
     by_agent = {f.get("agent", ""): f for f in findings}
     by_cluster = {a.get("agent", "").split("attack.", 1)[-1]: a for a in attacks}
-    frames = [_frame(ev, by_agent, by_cluster) for ev in events if ev["kind"] not in _TELEMETRY]
+    # each prioritizer's judgment lives in the transcript; key it by (round, leaning) to enrich the ranking frames
+    rank_reasoning = {(e.get("round"), (e.get("role") or "").split(":")[-1]): e.get("reasoning", "")
+                      for e in (conf or {}).get("transcript", []) if e.get("kind") == "ranking"}
+    frames = [_frame(ev, by_agent, by_cluster, rank_reasoning) for ev in events if ev["kind"] not in _TELEMETRY]
     phases = [p for p in ("recon", "conference", "attack") if any(f["phase"] == p for f in frames)]
     return {"steps": frames, "phases": phases, "count": len(frames)}
 

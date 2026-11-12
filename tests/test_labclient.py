@@ -189,10 +189,20 @@ def test_small_body_not_truncated():
     assert r.truncated is False and "Juice Shop" in r.body and r.elapsed_ms >= 0
 
 
-def test_only_get_exists():
-    """Ideators observe; the client offers no write verbs at all (capability absence)."""
+def test_public_surface_is_exactly_the_chokepoint_verbs():
+    """The client's public surface is exactly the network chokepoint: get() (ideators observe),
+    send() (write verbs, scoped to the lab executor by test_ideators_never_reference_send), and
+    close(). Any OTHER public name — a second network path — fails here."""
     public = {n for n in dir(LabClient) if not n.startswith("_")}
-    assert public <= {"get", "close"}, public
+    assert public <= {"get", "send", "close"}, public
+
+
+def test_ideators_never_reference_send():
+    """Write capability is scoped to the lab executor: ideator modules never touch .send."""
+    for name in ("ideator.py", "recon.py", "pool.py"):
+        tree = ast.parse((PKG / name).read_text(encoding="utf-8"))
+        hits = [n for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr == "send"]
+        assert hits == [], f"{name} references .send"
 
 
 # --- structural: the codebase can't silently grow a second network path ----------
@@ -201,8 +211,8 @@ def test_only_get_exists():
 # someone deliberately adds it here. Network-capable imports are confined to one file each.
 COMMON = {
     # stdlib (no network capability)
-    "argparse", "collections", "collections.abc", "contextlib", "dataclasses", "datetime", "enum", "ipaddress",
-    "json", "logging", "os", "pathlib", "re", "secrets", "sqlite3", "sys", "threading", "time",
+    "argparse", "collections", "collections.abc", "contextlib", "dataclasses", "datetime", "enum", "hashlib",
+    "ipaddress", "json", "logging", "os", "pathlib", "re", "secrets", "sqlite3", "sys", "threading", "time",
     "typing", "urllib.parse",
     # third-party (no network capability as used)
     "pydantic", "yaml", "dotenv", "bs4", "frontmatter", "langgraph.graph", "rich.console", "rich.panel",
@@ -213,7 +223,7 @@ PER_FILE = {  # keyed by path RELATIVE TO THE PACKAGE, so a nested file can't bo
     "lab.py": {"subprocess"},      # the docker CLI
     "store.py": {"aiosqlite"},     # the async store
     "resources.py": {"psutil", "pynvml"},  # resource readings for the pool (no network use)
-    **{f: {"asyncio"} for f in ("recon.py", "ideator.py", "pool.py", "conference.py", "__main__.py")},
+    **{f: {"asyncio"} for f in ("recon.py", "ideator.py", "pool.py", "conference.py", "lab_executor.py", "__main__.py")},
 }
 BANNED_CALLS = {"__import__", "exec", "eval", "compile"}
 BANNED_OS = ("system", "popen", "startfile", "exec", "spawn", "posix_spawn", "fork")

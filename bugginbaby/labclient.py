@@ -12,9 +12,14 @@ Per-target (CHAT_REFERENCE §22, carry-forward #1): a client is BOUND to one tar
 time it looks up that target's gateway port independently of the governor's endpoint
 construction (reverse lookup in the live route table) and pins it; every get() must be for the
 bound target and must dial exactly 127.0.0.1:<pinned port>, even when the governor says LAB.
-GET only: ideators observe; write verbs don't exist here (capability absence).
+get() is GET-only and used by the ideators (observe). send() (M5) carries write verbs
+(POST/PUT/DELETE/...) through the SAME containment guards for the lab executor only; it adds a
+verb capability and never relaxes a guard. The one-shot permit generalizes from a bare URL to
+(method, url, body-digest, headers), and _Guard compares it EXACTLY, so a crafted request cannot
+be swapped for a different verb/body/header behind the permit.
 Synchronous by design: async callers use asyncio.to_thread(client.get, url).
 """
+import hashlib
 import threading
 import time
 from dataclasses import dataclass
@@ -62,8 +67,18 @@ def _live_routes(ip, port) -> int | None:
     return gateway_port_for(labnet, ip, port) if labnet else None
 
 
+@dataclass(frozen=True)
+class _Permit:
+    """One request, pinned exactly. _Guard lets a request pass only if its method, url, body
+    digest, and every listed header match — so a crafted request can't be swapped behind it."""
+    method: str
+    url: httpx.URL
+    body_digest: str                              # hashlib.sha256(body or b"").hexdigest()
+    headers: tuple[tuple[str, str], ...]          # caller headers that MUST be present unchanged
+
+
 class _Guard(httpx.BaseTransport):
-    """Sits under the httpx client: only the request authorized by the current get() passes."""
+    """Sits under the httpx client: only the request authorized by the current get()/send() passes."""
     def __init__(self, inner: httpx.BaseTransport, owner: "LabClient"):
         self._inner = inner
         self._owner = owner
@@ -71,8 +86,13 @@ class _Guard(httpx.BaseTransport):
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         permit = self._owner._permit
         self._owner._permit = None  # one-shot, consumed even if this request is refused
-        if permit is None or request.method != "GET" or request.url != permit:
-            raise Refused(f"unauthorized request {request.method} {request.url} (not issued by get())")
+        if (not isinstance(permit, _Permit)
+                or request.method != permit.method
+                or request.url != permit.url
+                or hashlib.sha256(request.read()).hexdigest() != permit.body_digest
+                or any(request.headers.get(k) != v for k, v in permit.headers)):
+            raise Refused(f"unauthorized request {request.method} {request.url} "
+                          f"(not the request permitted by get()/send())")
         return self._inner.handle_request(request)
 
     def close(self) -> None:
@@ -95,7 +115,7 @@ class LabClient:
         self._pinned = pinned
         self._govern = govern
         self._max_bytes = max_bytes
-        self._permit: httpx.URL | None = None
+        self._permit: _Permit | None = None
         self._lock = threading.Lock()
         self._http = httpx.Client(
             transport=_Guard(transport or httpx.HTTPTransport(), self),
@@ -105,6 +125,19 @@ class LabClient:
         )
 
     def get(self, target_url: str) -> LabResponse:
+        """GET only (ideators observe). Unchanged behavior: delegates to the shared pre-flight."""
+        return self._request("GET", target_url)
+
+    def send(self, method: str, target_url: str, *, headers: dict[str, str] | None = None,
+             body: bytes | None = None) -> LabResponse:
+        """Write verbs for the lab executor (POST/PUT/DELETE/...), through the SAME containment
+        guards as get(): per-call governor re-run, loopback-gateway re-check, bound-target check,
+        pinned-port check, one-shot permit, trust_env=False, follow_redirects=False. Adds a verb
+        capability; never relaxes a guard."""
+        return self._request(method, target_url, headers=headers, body=body)
+
+    def _request(self, method: str, target_url: str, *, headers: dict[str, str] | None = None,
+                 body: bytes | None = None) -> LabResponse:
         decision = self._govern(target_url)  # every call, never cached
         if decision.mode is not Mode.LAB or decision.endpoint is None:
             raise Refused(f"governor: {decision.reason}" if decision.mode is not Mode.LAB
@@ -120,12 +153,15 @@ class LabClient:
             raise Refused(f"endpoint {decision.endpoint} is not this target's gateway port {self._pinned}", decision)
 
         with self._lock:
-            self._permit = httpx.URL(decision.endpoint)
+            url = httpx.URL(decision.endpoint)
+            self._permit = _Permit(method, url, hashlib.sha256(body or b"").hexdigest(),
+                                   tuple((headers or {}).items()))
             start = time.perf_counter()
-            status, headers, chunks, size, truncated, error = None, {}, [], 0, False, None
+            status, resp_headers, chunks, size, truncated, error = None, {}, [], 0, False, None
             try:
-                with self._http.stream("GET", self._permit, follow_redirects=False) as r:
-                    status, headers = r.status_code, {k.lower(): v for k, v in r.headers.items()}
+                with self._http.stream(method, url, headers=headers, content=body,
+                                       follow_redirects=False) as r:
+                    status, resp_headers = r.status_code, {k.lower(): v for k, v in r.headers.items()}
                     for chunk in r.iter_bytes():
                         if size + len(chunk) > self._max_bytes:
                             chunks.append(chunk[: self._max_bytes - size])
@@ -141,7 +177,7 @@ class LabClient:
 
         return LabResponse(
             target_url=decision.url or target_url, endpoint=decision.endpoint, status=status,
-            headers=headers, body=b"".join(chunks).decode("utf-8", errors="replace"),
+            headers=resp_headers, body=b"".join(chunks).decode("utf-8", errors="replace"),
             truncated=truncated, elapsed_ms=elapsed_ms, error=error,
         )
 

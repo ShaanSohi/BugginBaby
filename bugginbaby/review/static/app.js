@@ -13,10 +13,18 @@ let DATA = null;       // the index: {targets, runs, bundles}
 let B = null;          // the active run's bundle: {overview, replay, findings, transcript, attacks, analysis}
 let CUR_RUN = null, STEPS = [], IDX = 0, PLAYING = null;
 
-// Data source. Tonight both read the bundled index.json; the held server swaps these two bodies
-// for `fetch("/api/targets"|"/api/runs")` and `fetch("/api/run/"+id)` — nothing else changes.
-async function loadIndex() { return (await fetch("fixtures/index.json", { cache: "no-store" })).json(); }
-async function loadRun(id) { return DATA.bundles[id]; }
+// Data source — the loopback review server. These two bodies are the only seam between the fixture
+// and the live store; the rest of this file is unchanged whichever is behind them.
+async function loadIndex() {
+  const targets = (await (await fetch("/api/targets")).json()).targets || [];
+  const runs = [];
+  for (const t of targets) {
+    const rs = (await (await fetch("/api/runs?target=" + encodeURIComponent(t.target))).json()).runs || [];
+    runs.push(...rs);
+  }
+  return { targets, runs };
+}
+async function loadRun(id) { return (await (await fetch("/api/run/" + encodeURIComponent(id))).json()); }
 
 async function boot() {
   try {

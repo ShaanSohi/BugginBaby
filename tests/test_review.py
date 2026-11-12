@@ -112,3 +112,14 @@ async def test_partial_run_shapes_without_crashing(tmp_path):
     assert ov["counts"]["findings"] == 1 and ov["counts"]["attacks"] == 0
     assert ov["verdicts"] == {"confirmed": 0, "refuted": 0, "inconclusive": 0}
     views.analysis(events, reports)  # must not raise on a near-empty timeline
+
+
+async def test_tui_renders_a_run_without_error(tmp_path):
+    """The TUI stub reuses the view layer and renders a completed run to ASCII-safe markup."""
+    from bugginbaby.review import tui
+    run_id = await build_fixture(tmp_path)
+    with ReviewData(tmp_path) as rd:
+        out = tui.render_run(rd, run_id)
+    assert "security_misconfiguration" in out and "confirmed" in out and "refuted" in out
+    assert out.isascii()  # terminal-safe (no chars that break a cp1252 console)
+    assert tui.main([str(tmp_path)]) == 0 and tui.main([str(tmp_path), run_id]) == 0

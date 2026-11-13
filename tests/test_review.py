@@ -136,3 +136,38 @@ async def test_tui_renders_a_run_without_error(tmp_path):
     assert "security_misconfiguration" in out and "confirmed" in out and "refuted" in out
     assert out.isascii()  # terminal-safe (no chars that break a cp1252 console)
     assert tui.main([str(tmp_path)]) == 0 and tui.main([str(tmp_path), run_id]) == 0
+
+
+async def test_split_reports_classifies_each_kind(built):
+    """split_reports is the classifier everything downstream depends on: findings (carry vuln_class),
+    the one conference report (transcript/ranked), and attack reports (agent 'attack.*')."""
+    data_dir, run_id = built
+    _rd, run, events, reports = _read(data_dir, run_id)
+    findings, conference, attacks = views.split_reports(reports)
+    assert len(findings) == 3 and all(f.get("vuln_class") for f in findings)
+    assert conference is not None and "ranked" in conference and "transcript" in conference
+    assert len(attacks) == 2 and all(a["agent"].startswith("attack.") for a in attacks)
+
+
+async def test_phase_map_covers_emitted_kinds(built):
+    """Every event kind the pipeline emits is either mapped in _PHASE or is known telemetry — so a
+    new event kind can't silently fall through the replay's phase assignment unnoticed."""
+    data_dir, run_id = built
+    _rd, run, events, reports = _read(data_dir, run_id)
+    kinds = {e["kind"] for e in events}
+    uncovered = kinds - set(views._PHASE) - views._TELEMETRY
+    assert uncovered == set(), f"emitted event kinds with no _PHASE entry: {sorted(uncovered)}"
+
+
+async def test_overview_counts_match_reports(built):
+    """run_overview's counts are recomputable from the reports/events — guards the shaping arithmetic
+    beyond the fixture's absolute magic numbers."""
+    data_dir, run_id = built
+    _rd, run, events, reports = _read(data_dir, run_id)
+    findings, conference, attacks = views.split_reports(reports)
+    ov = views.run_overview(run, events, reports)
+    assert ov["counts"]["findings"] == len(findings)
+    assert ov["counts"]["attacks"] == len(attacks)
+    assert ov["counts"]["clusters"] == len((conference or {}).get("ranked", []))
+    assert ov["counts"]["plans"] == len((conference or {}).get("plans", []))
+    assert ov["events"] == len(events)

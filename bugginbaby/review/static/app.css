@@ -23,11 +23,12 @@ b{font-weight:600}
 
 /* --- run browser rail --- */
 .rail{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
-.brand{display:flex;gap:11px;align-items:center;padding:18px 18px 16px;border-bottom:1px solid var(--line-soft)}
-.brand .mark{width:26px;height:26px;border-radius:5px;flex:0 0 auto;
-  background:radial-gradient(circle at 32% 30%,var(--teal),#13807a 70%);box-shadow:0 0 0 1px #0b0e12,0 0 14px -4px var(--teal)}
-.brand b{font-weight:600;letter-spacing:.2px}
-.brand span{display:block;color:var(--ink-faint);font-size:11.5px}
+.brand{display:flex;gap:12px;align-items:center;padding:20px 18px 18px;border-bottom:1px solid var(--line-soft)}
+/* #7 square logo placeholder — plain for now, sized with room for a future real logo */
+.brand .mark{width:34px;height:34px;flex:0 0 auto;background:var(--panel-2);border:1px solid var(--line);
+  box-shadow:inset 0 1px 0 #ffffff0d}
+/* #7 enlarge the wordmark — the clear primary mark; subtitle removed */
+.brand b{font-size:20px;font-weight:700;letter-spacing:-.01em;color:var(--ink)}
 .rail-scroll{overflow:auto;flex:1;padding:8px 0}
 .rail-foot{padding:11px 18px;border-top:1px solid var(--line-soft);color:var(--ink-faint);font-size:11.5px}
 .tgt{padding:12px 18px 5px;color:var(--ink-dim);font-size:12px;display:flex;justify-content:space-between;align-items:baseline}

@@ -123,3 +123,14 @@ async def test_tui_renders_a_run_without_error(tmp_path):
     assert "security_misconfiguration" in out and "confirmed" in out and "refuted" in out
     assert out.isascii()  # terminal-safe (no chars that break a cp1252 console)
     assert tui.main([str(tmp_path)]) == 0 and tui.main([str(tmp_path), run_id]) == 0
+
+
+def test_path_reduces_target_urls_to_their_path():
+    """views._path renders request URLs as target-space paths in the replay/attacks views.
+    It must drop scheme+host, keep the path+query, and never raise on odd inputs."""
+    assert views._path("http://172.30.0.10:3000/ftp/acquisitions.md") == "/ftp/acquisitions.md"
+    assert views._path("http://172.30.0.10:3000/api/baskets?id=1") == "/api/baskets?id=1"
+    assert views._path("http://172.30.0.10:3000/") == "/"
+    assert views._path("http://172.30.0.10:3000") == "/"   # no path -> root, not an IndexError
+    assert views._path("/already/a/path") == "/already/a/path"  # schemeless passes through
+    assert views._path("") == ""

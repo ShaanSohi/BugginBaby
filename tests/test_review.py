@@ -88,6 +88,19 @@ async def test_attacks_log_is_target_space(built):
             assert "127.0.0.1" not in ev["url"]  # evidence is target-space, never the loopback gateway
 
 
+async def test_attacks_evidence_is_target_space(built):
+    """Standing invariant (was a manual smoke): every attack-evidence url points at the target
+    origin and never at the loopback gateway. The review layer must never surface host-space urls."""
+    data_dir, run_id = built
+    _rd, run, events, reports = _read(data_dir, run_id)
+    origin = TARGET.rstrip("/")  # scheme://host:port of the lab target
+    urls = [ev["url"] for a in views.attacks_log(reports)["attacks"] for ev in a["evidence"]]
+    assert urls, "fixture must have attack evidence to check"
+    for u in urls:
+        assert u.startswith(origin), f"evidence url is not target-space: {u}"
+        assert "127.0.0.1" not in u and "localhost" not in u, f"evidence url leaks the loopback gateway: {u}"
+
+
 async def test_overview_and_analysis(built):
     data_dir, run_id = built
     _rd, run, events, reports = _read(data_dir, run_id)

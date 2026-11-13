@@ -303,7 +303,42 @@ function renderFindings() {
   const v = $("#view-findings");
   if (!rows.length) { v.innerHTML = empty("No clusters were ranked for this run."); return; }
   v.innerHTML = `<h3 class="sec">Clusters ranked by likelihood × impact — the Conference's priority call, with the attack-pair's verdict.</h3>
+    ${findingsField(rows)}
     <div class="board">${rows.map(fcard).join("")}</div>`;
+}
+
+// STRETCH (frontend-only): the likelihood×impact priority field. Uses only fields the bundle already
+// carries (likelihood, impact, outcome, score) — no data/views change. Teal stays reserved for the playhead;
+// marks use the verdict palette + shape (filled=confirmed, hollow=refuted, ring=inconclusive, faint=not executed).
+function findingsField(rows) {
+  const pts = rows.filter((c) => c.likelihood != null && c.impact != null);
+  if (!pts.length) return "";
+  const W = 520, H = 320, L = 46, R = 16, T = 16, Bm = 42;
+  const pw = W - L - R, ph = H - T - Bm;
+  const X = (l) => L + l * pw, Y = (i) => T + (1 - i) * ph;
+  const grid = [0, .25, .5, .75, 1];
+  const gx = grid.map((g) => `<line x1="${X(g).toFixed(1)}" y1="${T}" x2="${X(g).toFixed(1)}" y2="${T + ph}" class="ff-grid"/>`).join("");
+  const gy = grid.map((g) => `<line x1="${L}" y1="${Y(g).toFixed(1)}" x2="${L + pw}" y2="${Y(g).toFixed(1)}" class="ff-grid"/>`).join("");
+  const xlab = [0, .5, 1].map((g) => `<text x="${X(g).toFixed(1)}" y="${T + ph + 16}" class="ff-ax" text-anchor="middle">${g}</text>`).join("");
+  const ylab = [0, .5, 1].map((g) => `<text x="${L - 8}" y="${(Y(g) + 3).toFixed(1)}" class="ff-ax" text-anchor="end">${g}</text>`).join("");
+  const marks = pts.map((c) => {
+    const x = X(c.likelihood), y = Y(c.impact), r = 6 + (c.score || 0) * 5;
+    const out = c.outcome || "none";
+    const inner = out === "inconclusive" ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.4" class="ff-dot ff-inconclusive"/>` : "";
+    const right = x > W * 0.6;   // keep long labels inside the viewBox: flip to the left near the right edge
+    const label = `<text x="${((right ? x - r - 5 : x + r + 5)).toFixed(1)}" y="${(y + 3).toFixed(1)}" class="ff-lab" text-anchor="${right ? "end" : "start"}">${esc(c.cluster_id)}</text>`;
+    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" class="ff-mark ff-${out}"><title>${esc(c.cluster_id)} — likelihood ${c.likelihood}, impact ${c.impact}, ${esc(c.outcome || "not executed")}</title></circle>${inner}${label}`;
+  }).join("");
+  return `<div class="ff-wrap">
+    <div class="ff-head"><span>likelihood × impact — priority field (up and to the right = higher priority)</span>
+      <span class="ff-legend"><i class="l-confirmed"></i>confirmed<i class="l-refuted"></i>refuted<i class="l-inconclusive"></i>inconclusive<i class="l-none"></i>not executed</span></div>
+    <svg viewBox="0 0 ${W} ${H}" class="ff-svg" role="img" aria-label="Scatter of clusters by likelihood on x and impact on y, marked by attack outcome">
+      ${gx}${gy}
+      <text x="${(L + pw / 2).toFixed(1)}" y="${H - 4}" class="ff-axttl" text-anchor="middle">likelihood →</text>
+      <text transform="translate(13 ${(T + ph / 2).toFixed(1)}) rotate(-90)" class="ff-axttl" text-anchor="middle">impact ↑</text>
+      ${xlab}${ylab}${marks}
+    </svg>
+  </div>`;
 }
 function fcard(c) {
   const pct = (x) => Math.round((x || 0) * 100);

@@ -47,8 +47,8 @@ b{font-weight:600}
 .chrome::after{content:"";position:absolute;left:0;right:0;bottom:-16px;height:16px;pointer-events:none;
   background:linear-gradient(rgba(14,17,22,.55),rgba(14,17,22,0))}   /* scroll-edge mask, not a hard divider */
 .runbar{display:flex;align-items:center;gap:22px;padding:16px 26px 14px}
-.runbar .t-host{font-family:var(--mono);font-size:16px;color:var(--ink)}
-.runbar .t-sub{color:var(--ink-faint);font-size:12px;margin-top:2px}
+.runbar .t-host{font-family:var(--mono);font-size:16px;color:var(--ink);letter-spacing:-.01em}
+.runbar .t-sub{color:var(--ink-faint);font-size:12px;margin-top:2px;font-variant-numeric:tabular-nums}
 .verdicts{display:flex;gap:7px;margin-left:auto;flex-wrap:wrap}
 .vchip{display:flex;align-items:center;gap:7px;padding:5px 11px 5px 9px;border-radius:999px;border:1px solid var(--line);
   background:var(--panel);font-size:12.5px;color:var(--ink-dim)}
@@ -120,7 +120,7 @@ b{font-weight:600}
 .pill{font-size:11px;padding:3px 9px;border-radius:999px;border:1px solid var(--line);color:var(--ink-dim)}
 .pill.recon{color:#aeb8f2;border-color:#2f3a66} .pill.conference{color:#d8b6ec;border-color:#4a3560}
 .pill.attack{color:#8ee9df;border-color:#1f514c}
-.frame h2{font-size:21px;font-weight:600;margin:3px 0 0;letter-spacing:-.01em}
+.frame h2{font-size:21px;font-weight:600;margin:3px 0 0;letter-spacing:-.02em;line-height:1.1}
 .frame .agent{font-family:var(--mono);font-size:12px;color:var(--ink-faint)}
 .frame .summary{color:var(--ink-dim);margin-top:5px;font-size:14.5px}
 .frame .reasoning{margin-top:16px;font-size:16px;line-height:1.62;color:#dbe3ec;max-width:68ch;
@@ -161,10 +161,10 @@ b{font-weight:600}
 .tag.learn{color:#9db0c4;border-color:#2c3645}
 .fcard .right{border-left:1px solid var(--line-soft);padding-left:18px}
 .meter{margin-top:4px}
-.meter .lab{display:flex;justify-content:space-between;font-size:11.5px;color:var(--ink-faint)}
+.meter .lab{display:flex;justify-content:space-between;font-size:11.5px;color:var(--ink-faint);font-variant-numeric:tabular-nums}
 .meter .bar{height:6px;border-radius:3px;background:#0d1014;border:1px solid var(--line-soft);margin-top:4px;overflow:hidden}
 .meter .fill{height:100%;background:linear-gradient(90deg,#2a567f,var(--teal))}
-.score{font-family:var(--mono);font-size:26px;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:10px}
+.score{font-family:var(--mono);font-size:26px;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:10px;letter-spacing:-.01em}
 .score small{font-size:12px;color:var(--ink-faint);font-family:var(--sans)}
 
 /* --- transcript --- */
@@ -190,7 +190,7 @@ b{font-weight:600}
 /* --- analysis --- */
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 .stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
-.stat .big{font-family:var(--mono);font-size:30px;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.1}
+.stat .big{font-family:var(--mono);font-size:30px;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.1;letter-spacing:-.02em}
 .stat .lab{color:var(--ink-faint);font-size:12px;margin-top:4px}
 .stat .sub{color:var(--ink-dim);font-size:12.5px;margin-top:10px}
 .barrow{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:12.5px}
@@ -201,6 +201,11 @@ b{font-weight:600}
 
 h3.sec{font-size:13px;font-weight:600;color:var(--ink-dim);margin:2px 0 14px}
 .empty{color:var(--ink-faint);padding:40px;text-align:center}
+
+/* typography: lock tabular figures on every number that changes in place, so digits never jitter */
+.reqline .st,.barrow .v,.tgt .n,.atk-h .sig{font-variant-numeric:tabular-nums}
+/* verdict carries weight, not just color (also serves color-blind legibility) */
+.tag.out-confirmed,.tag.out-refuted,.tag.out-inconclusive,.vchip b{font-weight:600}
 
 /* materialize, don't fade — panels arrive as a real surface (blur + scale together) */
 @keyframes materialize{from{opacity:0;transform:scale(.985);filter:blur(6px)}to{opacity:1;transform:none;filter:blur(0)}}

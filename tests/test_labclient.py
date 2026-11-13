@@ -223,6 +223,10 @@ PER_FILE = {  # keyed by path RELATIVE TO THE PACKAGE, so a nested file can't bo
     "lab.py": {"subprocess"},      # the docker CLI
     "store.py": {"aiosqlite"},     # the async store
     "resources.py": {"psutil", "pynvml"},  # resource readings for the pool (no network use)
+    # the Review UI server: an INBOUND, loopback-only HTTP listener for the operator's browser. It serves
+    # read-only views of persisted runs and makes no outbound request to any target — orthogonal to the
+    # outbound-to-target containment invariant. Bind-host + no-egress is asserted in test_review_server.py.
+    "review/app.py": {"fastapi", "fastapi.staticfiles", "uvicorn"},
     **{f: {"asyncio"} for f in ("recon.py", "ideator.py", "pool.py", "conference.py", "lab_executor.py", "__main__.py")},
 }
 BANNED_CALLS = {"__import__", "exec", "eval", "compile"}

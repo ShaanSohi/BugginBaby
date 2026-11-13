@@ -422,13 +422,29 @@ technical debt"). Use `writing-plans` → `executing-plans` →
 5. **Attack pair (lab executor)** — plans executed against Juice Shop full-send;
    confirm planted bugs end to end; telemetry captured.
 6. **Review UI** — web dashboard over the event stream; replay; report views;
-   adaptive throttling.
-7. **Knowledge base + research tool** — tag-based retrieval; the human-pick research
-   assistant (three properties).
+   adaptive throttling. *Near-term polish (presentation-only, after M6 merges):* the
+   fluid-interface restyle — grabbable/scrubbable spring playhead, translucent chrome,
+   typographic craft — plan in `docs/UI_RESTYLE_PLAN.md`. No data/store/safeguard change.
+7. **Knowledge base + retrieval (recon evolution)** — the recon/ideator swarm evolves
+   by **retrieving** from a human-curated, lab-derived tactic KB (BM25/local-embedding
+   top-k injected into ideator context before the Conference), **not** by training
+   weights; human promotion only, no auto-ingestion, retrieval logged. Full plan in
+   `docs/RETRIEVAL_M7_PLAN.md`. Subsumes the old "tag-based retrieval + human-pick
+   research assistant" — same on-demand, human-curated, non-harvesting shape (boundary 4/5).
 8. **Field mode — LAST, deliberately** — field executor (single-PoC, no escalation),
    the three-tier governor's field path, ROE structured file + two-source
    merge-to-stricter + empty-intersection-stops + no-ROE-found-refuses, human gate.
-   Sits on the proven lab base.
+   Sits on the proven lab base. **Unchanged — the field executor remains a structurally
+   inert refusing stub until this milestone.**
+
+**Cross-cutting tooling (not a pipeline stage): calibration trainer.** Rides on top of
+the proven pipeline after M5 (which produces lab-ground-truth labels) and M6 (which makes
+them readable). Calibrates the **judge/adjudication roles only** (falsifier, prioritizers,
+likelihood clamp, verdict adjudicator); **never** weight-trains any generation model
+(ideator swarm, attack driver) — that is a portable offensive artifact and stays out of
+scope. Human-promoted, held-out-eval-gated, false-CONFIRMED-rate must not rise. Full plan
+in `docs/TRAINER_PLAN.md`. (Editing `_BANDS`/`adjudicate` is a safeguard change → STOP for
+approval; it is not part of routine calibration.)
 
 Later: add DVWA + WebGoat to Compose; author the 3 project-specific skills via
 skill-creator.

@@ -63,12 +63,18 @@ b{font-weight:600}
 /* --- REPLAY transport (the hero) --- */
 .transport{background:linear-gradient(180deg,#151a22,#12161d);border:1px solid var(--line);border-radius:12px;
   padding:16px 18px 14px;box-shadow:0 1px 0 #ffffff07 inset,0 10px 30px -22px #000}
-.track{position:relative;height:46px;border-radius:7px;overflow:hidden;background:#0d1014;border:1px solid #222a35;
-  display:flex}
-.band{position:relative;height:100%;border-right:1px solid #0d1014}
+.track{position:relative;height:46px;border-radius:7px;background:#0d1014;border:1px solid #222a35;
+  cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none}
+.track:active{cursor:grabbing}
+.bands{position:absolute;inset:0;display:flex;border-radius:inherit;overflow:hidden}
+.band{position:relative;height:100%;border-right:1px solid #0d1014;filter:brightness(.82) saturate(.9);
+  transition:filter .22s ease}
 .band:last-child{border-right:0}
-.band .cap{position:absolute;top:6px;left:9px;font-size:10.5px;letter-spacing:.3px;color:#ffffff99;
-  text-transform:lowercase;font-weight:500}
+.band.live{filter:brightness(1.14) saturate(1.08)}             /* the band the playhead is in */
+.band.telegraph{filter:brightness(.98) saturate(1)}            /* the band a scrub is heading toward */
+.band .cap{position:absolute;top:6px;left:9px;font-size:10.5px;letter-spacing:.3px;color:#ffffffb0;
+  text-transform:lowercase;font-weight:500;transition:color .22s ease}
+.band.live .cap{color:#fff}
 .band.recon{background:linear-gradient(180deg,#232a52,#1a2040)}
 .band.conference{background:linear-gradient(180deg,#39285a,#271b40)}
 .band.attack{background:linear-gradient(180deg,#123f3b,#0e2e2c)}
@@ -76,10 +82,12 @@ b{font-weight:600}
 .tick.key{height:20px;background:#ffffff66}
 .tick.confirmed{background:var(--yes);height:22px} .tick.refuted{background:var(--no);height:22px}
 .tick.inconclusive{background:var(--partial);height:22px}
-.playhead{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--teal);z-index:3;
-  box-shadow:0 0 10px -1px var(--teal);transition:left .12s ease}
+.playhead{position:absolute;top:-3px;bottom:-3px;left:0;width:2px;background:var(--teal);z-index:3;
+  box-shadow:0 0 10px -1px var(--teal);will-change:transform;transform:translateX(0)}
 .playhead::before{content:"";position:absolute;top:-4px;left:-4px;width:10px;height:10px;border-radius:50%;
   background:var(--teal);box-shadow:0 0 12px -1px var(--teal)}
+.track:focus-visible{outline:2px solid var(--teal);outline-offset:3px}
+.track:focus-visible .playhead{box-shadow:0 0 0 3px #2ad4bf55,0 0 14px -1px var(--teal)}
 .controls{display:flex;align-items:center;gap:6px;margin-top:13px}
 .controls button{background:var(--panel-2);border:1px solid var(--line);border-radius:7px;width:34px;height:32px;
   display:flex;align-items:center;justify-content:center;color:var(--ink-dim);font-size:12px}

@@ -11,7 +11,18 @@ const when = (iso) => { if (!iso) return "—"; try { return new Date(iso).toLoc
 
 let DATA = null;       // the index: {targets, runs, bundles}
 let B = null;          // the active run's bundle: {overview, replay, findings, transcript, attacks, analysis}
-let CUR_RUN = null, STEPS = [], IDX = 0, PLAYING = null;
+let CUR_RUN = null, STEPS = [];
+
+// --- replay spring engine (hand-written rAF integrator + Pointer Events; no libraries) ---
+let RN = 0;                              // step count
+let rPos = 0, rVel = 0, rTarget = 0;     // position / velocity / target, in frame-units
+let rDamp = 1.0, rResp = 0.35;           // active spring: damping ratio, response (seconds)
+let rRaf = null, rLastT = 0;             // rAF handle + last frame timestamp
+let rDragging = false, rPlaying = false, rPlayTimer = null;
+let rGrab = 0, rHist = [];               // grab offset (px) + pointer history for release velocity
+let rRendered = -1, rBands = null;       // last-rendered step index; phase -> band element
+const REDUCE_MOTION = matchMedia("(prefers-reduced-motion: reduce)");
+const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
 // Data source — the loopback review server. These two bodies are the only seam between the fixture
 // and the live store; the rest of this file is unchanged whichever is behind them.
@@ -84,45 +95,160 @@ function renderRunbar() {
 }
 const vchip = (k, n) => `<span class="vchip ${k}"><span class="dot"></span><b>${n || 0}</b> ${k}</span>`;
 
-/* ---- replay (centerpiece) ---- */
+/* ---- replay (centerpiece): a grabbable, scrubbable, spring-driven playhead ---- */
 function renderReplay() {
-  const track = $("#track");
-  [...track.querySelectorAll(".band,.tick")].forEach((n) => n.remove());
-  const phases = B.replay.phases || ["recon", "conference", "attack"];
+  const track = $("#track"), bands = $("#bands");
+  bands.innerHTML = "";
+  RN = STEPS.length;
+  const phases = (B.replay && B.replay.phases) || ["recon", "conference", "attack"];
   const counts = {}; STEPS.forEach((s) => counts[s.phase] = (counts[s.phase] || 0) + 1);
-  const total = STEPS.length || 1;
+  const total = RN || 1;
+  rBands = {};
   phases.forEach((p) => {
     const band = el("div", "band " + p); band.style.width = ((counts[p] || 0) / total * 100) + "%";
     band.appendChild(el("span", "cap", p));
-    track.appendChild(band);
+    bands.appendChild(band); rBands[p] = band;
   });
-  const n = STEPS.length;
   STEPS.forEach((s, i) => {
     const t = el("div", "tick" + (["confirmed", "refuted", "inconclusive"].includes(s.kind) ? " " + s.kind
       : ["report_saved", "rebuttal_posted", "consensus_reached", "plan_developed", "attack_started"].includes(s.kind) ? " key" : ""));
-    t.style.left = (n <= 1 ? 0 : (i / (n - 1)) * 100) + "%";
-    track.appendChild(t);
+    t.style.left = (RN <= 1 ? 0 : (i / (RN - 1)) * 100) + "%";
+    bands.appendChild(t);
   });
   $("#t-legend").innerHTML = ["recon", "conference", "attack"].map((p) =>
     `<i><span class="sw" style="background:var(--${p})"></span>${p}</i>`).join("");
-  $("#t-start").onclick = () => go(0); $("#t-end").onclick = () => go(n - 1);
-  $("#t-prev").onclick = () => go(IDX - 1); $("#t-next").onclick = () => go(IDX + 1);
+  $("#t-start").onclick = () => seek(0); $("#t-end").onclick = () => seek(RN - 1);
+  $("#t-prev").onclick = () => seek(Math.round(rTarget) - 1); $("#t-next").onclick = () => seek(Math.round(rTarget) + 1);
   $("#t-play").onclick = togglePlay;
-  track.onclick = (e) => { const r = track.getBoundingClientRect(); go(Math.round((e.clientX - r.left) / r.width * (n - 1))); };
-  go(0);
+  wirePlayhead(track);
+  track.setAttribute("role", "slider");
+  track.setAttribute("aria-label", "Replay position — drag to scrub, arrow keys to step, space to play");
+  track.setAttribute("aria-valuemin", "1");
+  track.setAttribute("aria-valuemax", String(RN || 1));
+  track.tabIndex = 0;
+  stopPlay(); rPos = rVel = rTarget = 0; rRendered = -1;
+  renderFrame(STEPS[0]); rRendered = 0; paint();
 }
-function go(i) {
-  IDX = Math.max(0, Math.min(STEPS.length - 1, i));
-  const n = STEPS.length;
-  $("#playhead").style.left = (n <= 1 ? 0 : (IDX / (n - 1)) * 100) + "%";
-  $("#t-counter").textContent = `${IDX + 1} / ${n}`;
-  renderFrame(STEPS[IDX]);
+
+// public seek (used by boot's deep-link and buttons): spring to an absolute frame
+function go(i) { seek(i); }
+function seek(i, opts = {}) {
+  if (!RN) return;
+  rTarget = clamp(i, 0, RN - 1);
+  rResp = opts.resp || 0.35;
+  rDamp = opts.damp || 1.0;
+  if (opts.vel != null) rVel = opts.vel;
+  ensureLoop();
 }
-function togglePlay() {
-  if (PLAYING) { clearInterval(PLAYING); PLAYING = null; $("#t-play").textContent = "▶"; return; }
-  if (IDX >= STEPS.length - 1) IDX = -1;
-  $("#t-play").textContent = "❚❚";
-  PLAYING = setInterval(() => { if (IDX >= STEPS.length - 1) return togglePlay(); go(IDX + 1); }, 900);
+
+function ensureLoop() { if (rRaf == null) { rLastT = performance.now(); rRaf = requestAnimationFrame(tick); } }
+function cancelLoop() { if (rRaf != null) { cancelAnimationFrame(rRaf); rRaf = null; } }
+function tick(now) {
+  const dt = Math.min(0.032, (now - rLastT) / 1000) || 0; rLastT = now;
+  if (!rDragging) {
+    if (REDUCE_MOTION.matches) { rPos = rTarget; rVel = 0; }     // reduced motion: snap, no spring/overshoot
+    else {
+      const k = (2 * Math.PI / rResp) ** 2, c = 2 * rDamp * Math.sqrt(k);   // k=(2π/response)², c=2·ζ·√k
+      rVel += (-k * (rPos - rTarget) - c * rVel) * dt;
+      rPos += rVel * dt;
+    }
+    if (rPlaying && !REDUCE_MOTION.matches && Math.abs(rPos - rTarget) < 0.06 && Math.abs(rVel) < 0.6) {
+      if (rTarget >= RN - 1) stopPlay(); else rTarget = Math.min(RN - 1, Math.round(rTarget) + 1);
+    }
+  }
+  paint();
+  const atRest = !rDragging && !rPlaying && Math.abs(rPos - rTarget) < 0.0015 && Math.abs(rVel) < 0.02;
+  if (atRest) { rPos = rTarget; rVel = 0; paint(); rRaf = null; }
+  else rRaf = requestAnimationFrame(tick);
+}
+
+function paint() {
+  const track = $("#track"), head = $("#playhead");
+  if (!track || !head) return;
+  const w = track.clientWidth || 1;
+  const frac = RN <= 1 ? 0 : rPos / (RN - 1);
+  head.style.transform = `translateX(${clamp(frac * w, -7, w + 7)}px)`;   // rubber-band shows a few px past the ends
+  const step = clamp(Math.round(rPos), 0, RN - 1);
+  $("#t-counter").textContent = `${step + 1} / ${RN}`;
+  track.setAttribute("aria-valuenow", String(step + 1));
+  track.setAttribute("aria-valuetext", `step ${step + 1} of ${RN}: ${(STEPS[step] || {}).title || ""}`);
+  if (step !== rRendered) {
+    const prev = rRendered; rRendered = step;
+    renderFrame(STEPS[step]);
+    if (prev >= 0) flashVerdict(STEPS[step]);
+  }
+  if (rBands) highlightBands(step, clamp(Math.round(rTarget), 0, RN - 1));
+}
+
+function highlightBands(step, tgt) {
+  const curP = (STEPS[step] || {}).phase, tgtP = (STEPS[tgt] || {}).phase;
+  for (const p in rBands) {
+    rBands[p].classList.toggle("live", p === curP);
+    rBands[p].classList.toggle("telegraph", p === tgtP && tgtP !== curP);
+  }
+}
+
+function flashVerdict() { /* verdict-count pop — added in the micro-interactions commit */ }
+
+/* pointer: 1:1 drag respecting grab-offset, velocity handoff, momentum projection, rubber-band */
+const PROJECT = (v) => (v / 1000) * 0.998 / (1 - 0.998);   // Apple's exponential-decay projection → frames of momentum
+const GRAB_PAD = 22;                                       // px within which a press "grabs the head" (keeps its offset)
+function rubberFrames(over) { const dim = Math.max(1, RN - 1), c = 0.55; return (over * dim * c) / (dim + c * over); }
+function wirePlayhead(track) {
+  if (track._wired) return; track._wired = true;
+  const frameAt = (px, w) => {
+    let f = w <= 0 ? 0 : px / w * (RN - 1);
+    if (f < 0) f = -rubberFrames(-f);
+    else if (f > RN - 1) f = (RN - 1) + rubberFrames(f - (RN - 1));
+    return f;
+  };
+  track.addEventListener("pointerdown", (e) => {
+    if (RN <= 1) return; e.preventDefault(); track.focus();
+    try { track.setPointerCapture(e.pointerId); } catch {}
+    cancelLoop(); stopPlay(); rDragging = true;           // grabbing mid-motion reads the live on-screen value (no jump)
+    const r = track.getBoundingClientRect();
+    const headPx = clamp(RN <= 1 ? 0 : rPos / (RN - 1), 0, 1) * r.width;
+    const ptr = e.clientX - r.left;
+    rGrab = Math.abs(ptr - headPx) <= GRAB_PAD ? ptr - headPx : 0;   // near the head → keep offset; elsewhere → seek to finger
+    rHist = [{ t: e.timeStamp, p: rPos }];
+    rPos = frameAt(ptr - rGrab, r.width); rVel = 0; paint();
+  });
+  track.addEventListener("pointermove", (e) => {
+    if (!rDragging) return;
+    const r = track.getBoundingClientRect();
+    rPos = frameAt((e.clientX - r.left) - rGrab, r.width); paint();
+    rHist.push({ t: e.timeStamp, p: rPos }); if (rHist.length > 6) rHist.shift();
+  });
+  const end = (e) => {
+    if (!rDragging) return; rDragging = false;
+    try { track.releasePointerCapture(e.pointerId); } catch {}
+    const a = rHist[0], b = rHist[rHist.length - 1], span = (b.t - a.t) / 1000;
+    const v = span > 0 ? (b.p - a.p) / span : 0;                      // release velocity (frames/sec)
+    const projected = REDUCE_MOTION.matches ? rPos : rPos + PROJECT(v);
+    const tgt = clamp(Math.round(projected), 0, RN - 1);             // snap to the frame nearest the projected landing
+    const flick = Math.abs(v) > 2.2;                                 // a real flick carried momentum → allow a little bounce
+    seek(tgt, { vel: v, damp: flick ? 0.8 : 1.0, resp: 0.35 });
+  };
+  track.addEventListener("pointerup", end);
+  track.addEventListener("pointercancel", end);
+}
+
+/* auto-play: a critically-damped spring that retargets to the next frame; space toggles */
+function togglePlay() { rPlaying ? stopPlay() : startPlay(); }
+function startPlay() {
+  if (RN <= 1) return;
+  rPlaying = true; const b = $("#t-play"); b.textContent = "❚❚"; b.setAttribute("aria-label", "Pause");
+  if (Math.round(rPos) >= RN - 1) { rPos = 0; rTarget = 0; }         // at the end → restart from 0
+  if (REDUCE_MOTION.matches) {
+    rPlayTimer = setInterval(() => {
+      if (Math.round(rPos) >= RN - 1) return stopPlay();
+      rTarget = Math.min(RN - 1, Math.round(rPos) + 1); rPos = rTarget; paint();
+    }, 650);
+  } else { rTarget = Math.min(RN - 1, Math.round(rPos) + 1); ensureLoop(); }
+}
+function stopPlay() {
+  rPlaying = false; if (rPlayTimer) { clearInterval(rPlayTimer); rPlayTimer = null; }
+  const b = $("#t-play"); if (b) { b.textContent = "▶"; b.setAttribute("aria-label", "Play"); }
 }
 function renderFrame(s) {
   if (!s) return;
@@ -252,14 +378,19 @@ function show(view) {
   ["replay", "findings", "transcript", "attacks", "analysis"].forEach((v) =>
     $("#view-" + v).classList.toggle("hidden", v !== view));
   [...$("#tabs").children].forEach((b) => b.classList.toggle("on", b.dataset.view === view));
-  if (view !== "replay" && PLAYING) togglePlay();
+  if (view !== "replay" && rPlaying) stopPlay();
 }
 function wireTabs() { $("#tabs").addEventListener("click", (e) => { const v = e.target.dataset.view; if (v) show(v); }); }
 function wireKeys() {
   document.addEventListener("keydown", (e) => {
-    if (!$("#view-replay") || $("#view-replay").classList.contains("hidden")) return;
-    if (e.key === "ArrowRight") { go(IDX + 1); e.preventDefault(); }
-    else if (e.key === "ArrowLeft") { go(IDX - 1); e.preventDefault(); }
+    const rv = $("#view-replay");
+    if (!rv || rv.classList.contains("hidden")) return;
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    const cur = Math.round(rTarget);
+    if (e.key === "ArrowRight") { seek(cur + 1, { resp: 0.3 }); e.preventDefault(); }
+    else if (e.key === "ArrowLeft") { seek(cur - 1, { resp: 0.3 }); e.preventDefault(); }
+    else if (e.key === "Home") { seek(0); e.preventDefault(); }
+    else if (e.key === "End") { seek(RN - 1); e.preventDefault(); }
     else if (e.key === " ") { togglePlay(); e.preventDefault(); }
   });
 }

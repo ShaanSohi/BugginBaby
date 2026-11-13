@@ -22,15 +22,18 @@
   </aside>
 
   <main class="main">
-    <!-- run identity + verdict summary + view tabs -->
-    <header class="runbar" id="runbar"><!-- injected --></header>
-    <nav class="tabs" id="tabs">
-      <button data-view="replay" class="on">Replay</button>
-      <button data-view="findings">Findings</button>
-      <button data-view="transcript">Transcript</button>
-      <button data-view="attacks">Attacks</button>
-      <button data-view="analysis">Analysis</button>
-    </nav>
+    <!-- run identity + verdict summary + view tabs: translucent chrome; content scrolls under -->
+    <div class="chrome" id="chrome">
+      <header class="runbar" id="runbar"><!-- injected --></header>
+      <nav class="tabs" id="tabs">
+        <button data-view="replay" class="on">Replay</button>
+        <button data-view="findings">Findings</button>
+        <button data-view="transcript">Transcript</button>
+        <button data-view="attacks">Attacks</button>
+        <button data-view="analysis">Analysis</button>
+        <span class="ro-badge" title="This review UI only reads persisted runs, over 127.0.0.1"><span class="rd" aria-hidden="true"></span>read-only · loopback</span>
+      </nav>
+    </div>
 
     <section class="stage">
       <!-- REPLAY: the centerpiece -->

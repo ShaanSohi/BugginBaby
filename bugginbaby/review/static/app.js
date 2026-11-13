@@ -53,6 +53,8 @@ async function boot() {
   if (q.get("step") != null) go(parseInt(q.get("step"), 10) || 0);
   const view = q.get("view");
   show(["replay", "findings", "transcript", "attacks", "analysis"].includes(view) ? view : "replay");
+  syncChrome();
+  addEventListener("resize", syncChrome);
 }
 
 async function selectRun(id) {
@@ -92,6 +94,7 @@ function renderRunbar() {
     <div class="verdicts">
       ${vchip("confirmed", v.confirmed)}${vchip("refuted", v.refuted)}${vchip("inconclusive", v.inconclusive)}
     </div>`;
+  syncChrome();
 }
 const vchip = (k, n) => `<span class="vchip ${k}"><span class="dot"></span><b>${n || 0}</b> ${k}</span>`;
 
@@ -175,6 +178,8 @@ function paint() {
   if (step !== rRendered) {
     const prev = rRendered; rRendered = step;
     renderFrame(STEPS[step]);
+    const f = $("#frame");   // materialize only on a settled/deliberate change — not during a drag or fast scrub (no strobe)
+    if (f && !rDragging && !REDUCE_MOTION.matches && Math.abs(rVel) < 3) f.classList.add("materialize");
     if (prev >= 0) flashVerdict(STEPS[step]);
   }
   if (rBands) highlightBands(step, clamp(Math.round(rTarget), 0, RN - 1));
@@ -188,7 +193,17 @@ function highlightBands(step, tgt) {
   }
 }
 
-function flashVerdict() { /* verdict-count pop — added in the micro-interactions commit */ }
+function flashVerdict(step) {
+  const kind = (step || {}).kind;
+  if (!["confirmed", "refuted", "inconclusive"].includes(kind)) return;
+  const chip = document.querySelector(".vchip." + kind);
+  if (!chip) return;
+  chip.classList.remove("pop"); void chip.offsetWidth; chip.classList.add("pop");  // re-trigger the pop
+}
+function syncChrome() {   // publish the floating-chrome height so the transport can stick just beneath it
+  const c = $("#chrome");
+  if (c) document.documentElement.style.setProperty("--chrome-h", c.offsetHeight + "px");
+}
 
 /* pointer: 1:1 drag respecting grab-offset, velocity handoff, momentum projection, rubber-band */
 const PROJECT = (v) => (v / 1000) * 0.998 / (1 - 0.998);   // Apple's exponential-decay projection → frames of momentum
@@ -375,8 +390,16 @@ function pathOf(u) { if (!u) return ""; try { const x = new URL(u); return x.pat
 
 /* ---- navigation ---- */
 function show(view) {
-  ["replay", "findings", "transcript", "attacks", "analysis"].forEach((v) =>
-    $("#view-" + v).classList.toggle("hidden", v !== view));
+  ["replay", "findings", "transcript", "attacks", "analysis"].forEach((v) => {
+    const n = $("#view-" + v);
+    if (v === view) {
+      n.classList.remove("hidden");
+      if (!REDUCE_MOTION.matches) {   // enter along one axis; interruptible (re-switching just restarts from the live value)
+        n.classList.add("entering");
+        requestAnimationFrame(() => requestAnimationFrame(() => n.classList.remove("entering")));
+      }
+    } else { n.classList.add("hidden"); n.classList.remove("entering"); }
+  });
   [...$("#tabs").children].forEach((b) => b.classList.toggle("on", b.dataset.view === view));
   if (view !== "replay" && rPlaying) stopPlay();
 }

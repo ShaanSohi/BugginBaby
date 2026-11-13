@@ -40,8 +40,13 @@ b{font-weight:600}
 .dot.complete{background:var(--yes)} .dot.running{background:var(--teal)} .dot.failed{background:var(--no)}
 
 /* --- run bar --- */
-.main{display:flex;flex-direction:column;min-width:0;min-height:0}
-.runbar{display:flex;align-items:center;gap:22px;padding:16px 26px 14px;border-bottom:1px solid var(--line-soft)}
+.main{display:flex;flex-direction:column;min-width:0;min-height:0;overflow-y:auto;overflow-x:hidden;position:relative}
+/* translucent chrome — the run identity + view switcher float as glass; content scrolls underneath */
+.chrome{position:sticky;top:0;z-index:20;background:rgba(14,17,22,.72);
+  backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%)}
+.chrome::after{content:"";position:absolute;left:0;right:0;bottom:-16px;height:16px;pointer-events:none;
+  background:linear-gradient(rgba(14,17,22,.55),rgba(14,17,22,0))}   /* scroll-edge mask, not a hard divider */
+.runbar{display:flex;align-items:center;gap:22px;padding:16px 26px 14px}
 .runbar .t-host{font-family:var(--mono);font-size:16px;color:var(--ink)}
 .runbar .t-sub{color:var(--ink-faint);font-size:12px;margin-top:2px}
 .verdicts{display:flex;gap:7px;margin-left:auto;flex-wrap:wrap}
@@ -51,18 +56,24 @@ b{font-weight:600}
 .vchip .dot{width:8px;height:8px}
 .vchip.confirmed .dot{background:var(--yes)} .vchip.refuted .dot{background:var(--no)} .vchip.inconclusive .dot{background:var(--partial)}
 
-.tabs{display:flex;gap:2px;padding:0 20px;border-bottom:1px solid var(--line)}
+.tabs{display:flex;gap:2px;padding:0 20px;border-bottom:1px solid var(--line-soft);align-items:center}
+.ro-badge{margin-left:auto;display:inline-flex;align-items:center;gap:7px;font-size:11px;color:var(--ink-faint);
+  font-family:var(--mono);letter-spacing:.2px;padding:4px 10px;border:1px solid var(--line-soft);border-radius:999px;
+  background:rgba(14,17,22,.6);cursor:default}
+.ro-badge .rd{width:6px;height:6px;border-radius:50%;background:var(--yes);box-shadow:0 0 8px -1px var(--yes);flex:0 0 auto}
 .tabs button{background:none;border:0;padding:12px 15px;color:var(--ink-faint);font-size:13.5px;font-weight:500;
   border-bottom:2px solid transparent;margin-bottom:-1px}
 .tabs button:hover{color:var(--ink-dim)}
 .tabs button.on{color:var(--ink);border-bottom-color:var(--teal)}
 
-.stage{flex:1;min-height:0;overflow:auto;padding:22px 26px 40px}
+.stage{flex:1;min-height:0;padding:22px 26px 40px}
 .view{max-width:1120px}
 
 /* --- REPLAY transport (the hero) --- */
-.transport{background:linear-gradient(180deg,#151a22,#12161d);border:1px solid var(--line);border-radius:12px;
-  padding:16px 18px 14px;box-shadow:0 1px 0 #ffffff07 inset,0 10px 30px -22px #000}
+.transport{position:sticky;top:calc(var(--chrome-h,92px) + 10px);z-index:10;
+  background:rgba(21,26,34,.64);backdrop-filter:blur(16px) saturate(150%);-webkit-backdrop-filter:blur(16px) saturate(150%);
+  border:1px solid var(--line);border-top:1px solid rgba(255,255,255,.07);border-radius:12px;
+  padding:16px 18px 14px;box-shadow:0 1px 0 #ffffff0a inset,0 14px 34px -24px #000}
 .track{position:relative;height:46px;border-radius:7px;background:#0d1014;border:1px solid #222a35;
   cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none}
 .track:active{cursor:grabbing}
@@ -190,6 +201,18 @@ b{font-weight:600}
 
 h3.sec{font-size:13px;font-weight:600;color:var(--ink-dim);margin:2px 0 14px}
 .empty{color:var(--ink-faint);padding:40px;text-align:center}
+
+/* materialize, don't fade — panels arrive as a real surface (blur + scale together) */
+@keyframes materialize{from{opacity:0;transform:scale(.985);filter:blur(6px)}to{opacity:1;transform:none;filter:blur(0)}}
+.frame.materialize{animation:materialize .24s cubic-bezier(.2,.75,.2,1)}
+@keyframes reveal{from{opacity:0;filter:blur(4px)}to{opacity:1;filter:blur(0)}}
+.snippet{animation:reveal .28s ease}
+/* view switch — interruptible cross-fade + a small slide along one axis, anchored to the switcher */
+.view{transition:opacity .26s ease,transform .26s cubic-bezier(.2,.75,.2,1)}
+.view.entering{opacity:0;transform:translateY(10px)}
+/* verdict-count tick — a critically-damped pop as the playhead crosses a confirmed/refuted/inconclusive frame */
+@keyframes vpop{0%{transform:scale(1)}35%{transform:scale(1.11)}100%{transform:scale(1)}}
+.vchip.pop{animation:vpop .42s cubic-bezier(.2,.8,.2,1)}
 
 :focus-visible{outline:2px solid var(--teal);outline-offset:2px;border-radius:4px}
 .tabs button:focus-visible{outline-offset:-2px}

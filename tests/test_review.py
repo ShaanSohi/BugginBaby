@@ -134,3 +134,14 @@ def test_path_reduces_target_urls_to_their_path():
     assert views._path("http://172.30.0.10:3000") == "/"   # no path -> root, not an IndexError
     assert views._path("/already/a/path") == "/already/a/path"  # schemeless passes through
     assert views._path("") == ""
+
+
+def test_span_ms_handles_sparse_and_malformed_timestamps():
+    """analysis()'s duration helper must degrade to None (never raise) when it can't measure a
+    span, and compute milliseconds when it can."""
+    assert views._span_ms([]) is None                                      # no events
+    assert views._span_ms([{"ts": "2026-11-12T22:00:00+00:00"}]) is None   # need two points
+    assert views._span_ms([{"kind": "x"}, {"kind": "y"}]) is None          # no ts field
+    assert views._span_ms([{"ts": "nope"}, {"ts": "also-nope"}]) is None   # unparseable -> None
+    assert views._span_ms([{"ts": "2026-11-12T22:00:00+00:00"},
+                           {"ts": "2026-11-12T22:00:01+00:00"}]) == 1000.0

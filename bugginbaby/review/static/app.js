@@ -8,6 +8,10 @@ const esc = (s) => String(s == null ? "" : s).replace(/[&<>]/g, (c) => ({ "&": "
 const ms = (v) => v == null ? "—" : v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + "s" : Math.round(v) + "ms";
 const statusClass = (s) => s == null ? "" : "s" + String(s)[0];
 const when = (iso) => { if (!iso) return "—"; try { return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); } catch { return iso; } };
+// #8 Title-Case display helper — FRONTEND ONLY (views.py is untouched). snake_case / kebab-case -> spaced,
+// each word capitalized. Applied to displayed titles/labels; the underlying data identifiers stay intact.
+const titleCase = (s) => String(s == null ? "" : s).replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim()
+  .replace(/\b\p{L}/gu, (c) => c.toUpperCase());
 
 let DATA = null;       // the index: {targets, runs, bundles}
 let B = null;          // the active run's bundle: {overview, replay, findings, transcript, attacks, analysis}
@@ -174,7 +178,7 @@ function paint() {
   const step = clamp(Math.round(rPos), 0, RN - 1);
   $("#t-counter").textContent = `${step + 1} / ${RN}`;
   track.setAttribute("aria-valuenow", String(step + 1));
-  track.setAttribute("aria-valuetext", `step ${step + 1} of ${RN}: ${(STEPS[step] || {}).title || ""}`);
+  track.setAttribute("aria-valuetext", `step ${step + 1} of ${RN}: ${titleCase((STEPS[step] || {}).title || "")}`);
   if (step !== rRendered) {
     const prev = rRendered; rRendered = step;
     renderFrame(STEPS[step]);
@@ -272,9 +276,9 @@ function renderFrame(s) {
     ? `<div class="reasoning">${esc(s.reasoning)}</div>`
     : `<div class="reasoning none">no reasoning recorded for this step</div>`;
   f.innerHTML = `
-    <div class="fhead"><span class="pill ${s.phase}">${esc(s.phase)}</span>
+    <div class="fhead"><span class="pill ${s.phase}">${esc(titleCase(s.phase))}</span>
       <span class="agent">${esc(s.agent)}</span></div>
-    <h2>${esc(s.title)}</h2>
+    <h2>${esc(titleCase(s.title))}</h2>
     ${s.summary ? `<div class="summary">${esc(s.summary)}</div>` : ""}
     ${reasoning}
     <div class="data">${frameData(s)}</div>`;
@@ -343,7 +347,7 @@ function findingsField(rows) {
 function fcard(c) {
   const pct = (x) => Math.round((x || 0) * 100);
   return `<div class="fcard"><div>
-      <div class="vc">${esc(c.cluster_id)}</div>
+      <div class="vc">${esc(titleCase(c.cluster_id))}</div>
       <div class="hyp">${esc(c.rebuttal_answer || "")}</div>
       <div class="badges">
         ${tag("sup-" + (c.support || "na"), "support: " + (c.support || "—"))}
@@ -381,7 +385,7 @@ function renderAttacks() {
   v.innerHTML = `<h3 class="sec">The attack pair's execution — every request stays in target space; the verdict rests on the evidence.</h3>` +
     atks.map((a) => `<div class="atk"><div class="atk-h">
       ${tag("out-" + (a.outcome || "inconclusive"), (a.outcome || "—") + (a.impact_grade ? " · " + a.impact_grade : ""))}
-      <span class="cid">${esc(a.cluster_id)}</span><span class="sig">${esc(a.success_signal || "")}</span></div>
+      <span class="cid">${esc(titleCase(a.cluster_id))}</span><span class="sig">${esc(a.success_signal || "")}</span></div>
       <div class="atk-body">
         <div><div class="block"><h4>request / response</h4>${(a.evidence || []).map((e) => reqLine(e) + (e.snippet ? snippet(e.snippet) : "")).join("") || `<div class="hyp">no evidence captured</div>`}</div>
           ${a.reason ? `<div class="hyp" style="margin-top:10px">${esc(a.reason)}</div>` : ""}</div>

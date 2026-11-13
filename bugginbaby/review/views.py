@@ -43,6 +43,7 @@ _TITLE = {
     "cluster_formed": "Cluster formed", "rebuttal_posted": "Falsifier rebuttal", "ranking_posted": "Prioritizer judged",
     "conference_round": "Round aggregate", "consensus_reached": "Consensus reached", "lead_decided": "Lead decided",
     "weak_pile_flagged": "Weak pile flagged", "plan_developed": "Plan developed",
+    "deepen_started": "Deepen started", "deepen_finished": "Deepen finished",  # match _PHASE
     "conference_finished": "Conference finished", "attack_started": "Attack started", "step_executed": "Request",
     "request_refused": "Request refused", "confirmed": "Confirmed", "refuted": "Refuted",
     "inconclusive": "Inconclusive", "run_finished": "Run finished",

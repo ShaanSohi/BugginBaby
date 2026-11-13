@@ -43,10 +43,12 @@ def render_run(rd: ReviewData, run_id: str) -> str:
         "[bold]findings[/bold]  [dim](likelihood x impact -> score | support | verdict)[/dim]",
     ]
     for c in views.findings_board(reports)["clusters"]:
-        sup = _c(c.get("support") or "-", _SUP.get(c.get("support"), ""))
+        # pad the VISIBLE text to the column width BEFORE colorizing: markup tags have length,
+        # so a `{markup:<N}` would count the invisible tags and misalign the column.
+        sup = _c(f"{c.get('support') or '-':<9}", _SUP.get(c.get("support"), ""))
         out = _c(c.get("outcome") or "not executed", _OUT.get(c.get("outcome"), "dim"))
         grade = f" | {c['impact_grade']}" if c.get("impact_grade") else ""
-        lines.append(f"  {c['score']:.2f}  {c['cluster_id']:<28} {sup:<18} {out}{grade}")
+        lines.append(f"  {c['score']:.2f}  {c['cluster_id']:<28} {sup} {out}{grade}")
     an = views.analysis(events, reports)
     ph = an["phases"]
     lines += ["", f"[bold]timeline[/bold]  recon {ph['recon']} | conference {ph['conference']} | attack {ph['attack']}"

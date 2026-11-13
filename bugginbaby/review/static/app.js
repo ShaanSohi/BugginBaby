@@ -49,7 +49,7 @@ async function boot() {
     return;
   }
   if (!DATA.runs || !DATA.runs.length) { $(".stage").innerHTML = `<div class="empty">No runs recorded yet.</div>`; return; }
-  renderRail(); wireTabs(); wireKeys();
+  renderRail(); wireTabs(); wireKeys(); wireAccordions();
   const q = new URLSearchParams(location.search);          // deep-link a run / view / replay step
   const want = q.get("run");
   const first = DATA.runs.find((r) => r.run_id === want) || DATA.runs[0];
@@ -301,68 +301,42 @@ function frameData(s) {
   return keys.length ? kvBlock(Object.fromEntries(keys.map((k) => [k, d[k]]))) : "";
 }
 
-/* ---- findings board ---- */
+/* ---- findings: ranked scoreboard (#2) — replaces the 2D likelihood×impact scatter ---- */
 function renderFindings() {
-  const rows = (B.findings && B.findings.clusters) || [];
+  const raw = (B.findings && B.findings.clusters) || [];
   const v = $("#view-findings");
-  if (!rows.length) { v.innerHTML = empty("No clusters were ranked for this run."); return; }
-  v.innerHTML = `<h3 class="sec">Clusters ranked by likelihood × impact — the Conference's priority call, with the attack-pair's verdict.</h3>
-    ${findingsField(rows)}
-    <div class="board">${rows.map(fcard).join("")}</div>`;
+  if (!raw.length) { v.innerHTML = empty("No clusters were ranked for this run."); return; }
+  const rows = [...raw].sort((a, b) => (b.score || 0) - (a.score || 0));   // rank by score (likelihood × impact)
+  v.innerHTML = `<h3 class="sec">Clusters ranked by score (likelihood × impact) — the Conference's priority call, with the attack-pair's verdict. Click a row for its detail.</h3>
+    <div class="sb" role="table">
+      <div class="sb-head" role="row"><span>#</span><span>Cluster</span><span>Outcome</span><span class="num">Likelihood</span><span class="num">Impact</span><span class="num">Score</span></div>
+      ${rows.map(sbRow).join("")}
+    </div>`;
 }
-
-// STRETCH (frontend-only): the likelihood×impact priority field. Uses only fields the bundle already
-// carries (likelihood, impact, outcome, score) — no data/views change. Teal stays reserved for the playhead;
-// marks use the verdict palette + shape (filled=confirmed, hollow=refuted, ring=inconclusive, faint=not executed).
-function findingsField(rows) {
-  const pts = rows.filter((c) => c.likelihood != null && c.impact != null);
-  if (!pts.length) return "";
-  const W = 520, H = 320, L = 46, R = 16, T = 16, Bm = 42;
-  const pw = W - L - R, ph = H - T - Bm;
-  const X = (l) => L + l * pw, Y = (i) => T + (1 - i) * ph;
-  const grid = [0, .25, .5, .75, 1];
-  const gx = grid.map((g) => `<line x1="${X(g).toFixed(1)}" y1="${T}" x2="${X(g).toFixed(1)}" y2="${T + ph}" class="ff-grid"/>`).join("");
-  const gy = grid.map((g) => `<line x1="${L}" y1="${Y(g).toFixed(1)}" x2="${L + pw}" y2="${Y(g).toFixed(1)}" class="ff-grid"/>`).join("");
-  const xlab = [0, .5, 1].map((g) => `<text x="${X(g).toFixed(1)}" y="${T + ph + 16}" class="ff-ax" text-anchor="middle">${g}</text>`).join("");
-  const ylab = [0, .5, 1].map((g) => `<text x="${L - 8}" y="${(Y(g) + 3).toFixed(1)}" class="ff-ax" text-anchor="end">${g}</text>`).join("");
-  const marks = pts.map((c) => {
-    const x = X(c.likelihood), y = Y(c.impact), r = 6 + (c.score || 0) * 5;
-    const out = c.outcome || "none";
-    const inner = out === "inconclusive" ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.4" class="ff-dot ff-inconclusive"/>` : "";
-    const right = x > W * 0.6;   // keep long labels inside the viewBox: flip to the left near the right edge
-    const label = `<text x="${((right ? x - r - 5 : x + r + 5)).toFixed(1)}" y="${(y + 3).toFixed(1)}" class="ff-lab" text-anchor="${right ? "end" : "start"}">${esc(c.cluster_id)}</text>`;
-    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" class="ff-mark ff-${out}"><title>${esc(c.cluster_id)} — likelihood ${c.likelihood}, impact ${c.impact}, ${esc(c.outcome || "not executed")}</title></circle>${inner}${label}`;
-  }).join("");
-  return `<div class="ff-wrap">
-    <div class="ff-head"><span>likelihood × impact — priority field (up and to the right = higher priority)</span>
-      <span class="ff-legend"><i class="l-confirmed"></i>confirmed<i class="l-refuted"></i>refuted<i class="l-inconclusive"></i>inconclusive<i class="l-none"></i>not executed</span></div>
-    <svg viewBox="0 0 ${W} ${H}" class="ff-svg" role="img" aria-label="Scatter of clusters by likelihood on x and impact on y, marked by attack outcome">
-      ${gx}${gy}
-      <text x="${(L + pw / 2).toFixed(1)}" y="${H - 4}" class="ff-axttl" text-anchor="middle">likelihood →</text>
-      <text transform="translate(13 ${(T + ph / 2).toFixed(1)}) rotate(-90)" class="ff-axttl" text-anchor="middle">impact ↑</text>
-      ${xlab}${ylab}${marks}
-    </svg>
-  </div>`;
-}
-function fcard(c) {
-  const pct = (x) => Math.round((x || 0) * 100);
-  return `<div class="fcard"><div>
-      <div class="vc">${esc(titleCase(c.cluster_id))}</div>
-      <div class="hyp">${esc(c.rebuttal_answer || "")}</div>
-      <div class="badges">
+function sbRow(c, i) {
+  const out = c.outcome || "none";
+  const outLabel = c.outcome ? titleCase(c.outcome) + (c.impact_grade ? " · " + c.impact_grade : "") : "Not Executed";
+  const num = (x) => x == null ? "—" : Number(x).toFixed(2);
+  const detail = `<div class="sb-detail acc-panel hidden">
+      <div class="sb-badges">
         ${tag("sup-" + (c.support || "na"), "support: " + (c.support || "—"))}
-        ${c.outcome ? tag("out-" + c.outcome, c.outcome + (c.impact_grade ? " · " + c.impact_grade : "")) : tag("", "not executed")}
         ${c.learning_value != null ? tag("learn", "learning value " + c.learning_value) : ""}
       </div>
-      ${c.what_would_make_it_real ? `<div class="hyp" style="margin-top:10px;font-size:13px">would make it real: ${esc(c.what_would_make_it_real)}</div>` : ""}
-    </div>
-    <div class="right">
-      ${meter("likelihood", c.likelihood)}${meter("impact", c.impact)}
-      <div class="score">${(c.score ?? 0).toFixed(2)} <small>score</small></div>
-    </div></div>`;
+      ${c.rebuttal_answer ? `<div class="sb-hyp">${esc(c.rebuttal_answer)}</div>` : ""}
+      ${c.what_would_make_it_real ? `<div class="sb-hyp sub">Would make it real: ${esc(c.what_would_make_it_real)}</div>` : ""}
+    </div>`;
+  return `<div class="sb-row${i === 0 ? " top" : ""}" role="row">
+      <button class="sb-main acc-trigger" aria-expanded="false" aria-label="${esc(titleCase(c.cluster_id))}, ${esc(outLabel)}, score ${num(c.score)} — toggle detail">
+        <span class="rank">${i + 1}</span>
+        <span class="name">${esc(titleCase(c.cluster_id))}</span>
+        <span class="out ${out}">${esc(outLabel)}</span>
+        <span class="num">${num(c.likelihood)}</span>
+        <span class="num">${num(c.impact)}</span>
+        <span class="num score">${num(c.score)}</span>
+      </button>
+      ${detail}
+    </div>`;
 }
-const meter = (lab, x) => `<div class="meter"><div class="lab"><span>${lab}</span><span>${(x ?? 0).toFixed(2)}</span></div>
-  <div class="bar"><div class="fill" style="width:${Math.round((x || 0) * 100)}%"></div></div></div>`;
 
 /* ---- transcript ---- */
 function renderTranscript() {
@@ -443,6 +417,17 @@ function show(view) {
   if (view !== "replay" && rPlaying) stopPlay();
 }
 function wireTabs() { $("#tabs").addEventListener("click", (e) => { const v = e.target.dataset.view; if (v) show(v); }); }
+// shared accordion: a <button class="acc-trigger"> toggles its next-sibling .acc-panel (scoreboard rows, attacks)
+function wireAccordions() {
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest(".acc-trigger");
+    if (!btn) return;
+    const open = btn.getAttribute("aria-expanded") === "true";
+    btn.setAttribute("aria-expanded", String(!open));
+    const panel = btn.nextElementSibling;
+    if (panel && panel.classList.contains("acc-panel")) panel.classList.toggle("hidden", open);
+  });
+}
 function wireKeys() {
   document.addEventListener("keydown", (e) => {
     const rv = $("#view-replay");

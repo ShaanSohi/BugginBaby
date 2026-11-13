@@ -150,50 +150,37 @@ b{font-weight:600}
 .ev-ul li{padding:3px 0;padding-left:14px;position:relative}
 .ev-ul li::before{content:"";position:absolute;left:0;top:10px;width:5px;height:5px;border-radius:50%;background:var(--ink-faint)}
 
-/* --- findings: likelihood × impact priority field (frontend-only plot) --- */
-.ff-wrap{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px 10px;margin-bottom:16px}
-.ff-head{display:flex;align-items:center;justify-content:space-between;gap:16px;color:var(--ink-dim);font-size:12.5px;
-  margin-bottom:6px;flex-wrap:wrap}
-.ff-legend{display:flex;align-items:center;gap:7px;color:var(--ink-faint);font-size:11.5px}
-.ff-legend i{width:9px;height:9px;border-radius:50%;display:inline-block;margin-left:9px;box-sizing:border-box}
-.l-confirmed{background:var(--yes)}
-.l-refuted{border:1.5px solid var(--no)}
-.l-inconclusive{border:1.5px solid var(--partial)}
-.l-none{border:1.5px solid var(--ink-faint);opacity:.6}
-.ff-svg{width:100%;height:auto;max-width:560px;display:block;margin:2px auto 0}
-.ff-grid{stroke:var(--line-soft);stroke-width:1}
-.ff-ax{fill:var(--ink-faint);font:11px var(--mono);font-variant-numeric:tabular-nums}
-.ff-axttl{fill:var(--ink-dim);font:11px var(--sans)}
-.ff-lab{fill:var(--ink-dim);font:11px var(--mono)}
-.ff-mark{transition:transform .2s ease;transform-box:fill-box;transform-origin:center;cursor:default}
-.ff-mark:hover{transform:scale(1.18)}
-.ff-confirmed{fill:var(--yes)}
-.ff-refuted{fill:none;stroke:var(--no);stroke-width:2}
-.ff-inconclusive{fill:none;stroke:var(--partial);stroke-width:2}
-.ff-dot.ff-inconclusive{fill:var(--partial);stroke:none}
-.ff-none{fill:none;stroke:var(--ink-faint);stroke-width:1.5;opacity:.55}
+/* --- findings: ranked scoreboard (#2) — click a row to expand its detail --- */
+.sb{border:1px solid var(--line);background:var(--panel);margin-bottom:4px;overflow-x:auto}
+.sb-head,.sb-main{display:grid;grid-template-columns:44px 1fr 160px 100px 100px 88px;align-items:center;gap:10px;padding:11px 16px}
+.sb-head{color:var(--ink-faint);font-size:10.5px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;border-bottom:1px solid var(--line)}
+.sb-head .num,.sb-main .num{text-align:right;font-variant-numeric:tabular-nums}
+.sb-row{border-bottom:1px solid var(--line-soft)}
+.sb-row:last-child{border-bottom:0}
+.sb-main{width:100%;text-align:left;background:none;border:0;color:var(--ink);font-family:var(--sans);font-size:13.5px}
+.sb-main:hover,.sb-main[aria-expanded="true"]{background:#ffffff08}
+.sb-main .rank{color:var(--ink-faint);font-family:var(--mono);font-size:12px}
+.sb-main .name{font-weight:500}
+.sb-main .num{color:var(--ink-dim);font-family:var(--mono);font-size:12.5px}
+.sb-main .num.score{color:var(--ink);font-weight:700;font-size:14px}
+.sb-main .out{font-size:12px;font-weight:600}
+.out.confirmed{color:var(--yes)} .out.refuted{color:var(--no)} .out.inconclusive{color:var(--partial)} .out.none{color:var(--ink-faint);font-weight:400}
+.sb-row.top{background:#ffffff06;box-shadow:inset 3px 0 0 var(--ink-dim)}   /* top finding emphasized — neutral accent (teal stays the playhead's) */
+.sb-row.top .name{font-size:15px;font-weight:600}
+.sb-row.top .num.score{font-size:16px}
+.sb-detail{padding:2px 16px 15px 54px;background:#0a0a0a;border-top:1px solid var(--line-soft)}
+.sb-badges{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0 0}
+.sb-hyp{color:var(--ink-dim);font-size:13.5px;max-width:78ch;margin-top:9px}
+.sb-hyp.sub{color:var(--ink-faint);font-size:13px}
 
-/* --- findings board --- */
-.board{display:flex;flex-direction:column;gap:12px}
-.fcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;display:grid;
-  grid-template-columns:1fr 210px;gap:18px}
-.fcard .vc{font-family:var(--mono);font-size:14px;color:var(--ink)}
-.fcard .hyp{color:var(--ink-dim);margin-top:6px;max-width:70ch;font-size:14px}
-.badges{display:flex;gap:7px;margin-top:11px;flex-wrap:wrap}
-.tag{font-size:11.5px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--ink-dim)}
+/* --- shared verdict/support tags (scoreboard detail + attacks) --- */
+.tag{font-size:11.5px;padding:3px 10px;border:1px solid var(--line);color:var(--ink-dim)}
 .tag.sup-yes{color:var(--yes);border-color:#265e38} .tag.sup-no{color:var(--no);border-color:#5e2b28}
 .tag.sup-partial{color:var(--partial);border-color:#5e4a22}
 .tag.out-confirmed{background:#12331f;color:var(--yes);border-color:#265e38}
 .tag.out-refuted{background:#331615;color:var(--no);border-color:#5e2b28}
 .tag.out-inconclusive{background:#332a12;color:var(--partial);border-color:#5e4a22}
-.tag.learn{color:#9db0c4;border-color:#2c3645}
-.fcard .right{border-left:1px solid var(--line-soft);padding-left:18px}
-.meter{margin-top:4px}
-.meter .lab{display:flex;justify-content:space-between;font-size:11.5px;color:var(--ink-faint);font-variant-numeric:tabular-nums}
-.meter .bar{height:6px;border-radius:3px;background:#0a0a0a;border:1px solid var(--line-soft);margin-top:4px;overflow:hidden}
-.meter .fill{height:100%;background:linear-gradient(90deg,#2a567f,var(--teal))}
-.score{font-family:var(--mono);font-size:26px;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:10px;letter-spacing:-.01em}
-.score small{font-size:12px;color:var(--ink-faint);font-family:var(--sans)}
+.tag.learn{color:#b0b0b0;border-color:#333333}
 
 /* --- transcript --- */
 .round{margin-bottom:20px}
@@ -275,4 +262,5 @@ h3.sec{font-size:13px;font-weight:600;color:var(--ink-dim);margin:2px 0 14px}
   .block,.fcard,.atk,.stat,.ff-wrap{border-color:var(--line)}
   :focus-visible{outline-width:3px}
 }
-@media (max-width:860px){.shell{grid-template-columns:1fr}.rail{display:none}.fcard,.atk-body{grid-template-columns:1fr}}
+@media (max-width:860px){.shell{grid-template-columns:1fr}.rail{display:none}.atk-body{grid-template-columns:1fr}
+  .sb-head,.sb-main{min-width:540px}}  /* scoreboard scrolls within itself on narrow — no page h-scroll */

@@ -1104,4 +1104,667 @@ ideators' confidence? Former catches the bad IDOR; latter inherits the blind spo
 
 ---
 
+## 26. BUILD LOG — M3 MERGED to main; M4 plan revised (not built); 4 edge-cases to resolve
+
+### Milestone 3 — MERGED to main (local), green
+- Merge commit `38aa512` (`--no-ff`), 33 files, +2374/−306. `pytest -q` on merged main →
+  **321 passed, 33 deselected** (the 33 are live/LLM tests, deselected by design in a
+  non-live run). Attribution left as-is (mixed Opus 5.5/4.8, honest record).
+- Pre-step: CC committed CHAT_REFERENCE.md's dangling M3 build-log section to the branch
+  first (`84ff68f`) so the merge stayed clean. Good call, flagged in the report.
+- **Milestones 1–3 are now on main. Boundary intact the whole way.**
+
+### Guard — confirmed healthy post-restart (Windows-path saga CLOSED)
+- `docker volume rm …` → BLOCKED with the guard's OWN message (not Docker's "no such
+  volume") → launch fix works. In-project + scratch-path `rm`s → no false prompt →
+  workspace-root normalization works. Safety script untouched.
+
+### Milestone 4 Conference plan — REVISED (did NOT already satisfy the requirement)
+The original ranked on likelihood × impact (right) but **propagated and boosted the
+ideator's self-reported confidence and had NO falsification step** — it would have
+inherited the 7B overconfidence blind spot. CC revised it to add:
+- a **dedicated falsifier role running BEFORE ranking** (cluster → falsify → deliberate),
+  seeded into the transcript as round 0;
+- the prioritizer derives likelihood from an **evidence-support judgment (yes/no/partial +
+  why)**, with **self-reported confidence not even passed in**;
+- **cross-persona convergence promoted to a likelihood input** (as evidence);
+- the heavier-local-model note + the no-frontier-API-judge boundary.
+Written, NOT built.
+
+### Worked dry-run (on paper) — the design catches the M3 failure
+- Insider's false IDOR FAILS falsification ("public list endpoints ≠ other users' objects"
+  → support=no) → likelihood re-derives to ≈0.08 → **weak pile, flagged to Gurshaan**.
+- The real `/ftp` find scores ≈0.45 → **ranked #1**.
+- The self-reported **0.85 never enters**. This is the design working on the actual case.
+
+### STATUS
+- **M4 build is PENDING Gurshaan's review + explicit approval of the revised plan**
+  (read the "Revision note" block + Review Focus 6–7). Not pre-approved. Human in the loop.
+- `graphify .` not yet run (queued for the lunch window).
+- Untracked on main: LUNCH_REPORT.md, MORNING_REPORT.md, UPSTREAM_ISSUE_*.md (+ graphify-out/
+  once run). Leave as-is; tracking decision deferred.
+
+### FOUR EDGE-CASES to resolve before/during the M4 build (from this review)
+Fixing over-promotion of bad hypotheses can create NEW failure modes. These become M4
+requirements:
+1. **False convergence** — convergence is now a likelihood input, but multiple overconfident
+   7B personas can converge on the SAME WRONG claim. **Falsification must be able to VETO
+   convergence**: support=no floors likelihood regardless of how many personas agreed.
+   Order of ops must enforce this; add a false-convergence case to the dry-run.
+2. **The symmetric risk — the falsifier is ALSO a 7B model.** We fixed overconfident
+   *promotion*; the mirror is an overconfident falsifier **killing a REAL vuln (false
+   negative)**. The falsifier must SHOW WHY the evidence fails, not just assert "not a vuln,"
+   and real findings must SURVIVE falsification. Verify the `/ftp` find was actually engaged,
+   not passed through; add an over-kill temptation case.
+3. **The "partial" branch** — define concretely how **partial** evidence-support maps to
+   likelihood, so it's neither a dumping ground nor a free float.
+4. **Weak-pile flooding** — if falsification is too strict, the top-3 is thin every run →
+   constant FLAG nagging. The falsifier must kill **unsupported** claims, not **merely
+   uncertain** ones, so real-but-uncertain findings still make the pile.
+
+### M4 blocking gates to define (part of the plan)
+At minimum: the M3 bad IDOR lands in the weak pile + is flagged; the real `/ftp` ranks
+top-3; a **structural test that self-reported confidence never reaches the prioritizer's
+inputs** (same spirit as the labclient.py-only-touches-the-network structural test); the
+falsifier provably runs BEFORE any ranking.
+
+
+---
+
+## 27. BUILD LOG — graphify map + M4 hardened (clamp_likelihood keystone); 1 open safety Q before build
+
+### graphify — code-only, fully local, 0 tokens
+Ran on merged main, AST-only (the 12 docs were NOT sent anywhere). **744 nodes · 1770 edges
+· 40 communities · no import cycles.** Communities map cleanly to the modules (LabClient &
+Safeguards, Lab Topology/Gateway, Ideator Graph, Async Store & Swarm, Governor, Recon, Pool
+controller/config/throughput, Resource Sampler, Per-Role Model Config, + the compose lab and
+the config matrix).
+
+**Headline: the god nodes ARE the safety chokepoint.** Highest degree — `Refused` (46),
+`Store` (40), `LabClient` (37), `Mode` (30), `decide()` (26), `inspect_labnet()` (26); the
+governor/refusal machinery has the highest betweenness (~0.056, the cross-community bridge).
+The refusal/permission machinery is the STRUCTURAL CENTER of the codebase — exactly the shape
+a security tool should have (safety central, not bolt-on) — **and it tells M4 where it must
+NOT reach.** Outputs in `graphify-out/` (open `graph.html`), left untracked.
+
+### M4 edge-case hardening — the keystone is `clamp_likelihood()`
+Key insight: the first revision gestured at all four edge cases but **enforced none in code —
+and prose isn't enforcement on a 7B panel.** CC re-did all four around one keystone:
+- **`clamp_likelihood(support)`** — CODE, not prompt, clamps likelihood into a band by the
+  falsifier's support verdict: **no→[0, .15], partial→[.30, .60), yes→[.60, .90]**;
+  convergence only adjusts WITHIN the band. **Same philosophy as `LabClient` enforcing the
+  chokepoint in code** — don't trust the model to behave because you prompted it; enforce the
+  invariant in code.
+- (a) **False convergence:** support is the OUTER gate, convergence an INNER adjustment.
+  support="no" floors likelihood regardless of how many personas agreed. Falsification floors;
+  convergence can't resurrect.
+- (b) **Over-killing (the symmetric risk):** burden-of-specificity ON THE KILL + the falsifier
+  must show WHY (grounded in evidence) + the weak pile = a HUMAN-REVIEW QUEUE (surfaced +
+  DEEPEN-rescuable, never silently lost).
+- (c) **"partial":** concrete — a supported basis AND a `what_would_make_it_real`.
+- (d) **Flooding:** an uncertain run WITH ≥1 supported finding is NOT flagged weak.
+
+### Six M4 blocking gates (in the plan, mirroring M1–M3)
+1. **Overconfidence gate (LIVE):** the M3 bad IDOR → weak pile + flagged; the real `/ftp` → top-3.
+2. **Confidence-containment:** structural test that self-reported confidence NEVER reaches the
+   prioritizer's inputs.
+3. **Falsification-floor:** mutation-tested (mutate the clamp → a test goes red).
+4. **No-network:** the Conference touches no network (structural, like the labclient.py-only test).
+5. **Ranking-purity:** ranking is likelihood × impact ONLY (no confidence term, no learning-value
+   term).
+6. **Anti-flooding:** ≥1 supported finding → not flagged weak; genuinely-thin runs → flagged.
+
+### Two new dry-run cases (on paper) — both pass
+- **False convergence:** even if two personas converged on the bad IDOR, the rebuttal is
+  unchanged → support="no" → clamped to [0,.15] → weak pile. ✅
+- **Over-kill:** a genuine-but-subtle finding (unlinked `swagger.json`) that an over-zealous
+  falsifier might kill → the disclosure IS evidenced; burden-of-specificity blocks a "no" →
+  preserved + flagged, not buried. And `/ftp` SURVIVED on evidence — not passed through. ✅
+
+### ONE OPEN SAFETY QUESTION before the build (flagged this review)
+The burden-of-specificity is on the KILL (support="no" must show specifically why the evidence
+fails). **But what is the burden on support="YES"?** If the falsifier can lazily rubber-stamp a
+"yes," a bad hypothesis gets clamped to [.60,.90] and ranks high — the over-promotion we started
+with, through a different door. **Requirement before building M4: add a SYMMETRIC burden on
+"yes" — it must cite the specific evidence that supports the claim (convergence ≠ evidence).**
+(Partly mitigated in the lab: a false-positive high-ranked hypothesis is handed to the attack
+pair, tested against Juice Shop, and fails — self-correcting and even instructive — but the
+"yes" burden should be there, not relied on the attack pair to catch.)
+
+### STATUS
+- **M4 build conditionally approved**, pending: (1) resolving the "yes"-burden transparently
+  (surface the support=yes logic; add the symmetric burden if missing; if resolving it surfaces
+  anything deeper, STOP), and (2) all six blocking gates passing. **Merge stays gated for
+  Gurshaan's review.** (M4 = the Conference only; it produces ranked attack PLANS and touches no
+  network. The attack pair / lab executor is M5.)
+- `m3-pool-swarm` branch still exists (leave/prune later). §26 and §27 are Claude's bridge edits
+  to CHAT_REFERENCE.md (uncommitted, left in place per the no-restructuring rule).
+
+
+---
+
+## 28. BUILD LOG — M4 "The Conference" COMPLETE (held for merge); GO/NO-GO = GO w/ 2 checks; M5 held
+
+Branch `m4-conference`, 9 commits, tree clean. Built via executing-plans + TDD + ponytail
+(plan committed first, then 7 tasks, then a fix pass). Held for Gurshaan's merge review.
+
+### The "yes"-burden (Step 1) — was NOT already there; added symmetric, in code
+`clamp_likelihood(support, proposed, cross_persona)` is the keystone — bands in code
+(no:[0,.15], partial:[.30,.59], yes:[.60,.90]); convergence adds +0.10 WITHIN a band only.
+`_enforce_verdict`: an **uncited "yes" → downgraded to "partial", an uncited "partial" → "no"**
+(`cites_real_evidence` = token-overlap). So a lazy "yes" can't clamp high without referencing
+the evidence, and convergence can't stand in for evidence.
+
+### Tests + all six gates green (383 unit, 0 live needed; 2 live on the real 7B panel)
+1. **Overconfidence (LIVE):** false IDOR support=no → floored ~0.09; real /ftp support=yes →
+   score 0.72, top. (The brain catches the exact M2/M3 failure, on the real case, with the
+   same overconfident models — because it scrutinizes evidence, not confidence.)
+2. **Confidence-containment** (structural). 3. **Falsify-before-rank** (rebuttal precedes
+   ranking). 4. **Falsification-floor** (mutation-tested). 5. **No-network** (structural
+   allowlist). 6. **Ranking-purity + anti-flooding.**
+
+### Live transcript (on the two real M3 findings, consensus, no Lead tiebreak)
+- `/ftp` (security_misconfig) → support=yes, basis cited (the directory listing incl. a `.bak`)
+  → ranks #1.
+- IDOR (broken_access_control) → support=no: the panel read the SAME evidence the ideator was
+  overconfident on and judged it does not show other users' objects (it's public list data) →
+  floored to likelihood 0.15 → score ~0.09.
+
+### Independent review found + fixed 4 real bugs (the Critical is the important one)
+- **CRITICAL #1 — `_merge` floor bypass:** the merge averaged likelihood AFTER per-prioritizer
+  clamping, so a majority of overconfident "yes" prioritizers could float a support="no" back
+  ABOVE 0.15 — silently defeating the milestone's whole point. **FIXED: the merged verdict is
+  the MOST-SKEPTICAL support across prioritizers, averaged likelihood re-clamped to that band.**
+  (One skeptic floors a false positive; promotion now requires the panel to be UNANIMOUSLY
+  fooled — the right skeptical bias.) (8c3f44e)
+- Important #2 — re-running conference crashed (float(None) + PK collision). Fixed. (8c3f44e)
+- Important #3 — `_resolve_ids` could mis-map a duplicate id to a same-vuln-class sibling.
+  Fixed: duplicates of a covered cluster rejected, not force-mapped. (8c3f44e)
+- Live-surfaced — the clusterer SILENTLY DROPPED a finding (the IDOR vanished on one run before
+  it could be judged). Fixed: any omitted finding gets a singleton cluster, nothing lost before
+  judgment. (a024143)
+- #4: consensus-top and shipped-ranking now use ONE score formula (this explains the 0.72 vs
+  0.64 discrepancy Claude flagged). #7: the confidence-invariance test was VACUOUS → now
+  genuinely perturbs (Gate 2's test was fake before, real now).
+
+### THE HONEST RESIDUAL (correctly flagged by CC)
+Code enforces that a "yes" **cites** evidence; it CANNOT enforce that the evidence **supports**
+the claim — that is irreducibly the model's support verdict. You can't code-enforce reasoning,
+only its consequences. It is **backstopped** by: the falsifier attacking first, the most-skeptical
+merge, and the weak-pile human review. **The live gate proves the backstops work on the real
+case.** This is the correct boundary, handled the only way it can be.
+
+### Deferred minors (ledgered)
+- #5 `cites_real_evidence` is lexical token-overlap, not semantic — ACCEPTABLE as a hallucination
+  backstop (catches a basis unrelated to the evidence); misinterpretation is caught by the panel's
+  support verdict. **Tighten to multi-token overlap IF a false-positive ever ranks high despite
+  citing real evidence.** #6 partial naming — conservative, no safety impact.
+
+### Rulings CC made
+1. **Plain async round-loop instead of a LangGraph StateGraph** (store read-contract untouched) —
+   DEVIATES from DESIGN.md §3/§15, which still says LangGraph. 2. report_id = "<vuln_class>.<persona>".
+   3. cluster carries union-of-members' evidence. 4. vuln-class-slug ids (opaque "1" broke coverage).
+   5. deterministic tie-break (-score, id).
+
+### GO/NO-GO (Claude's review) = **GO — approve the merge, after TWO confirmations**
+1. **Confirm no safety regression:** the M2/M3 structural tests (only `labclient.py` touches the
+   network) and the LabClient safeguard sweep are part of the 383 and still pass unchanged.
+2. **Bless the LangGraph→plain-async deviation AND update DESIGN.md to match** (plain async is
+   simpler/fewer-deps and serves the no-plumbing goal better — not a revert, just spec hygiene so
+   the doc doesn't mislead a future session). The project may be plain-async throughout (graphify
+   showed "Async Store & Swarm").
+Then merge + **take the replayable transcript** (re-run against the durable `data/` store — the
+gate run used a temp store, so the full round-by-round wasn't persisted). M4 is low-risk to merge:
+pure reasoning over stored findings → ranked PLANS; executes nothing, no network, no field mode.
+
+### NEXT: Milestone 5 = attack pair / lab executor — HELD for a deliberate design pass
+M5 is the one stage that puts REAL traffic on a target — the highest-stakes milestone. Do NOT let
+momentum rush it: it gets a design conversation BEFORE CC drafts a plan. **Key M5 design question
+to resolve first:** the dual-executor structural separation — build the field-executor stub (a
+separate class that CANNOT escalate) NOW to establish the separation structurally, or defer to M8?
+(Risk of deferring: the lab executor's full-exploit/escalation logic leaks into a shared path.)
+**Lean: establish the two-class separation at M5, field executor as a refusing stub**, so "the
+escalation code is absent on the field path" is structural from the start, not retrofitted. The
+LabClient chokepoint (14 safeguards, mutation + structural tested) already physically contains any
+execution to the loopback lab target — so M5's containment is largely proven; the care is in the
+executor-class separation and the lab's "full exploitation" scope.
+
+
+---
+
+## 29. BUILD LOG — M4 MERGED (confirmed); overnight HARDENING loop authorized (→ 4 AM Nov 5); M5 deferred
+
+### M4 merge — CONFIRMED on disk (Claude read it)
+`git log main`: merge `cc39c3b` landed; deviation doc `e95b60a` committed; fix chain
+`a024143`/`8c3f44e`/`6659361`/`719db01` present. `pytest -q` merged main: 383 passed, 35
+deselected. Safety non-regression VERIFIED: `test_only_labclient_touches_the_network` now
+walks `conference.py` too and passes; the async-ban, second-network-path sweep, package-path
+allowlist, and full governor/permit/port safeguard set all green and unchanged (the only
+test_labclient.py edit was ADDING conference.py to the allowlist — tightens coverage).
+Stack deviation blessed + DESIGN.md §3 fixed: the single ideator (ideator.py) IS a LangGraph
+StateGraph; the orchestration above it (M3 pool.py, M4 conference.py) is plain asyncio.
+
+### Transcript read (Claude read the persisted file directly) — thesis holds, 2 findings
+File: `data/notebook/http_127.0.0.1_3000/20261105T051304Z-8f3b45/conference_full_transcript.json`
+(8 entries: round 0 = 2 falsifier rebuttals; rounds 1–2 = 3 prioritizers each; top-3 identical
+two rounds → consensus, no Lead tiebreak).
+- **Thesis confirmed:** IDOR support=no → **likelihood 0.15** (band floor), on genuine
+  evidence-scrutiny ("accessible without auth ≠ other users' objects; may be SEO/public API").
+  `/ftp` support=yes → **0.80 × 0.90**. The same overconfident 7B models, now scrutinizing
+  evidence, caught the exact M2/M3 failure.
+- **FINDING A (minor data bug):** in the persisted `ranked` records, `score: None` and
+  `cross_persona: None` — likelihood/impact ARE saved and ranking order is correct, but the
+  final score isn't persisted (CC's "0.72" = 0.80×0.90 computed at report time) and the
+  convergence signal isn't recorded. Replay is missing those fields. Concrete, real, small.
+- **FINDING B (confirmed residual, watch — do NOT over-fix):** the "yes" reasoning is visibly
+  THINNER than the "no" reasoning. The IDOR was forensically dismantled; `/ftp` got a generic
+  "yes" and its own `what_would_make_it_real` admits it didn't fully establish the files are
+  sensitive. It's RIGHT (an exposed `.bak` backup is a real misconfig) and the citation is
+  valid, so the code's "yes must cite evidence" check passed — but the burden on "yes" is
+  lighter in practice than on "no." Backstopped in the lab (a wrongly-promoted finding fails
+  at the attack pair = self-correcting). Argument for the deferred #5 (tighten
+  `cites_real_evidence` beyond lexical token-overlap) — but NOT urgent; the live gate passed.
+
+### Overnight hardening loop — AUTHORIZED, 01:12 → 04:00 EST Nov 5
+User wants idle autonomous time spent hardening, "continuously bug fix until 4 AM even if
+there seem to be no bugs." REFRAMED (to avoid the churn/weaken-a-test failure mode) into a
+disciplined adversarial-testing loop:
+- Activity = **write adversarial/property/fuzz tests + work the known-defect ledger.** Every
+  fix is **TDD: a failing test that PROVES the defect first**, then the fix, then green. If no
+  red test can be written, there is NO bug — add the test as coverage and move on. "Found the
+  code solid" after genuine probing is a VALID, reported result, not a failure to pad.
+- **HARD RULES:** never weaken/delete/loosen a test or safeguard to make something pass (esp.
+  clamp_likelihood, LabClient's 14 safeguards, the structural/mutation tests, the governor);
+  only fix ACTUAL defects (wrong behavior, crash, missed edge, spec violation) — do NOT
+  refactor working code for taste/elegance/architecture; work on a branch, per-defect commits,
+  HOLD for review (merge nothing); never touch field mode, never start/stub/plan M5; respect
+  the guard-destructive hook (skip+note if it prompts unattended); don't restructure tracking.
+- **Seed targets:** Finding A (score/cross_persona persistence); the deferred ledger (#5
+  lexical cites_real_evidence, #6 partial naming, M2 minors: body-size cap after decompression,
+  slow-drip read timeout, cookie persistence, https→plain-http-port); fuzz the governor/URL
+  parser (the `evil\@` authority-confusion class); adversarial clamp_likelihood edge cases;
+  degenerate-input property tests on the clusterer (empty findings, dup ids, the singleton
+  path); a Windows path-robustness audit (the UTF-16/curly-quote/backslash family).
+
+### M5 — DEFERRED ("another day")
+Milestone 5 (attack pair / lab executor — the one stage that puts real traffic on a target) is
+NOT to be started, planned, or stubbed overnight. It gets a deliberate design pass with
+Gurshaan, fresh. Open question still on the table: field-executor refusing-stub at M5 (lean:
+yes — structural separation from day one) vs defer to M8.
+
+
+---
+
+## 30. BUILD LOG — Both hardening branches done (merged + approved); M5 is next (design-proposal stage)
+
+### Overnight hardening (`hardening-2026-11-05`) — MERGED to main
+4 commits, 383 → 443 tests, strictly additive (reviewed by Claude: both fixes ADD a guard,
+nothing weakened). Merged `--no-ff`, 443 green on main.
+- **Fix: `clamp_likelihood` NaN floor** — a NaN proposal could slip the band math; now floors to
+  the band low end. Defense-in-depth on the keystone (`_ItemOut` schema already rejects NaN
+  upstream — the test says so and stays the primary defense).
+- **Fix: `_slug` path-traversal strip** — `..`/`../`/`..\` could survive as a dir name and write a
+  report one level above `notebook/`; fixed by stripping leading/trailing dots (`..` → fallback
+  `"target"`), internal IP-octet dots preserved. Real bounded containment bug.
+- Plus 2 subsystems proven solid (governor target-parser fuzz; clusterer completeness).
+
+### Follow-up (`hardening-followup-2026-11-08`) — REVIEWED + APPROVED by Claude; merge pending
+3 commits, 443 → 468 tests. Claude read all three diffs; verdict = clean merge.
+- **#1 Windows reserved-name (`337a476`) — REAL fix.** A target slugging to `NUL` broke
+  `mkdir(notebook/NUL/...)` → WinError 3 (null device). Fixed: `_slug` mangles any Windows
+  device-name stem (`CON/PRN/AUX/NUL/COM1-9/LPT1-9`, checked before the first dot, case-insensitive)
+  with a leading `_`; internal dots preserved. Only `NUL` actually broke, but the guard covers the
+  class.
+- **#5 `cites_real_evidence` (`23234d7`) — LEFT AS-IS, with proof. The standout.** Asked to tighten
+  to multi-token ONLY if a false-positive could be shown. CC found a single-token false-positive IS
+  constructible, but correctly REFUSED the fix: multi-token (≥2 shared tokens) would reject a
+  *legitimate terse citation* (a real finding sharing one evidence noun, e.g. a `.bak` backup) AND a
+  fabricated one identically — token count can't separate honest from fabricated — so it only loses
+  recall to catch what the falsifier + most-skeptical-merge already floor downstream. It's a citation
+  FLOOR, not entailment. CC left the code and committed tests pinning the properties that justify the
+  decision. **Gold-standard discipline: resisted a tempting-but-wrong "hardening" change and
+  documented why.**
+- **#6 `_enforce_verdict` partial-must-name-both-sides (`4bfc569`) — correct, conservative.** A
+  `partial` with an empty `what_would_make_it_real` now downgrades to `no`. Verified: only ever
+  downgrades, scoped to `partial`, a cited `yes` with empty field is unaffected.
+- **Note:** #6 touched `_enforce_verdict` (central verdict logic) but provably can't affect the live
+  overconfidence gate (live findings are yes/no; #6 only changes `partial`). Deterministic suite
+  covers it. Optional: re-run the live gate once post-merge as cheap insurance.
+
+### CURRENT STATE (2026-11-10)
+- **Merged to main: M1–M4 + the overnight hardening branch.** Follow-up branch approved, merge
+  pending Gurshaan's paste. ~468 tests. Boundary intact and adversarially hardened.
+- Talk visuals done (`talk/`, untracked): `anatomy` pipeline diagram (dark + light, interactive +
+  stills) + 4 `hairline` accents. Delivered.
+- Upstream guardrails bug filed on GitHub. graphify map built.
+
+### NEXT: MILESTONE 5 — attack pair / lab executor (THE highest-stakes milestone)
+M5 is the FIRST stage that puts real traffic on a target with intent to exploit. It is NOT to be
+rushed or autopiloted. **Approach: a DESIGN-PROPOSAL stage first (CC writes a proposal, surfaces
+decisions, builds NOTHING) → Gurshaan + Claude review and RESOLVE the open decisions → THEN an
+implementation plan → THEN build.** Two review gates before any M5 code.
+
+Established (already decided, from §8/§9/§18 — the proposal must honor, not re-litigate):
+- Two executors, STRUCTURALLY separate. **Lab executor** (governor selects for the `labnet` subnet):
+  full exploitation, full speed, safe because owned, all traffic through `LabClient`. **Field
+  executor** (registered programs, M8/field mode): single human-approved PoC, hard-stop, escalation
+  logic ABSENT from the path. Governor selects by target; external = field executor only.
+- The attack pair consumes a Conference ranked plan (steps + per-plan `attack_pair_structure`, e.g.
+  driver+reviewer). ALL target traffic stays through `LabClient` (single chokepoint — the structural
+  "only labclient.py touches the network" test must keep passing). Rich timing/throughput telemetry.
+- The attack mechanism is the AGENTS crafting requests through `LabClient`, not shelling out to
+  external tools.
+
+OPEN DECISIONS for Gurshaan to resolve at the proposal review (CC recommends, does NOT unilaterally
+decide):
+1. **Dual-executor separation timing** — build the field executor as a REFUSING STUB now (so
+   "escalation code absent on the field path" is structural from day one) vs defer the separation to
+   M8. **Claude's lean: stub now** — structural separation beats a later surgical split; risk of
+   deferring is the lab executor's full-exploit logic leaking into a shared path.
+2. **Lab "full exploitation" scope** — define concretely how far the lab executor goes (dump DB?
+   escalate to admin? pivot?) and how it's behaviorally bounded. Containment holds regardless (labnet
+   + LabClient), but the capability's scope should be DEFINED, not open-ended.
+3. **Confirmed-vs-refuted determination** — how the pair decides a hypothesis is a real vuln vs not.
+   This is the GROUND TRUTH that later unlocks the eval/training path — design it deliberately.
+4. **M5 blocking gates** — e.g. executor-selection (external → field stub → refuses; lab → lab
+   executor), the "escalation absent on field path" structural test, LabClient-chokepoint still
+   green, containment proven (only labnet ever reached), telemetry captured.
+
+HARD: no field-mode execution (field executor is a refusing stub at most in M5 — it never attacks a
+real target); no weakening the governor, LabClient safeguards, clamp_likelihood, or any structural/
+mutation test; no eval/training loop (deferred, human-run, post-M5).
+
+
+---
+
+## 31. BUILD LOG — M5 design proposal REVIEWED; all 5 decisions RESOLVED; next = implementation plan
+
+CC produced `docs/M5_DESIGN_PROPOSAL.md` (grounded in the real code, held clean — read-only, no
+code, nothing built). Claude read the full proposal; verdict = excellent. Decisions now resolved
+with Gurshaan:
+
+### Grounding fact that drives M5 (from the proposal)
+- M4 already emits what M5 needs: `run_conference` → ranked items + `Plan(cluster_id, title,
+  steps, attack_pair_structure, preconditions, success_signal)` ("a plan for a later executor").
+- **LabClient is GET-only** — `_Guard` refuses any non-GET ("write verbs don't exist here:
+  capability absence"). M5 needs write verbs → must widen the chokepoint. THE crux of M5.
+- Governor is binary **LAB / REFUSE**, no FIELD tier (deliberately, until M8) → external targets
+  are REFUSED outright today, so the field path is structurally unreachable now.
+- The "only labclient.py touches the network" structural test allows internal `bugginbaby.*`
+  imports → a LabClient-only executor passes containment BY CONSTRUCTION.
+
+### RESOLVED DECISIONS (locked)
+- **Prereq 0 — widen the chokepoint (0a):** add a guarded `LabClient.send(method, url, headers,
+  body)` that reuses EVERY existing guard (per-call governor re-run, loopback re-check, per-target
+  bind, pinned port, one-shot permit generalized to `(method, url, body-digest, header-allowlist)`
+  compared exactly by `_Guard`, `trust_env=False`, `follow_redirects=False`). Ideators keep GET-only
+  `get()`; ONLY the lab executor calls `send()` (structural test asserts ideators never reference
+  `send`). **This is a capability expansion (GET→all verbs), NOT a weakening of containment — the
+  containment guards are orthogonal to the verb restriction.** THE riskiest edit: must land with its
+  own full mutation suite mirroring `get()`'s AND proving no containment-check can be bypassed via
+  the write path (esp. the governor re-run + port pin). Heaviest review.
+- **Decision 1 — stub now:** build `FieldExecutor` as a refusing stub + the governor→executor
+  selection seam in M5. Keep the structural SEAM, not the stub's logic. Structural test: the field
+  module contains no exploitation / no `send` / no attack loop.
+- **Decision 2 — IMPACT-BOUNDED (Gurshaan's refinement of CC's "confirmation-bounded"):** existence
+  ≠ impact. The lab executor goes far enough to **demonstrate the vulnerability's real merit — the
+  extent of access it grants and that it reaches something that matters (sensitive data / admin /
+  protected resource)** — not just that a request succeeded, and not open-ended ransacking. Bounds:
+  (a) stop once impact is DEMONSTRATED (don't exhaust the target); (b) within-target escalation to
+  characterize impact is IN; (c) NO cross-target pivot (chaining is a later milestone); (d) a hard
+  request-per-plan cap as backstop. The CONFIRMED verdict carries an impact/severity grade — which
+  ENRICHES the eval signal (distinguishes real-and-serious from technically-true-but-trivial).
+  **Lab-executor property ONLY — the field path is untouched and stays single-PoC / no-escalation.**
+  Per-class "demonstrated merit" (not just minimal proof): IDOR → reach another user's *sensitive*
+  data and show the scope; SQLi → extract a *sensitive* sentinel / show arbitrary-read reach; auth
+  bypass → characterize the privilege actually gained (reach admin/protected functionality). Then stop.
+- **Decision 3 — three-valued, conservative, evidence-grounded:** CONFIRMED / REFUTED /
+  INCONCLUSIVE (inconclusive ≠ refuted — never from an execution failure). Code-level check where
+  `success_signal` is mechanically checkable (differential, status transition, sentinel); model
+  judgment with stored raw transcript + lower-confidence flag otherwise. A false CONFIRMED poisons
+  the eval set worse than a miss → prefer INCONCLUSIVE. CONFIRMED carries the Decision-2 impact grade.
+- **Decision 4 — seven blocking gates:** (1) executor selection (external→field stub refuses;
+  lab→lab executor); (2) escalation-absent-on-field-path (structural AST); (3) LabClient-chokepoint
+  test green with the new modules; (4) containment proven (every request → bound lab target's
+  loopback gateway; non-lab URL refused end-to-end); (5) the `send()` safeguard + mutation suite
+  (Prereq 0); (6) telemetry captured; (7) live confirm-vs-refute gate (the `/ftp` finding →
+  CONFIRMED-with-impact; the insider IDOR → REFUTED) — the attack-pair analog of the overconfidence
+  gate. None may be made green by weakening a safeguard.
+
+Two implementation-plan carry-ins Claude added: a hard **request-per-plan cap** (runaway-loop
+bound, like the recon 25-cap); nudge the Planner to emit **mechanically-checkable success_signals**
+so the code-check path covers more over time.
+
+### NEXT: M5 IMPLEMENTATION PLAN (the second review gate)
+M5 stays a TWO-gate milestone: proposal [done] → decisions [resolved] → **implementation plan
+(CC writes, HOLDS for review) → plan reviewed → THEN build (TDD + the 7 gates) → merge review.**
+The plan's centerpiece and highest-risk item is `LabClient.send()` + its mutation suite, built and
+proven FIRST before any executor uses it. No code until the plan is reviewed.
+HARD: no field execution ever; the "full access / demonstrate impact" latitude is LAB-ONLY; never
+weaken the governor, LabClient safeguards, clamp_likelihood, or any structural/mutation test.
+
+
+---
+
+## 32. BUILD LOG — M5 implementation plan REVIEWED + APPROVED; building (subagent-driven, 5.5→4.8)
+
+Claude read the full `docs/M5_IMPLEMENTATION_PLAN.md` (8 tasks, TDD, held clean — only the two
+design docs untracked, no code). Verdict = excellent, approved to build.
+
+### Why it's sound (the crux checks)
+- **Task 1 `send()`** front-loaded and gated: `_Permit(method, url, body_digest(sha256), headers)`
+  compared EXACTLY by `_Guard` (swap body/verb/url/header → refused); every `get()` containment
+  guard re-run on every `send()`; containment mutations proven through the write path (governor
+  flips to REFUSE mid-call → refused; port-pin drift → refused; trust_env=False; no-redirect);
+  structural test ideators never reference `.send`; all 78 existing LabClient tests stay green;
+  **its mutation suite must be green as a gate before Task 5 (the harness) uses it.**
+- Task 2 selection seam (LAB→lab exec; any other mode incl. REFUSE/future-FIELD → field stub).
+  Task 3 FieldExecutor refusing stub + AST test (zero send/get/LabClient/loops — escalation
+  absence is structural). Task 4 pure three-valued `verdict.py` (contradicted CONFIRMED →
+  INCONCLUSIVE; uncorroborated CONFIRMED → low-confidence flag; INCONCLUSIVE never → REFUTED).
+  Task 5 impact-bounded, request-capped (40) LabExecutor harness (no cross-target pivot; crafted
+  non-lab URL refused-not-crash; cap/network-error → INCONCLUSIVE not REFUTED). Task 6
+  evidence(target-space)+telemetry recording. Task 7 Planner nudge (prompt-only, clamp tests must
+  stay green) + `attack <run_id>` CLI. Task 8 gate consolidation + live confirm-vs-refute gate
+  (`/ftp` → CONFIRMED w/ impact; insider IDOR → REFUTED).
+- Transparently flagged the one allowlist change (`lab_executor.py` may `import asyncio` for
+  `to_thread`; network/shell asyncio calls stay banned) — consistent with conference.py/recon.py,
+  NOT a weakening. Build order front-loads `send()`, proves it, then builds above it.
+- Minor (non-blocker): permit header check is subset-match (extra headers allowed) — safe given
+  port-pin + loopback bind + no-redirect.
+
+### Build decision
+- **Approach: subagent-driven-development** (fresh subagent implements each task, fresh independent
+  reviewer checks it before moving on; whole-branch review at the end). CC recommended it; Claude
+  strongly agreed — highest-stakes milestone (first real-target traffic + widening the chokepoint),
+  tightly-chained tasks, a send()/containment mistake is the highest-cost error in the project.
+- **Model: attempt Opus 5.5 for the subagents, fall back to Opus 4.8** if unavailable or if the
+  safeguard routing redirects (Gurshaan's call; it RESPECTS the routing, not circumvents it).
+  Reliable lever = set the model in Claude Code (`/model`) before launch. Expect pentest-build
+  content may well route to 4.8 — fine; 4.8 built the whole project.
+- **Cadence: still a review gate at the end** — build on a new branch, TDD, all 7 gates must pass
+  with no safeguard weakened, HOLD for Gurshaan's merge review. Live gate needs the Docker lab +
+  Ollama up. Nothing merges without review; no field execution ever.
+
+
+---
+
+## 33. BUILD LOG — M5 Task 1 (send()) built + reserved-decision APPROVED; build continues
+
+CC built Task 1 on branch `m5-attack-pair` (commit `a072bfe`) and STOPPED per the hard rule,
+reserving one safeguard-suite test change for Gurshaan/Claude — exactly the escalation discipline
+intended. Claude verified the actual diff and APPROVED.
+
+### What Task 1 built (verified on disk)
+- `LabClient.send(method, url, *, headers, body)` + generalized one-shot `_Permit(method, url,
+  body_digest(sha256), headers)` that `_Guard` compares EXACTLY. `get()` delegates to a shared
+  `_request()`, byte-identical. **97/97 LabClient tests pass (18 new send mutation tests + 79 in
+  test_labclient.py); full repo suite 487 passed.**
+- Every containment guard re-run on `send()` and mutation-proven on the write path (swapped
+  body/verb/url/header refused; governor-rerun & port-pin can't be bypassed; trust_env=False;
+  no-redirect). `test_only_labclient_touches_the_network` + `test_async_network_calls_banned` green.
+
+### The reserved decision — APPROVED (Claude read the real diff, not the summary)
+The only safeguard-suite change: the public-surface inventory test
+`test_only_get_exists` (`public <= {"get","close"}`) → `test_public_surface_is_exactly_the_
+chokepoint_verbs` (`public <= {"get","send","close"}`), plus `hashlib` added to the structural
+import allowlist.
+- **Not a weakening:** the test keeps exact-match teeth — any OTHER new public name (a real second
+  network path) still fails it. It registers `send`, the capability the approved Prerequisite 0
+  mandated. `hashlib` has zero network capability (used for the body-digest safeguard). The same
+  commit ADDS a safeguard: `test_ideators_never_reference_send` (AST-scopes the write verb away
+  from ideators). No containment assertion was touched.
+- **Ruling:** APPROVED. CC also corrects the plan's defective wording ("all 78 assertions stay
+  identical" was internally inconsistent with the plan's own mandate to add a public `send()`).
+- **Precedent note:** this approval is SPECIFIC to this inventory update. The STOP was correct and
+  desired — future safeguard/structural-test changes on M5 still stop for Gurshaan's decision. The
+  escalation discipline is the point; that this one was benign is only known because CC stopped.
+
+### Continue
+CC runs the independent Task 1 review, then Tasks 2–8 under subagent-driven-development (Opus 5.5
+→ 4.8 fallback), same hard rules (stop + report any future safeguard-test change; all 7 gates must
+pass with nothing weakened; live confirm-vs-refute gate; no field execution; impact-bounded lab
+only; containment intact). HOLD `m5-attack-pair` for merge review.
+
+
+---
+
+## 34. BUILD LOG — M5 "The Attack Pair" COMPLETE + verified; merge RECOMMENDED (GO); core loop done
+
+Branch `m5-attack-pair`, 9 commits, built via subagent-driven development (fresh Opus implementer +
+fresh Opus reviewer per task, whole-branch review + one fix wave + scoped re-review). Held for merge.
+Claude read the key artifacts on disk (not just the summary) and recommends merge.
+
+### Tests / gates (all green)
+- Full unit suite **538 passed**, 37 deselected; M5 gate consolidation **10 passed**; **live gate 2
+  passed** (167s, real Juice Shop + Ollama). send()+LabClient: 97 passed (18 new mutation + 79;
+  all 78 original containment/permit/mutation assertions unchanged).
+- Seven gates green: executor selection; escalation-absent-on-field-path (structural AST,
+  reviewer-mutation-checked); only-labclient-touches-network; containment proven; send()
+  safeguard+mutation suite; telemetry; live confirm-vs-refute.
+
+### What Claude verified on disk
+- **`verdict.adjudicate` (the one post-task fix):** conservative by construction — only ever LOWERS
+  confidence. Contradicted-confirmed → inconclusive; no-check → confirmed+low_confidence; gradeless
+  confirmed defaults to **"low"** (never higher). CONFIRMED always carries a grade. Not a weakening.
+- **Containment in `lab_executor.py`:** imports only `bugginbaby.labclient` (no httpx/socket/urllib);
+  `asyncio` for `to_thread` only; every request via `to_thread(client.get/send)` through ONE bound
+  LabClient to ONE target, capped (40), no pivot. No second network path.
+- **Live gate design:** FTP test requires confirmed + non-null impact + reached `/ftp` + evidence
+  target-space (`all("127.0.0.1" not in urls)` — no loopback leak). IDOR test requires
+  `!= confirmed` and accepts refuted OR inconclusive (correct: the property is "don't false-confirm").
+- **Live result:** FTP → CONFIRMED, impact=low (reached `/ftp/acquisitions.md` "Do not distribute!").
+  IDOR → REFUTED (4 basket probes 500'd; reviewer refused to false-confirm). Task 5 allowlist: only
+  `lab_executor.py` added to the asyncio-import set (network/shell asyncio calls stay banned).
+- No safeguard weakened to pass any gate. Field executor is a structurally-inert refusing stub.
+
+### Calibration note (watch, not a blocker)
+The IDOR refutation came from 500-erroring probes — the gate's "don't false-confirm" property held,
+but watch in future runs whether the pair refutes for the RIGHT REASON ("public list ≠ cross-user
+access") vs merely because probes errored. Exactly the reasoning-quality signal the project exists to
+surface.
+
+### Deferred minors (non-blocking; one flagged for before the eval work)
+header-pin can false-refuse a transport-managed header (fail-closed = safe); field AST loop-check
+doesn't cover comprehensions (theoretical; .send/.get still caught); `_corroborate` adjacent-pairs
+only (conservative); impact-grade casing not normalized; **`low_confidence` is in the event payload,
+not a top-level `ExecutionResult` field — promote it before the eval path consumes this signal**;
+nothing-to-attack→exit-1 untested.
+
+### STATE after merge
+Core loop COMPLETE: recon (ideators) → judge (Conference) → **prove (attack pair)**, all contained,
+all producing a replayable, evidence-grounded CONFIRMED/REFUTED/INCONCLUSIVE ground-truth signal.
+Per build order (DESIGN.md §16), next: **M6 review UI** (the watch/replay explainability surface —
+central to the learning goal), then **M7 knowledge base + research tool**, then **M8 field mode
+(last, riskiest)**. The **eval/training path** is now UNLOCKED as a deliberate, human-run future step
+(M5 produces the ground-truth labels it needs). Model: subagents dispatched on the opus tier;
+controller couldn't confirm 5.5 vs 4.8 (routing served what it served; no redirect was worked around).
+
+
+---
+
+## 35. BUILD LOG — M6 Review UI: NIGHTMODE build authorized (00:24→04:00 EST Nov 12); server-allowlist HELD
+
+Autonomous overnight build of M6 (the review UI / explainability instrument, DESIGN.md §10).
+Assumes M5 merged to main (the store now holds ideator + conference + attack reports/events to
+visualize). Report → `NIGHT_REPORT.md`. Stop 4 AM EST.
+
+### The nightmode structure (the key decision)
+- **Executive authority on SMALL details only** (frontend layout, styling, theme, which views lead,
+  minor data-shaping, test org) — CC decides, notes the notable ones.
+- **The ONE thing that still STOPS (nightmode does NOT dissolve the escalation discipline):** the
+  FastAPI/uvicorn server import trips the ALLOW-LIST structural test
+  (`test_only_labclient_touches_the_network`). CC must NOT modify that allowlist overnight. It builds
+  everything up to the server bind, and HOLDS the server-wiring + the allowlist change for Gurshaan's
+  morning approval — pre-writing in NIGHT_REPORT.md the exact allowlist entry + the argument that an
+  **inbound, loopback-only HTTP server (serves the user's browser, makes NO outbound request to any
+  target) is orthogonal to the containment invariant (which is about outbound-to-target traffic).**
+  So the morning approval is a 30-second yes, but the change isn't made unsupervised.
+- **Clean seam that keeps the night productive:** the data/read layer (sqlite3/json — on the COMMON
+  allowlist, no new network surface), the view-shaping (findings board, replay event-ordering,
+  transcript, telemetry), the frontend static assets (HTML/CSS/JS, frontend-design, browser-verified
+  against fixture data), and all their TDD tests — none bind a socket, all build freely. Only the
+  final "turn on the uvicorn server" glue is held.
+
+### Still-hard rules even in nightmode
+Read-only over the store (never triggers a run/attack, never mutates run data); the UI binds
+`127.0.0.1` only and makes no outbound request to any target; any OTHER safeguard/structural/
+mutation-test change (beyond the held server-allowlist) STOPS; don't touch governor/LabClient/
+clamp_likelihood; no field mode; new branch; merge nothing.
+
+### Expected morning state
+~90% of M6 built + tested (data layer + replay logic + findings board + transcript + attack log +
+run analysis + a browser-verified frontend), with ONE held decision (approve the server-allowlist
+entry) → then CC wires the final server bind and M6 is runnable. NIGHT_REPORT.md has the full account.
+
+
+---
+
+## 36. M6 REVIEW UI — night build COMPLETE (~01:05 EST Nov 12), held; server is still the one held item
+
+The §35 nightmode build ran and finished well before the 4 AM stop (full account in `NIGHT_REPORT.md`).
+
+**State:** branch `m6-review-ui`, based on `m5-attack-pair` (HEAD 53e6134), NOT `main` — M6 must visualize attack-pair executions (verdict + impact grade, target-space req/resp, telemetry), whose `attack.<cluster_id>` shapes only exist on the held M5. So BOTH M5 and M6 are held/unmerged. Suite: **547 passed, 37 deselected; 10 review tests; structural `test_only_labclient_touches_the_network` green at every commit; NO allowlist change made.**
+
+**Built (7 commits, green at each):** read-only data layer (`review/data.py`, sqlite3 `mode=ro`) + pure view-shaping (`review/views.py`); the vanilla HTML/CSS/JS flight-recorder frontend; partial/in-progress-run robustness; visible keyboard focus; replay enriched with each prioritizer's transcript judgment; a functional client-side run browser (`loadIndex`/`loadRun` abstract the data source so the server swaps fetch bodies and nothing else moves); a minimal read-only TUI stub (the secondary §10 surface). Verified by headless-browser screenshots (console clean) and validated against the REAL `data/` store (the persisted M4 conference run shaped through every view without error).
+
+**Five views, all functional:** Replay (centerpiece — phase-banded transport recon·blue / conference·purple / attack·teal, teal playhead, per-event ticks, transport + scrub + keyboard, a rich per-moment frame showing reasoning + data); Findings (clusters ranked by likelihood×impact, support + outcome + learning-value tags, meters); Transcript (round 0 falsification, rounds 1–2 prioritizers); Attacks (target-space req/resp, status-coloured, verdict, telemetry — no 127.0.0.1 ever shown); Analysis (durations, counts, per-phase + model-time-by-role bars). Look: dark graphite instrument (#0e1116), colour = verdict info (green/red/amber), teal reserved for live/playhead; IBM Plex Sans for reasoning, Plex Mono only for real data; responsive, reduced-motion respected.
+
+**The ONE held item (unchanged from §35):** `review/app.py` — the inbound, loopback-only FastAPI/uvicorn server. CC did NOT create it (writing `import fastapi` would trip the allowlist structural test); it wrote the ready-to-paste `app.py` (`uvicorn.run(host="127.0.0.1", ...)`, read-only `ReviewData`, no LabClient/governor import), the exact one-line allowlist entry, and the orthogonality argument (an inbound loopback listener is orthogonal to the outbound-to-target containment invariant). Both Gurshaan and I approved it in-session.
+
+**Flagged (non-blocking):** `innerHTML` with `esc()`-escaped values is fine for a local single-user instrument; add DOMPurify for any shared deploy. `fixtures/index.json` is committed demo data so the static page renders without a server.
+
+## 37. TRAINING / EVOLUTION POLICY — calibration-only trainer; recon evolves via RETRIEVAL, not weights (DECIDED)
+
+Gurshaan asked to plan a trainer that "fine-tunes each model's weights in order," hardware cost no object, fed by the logs (especially the conference log). We worked out where training is safe and where it crosses from learning tool into offensive tool. The line held:
+
+- **IN — a CALIBRATION trainer for the JUDGE / adjudication roles only:** the conference likelihood scoring (`clamp_likelihood` bands), falsifier + prioritizer calibration, the verdict adjudicator (CONFIRMED/REFUTED/INCONCLUSIVE). Labels = LAB GROUND TRUTH (the sealed lab says whether a PoC actually confirmed); the conference log supplies the inputs. Method spectrum, most-transparent first: rubric/prompt calibration, then a calibration layer on the likelihood outputs (temperature/Platt scaling), then at most fine-tuning a DEDICATED judge model separate from any generation model. "In order" = along the JUDGMENT pipeline (falsifier, prioritizer, conference clamp, final verdict). Guardrail: must NOT raise the false-CONFIRMED rate (more-confident = regression); conservative bias preserved; artifacts versioned + reversible; human promotes any calibration.
+- **OUT — NO weight-training / fine-tuning / LoRA of any GENERATION model** (the ideator swarm or the attack pair), ever. Generation-model weights are a PORTABLE OFFENSIVE ARTIFACT; calibrating judges is evaluative and only sharpens honesty/conservatism. No autonomous self-improvement loop.
+
+**Gurshaan's pushback (logged — it's the crux):** "if we can't train the recon swarm the project can't evolve; even a perfect conference can only decide on the plans sent in," then "the database already IS de-facto weight training; a trainer just centralizes it." **Resolution:** retrieval is not weights, and that difference is the whole safety story — retrieval is transparent (you can read what was pulled), reversible (delete an entry), non-portable (the KB is data, not a weaponized model), auditable; fine-tuned generator weights are opaque, permanent, portable. The efficiency he wants (not re-triaging a giant DB every run) comes from SMART RETRIEVAL, not weight-baking (see §38). The recon swarm does evolve — just not through its weights.
+
+## 38. RECON EVOLUTION = M7 KNOWLEDGE BASE via RETRIEVAL (human-curated, not weights)
+
+How the swarm gets better at discerning tactics to send into conferencing, without becoming a self-improving attack weapon: the ideator/recon swarm RETRIEVES from a HUMAN-CURATED knowledge base of tactics distilled from past lab runs.
+
+- Solves the "DB gets too big, triage harms more than helps" problem with curation + relevance retrieval, not weight-baking: entries are human-promoted and scored, retrieved TOP-K by relevance to the current target / vuln-class, so the swarm consumes a focused set instead of triaging everything.
+- M7 plan to specify: KB schema; the human promotion workflow (which run-learnings become entries); the retrieval mechanism (embeddings / BM25 over curated entries); the injection point (retrieved tactics into ideator context before conference). Boundary: lab-derived, human-curated, no auto-ingestion, retrieval logged. (Consistent with the standing note "even against the lab, build it as retrieval, not auto-attack.")
+
+## 39. Two side decisions — testing a friend's app, and adopting the apple-design skill
+
+**Pentesting a friend's app ("almost as a pentest service"):** near-term, the safe path is to RUN THEIR APP INSIDE THE SEALED LAB as a registered labnet target and point BugginBaby at it there — no governor / field-mode change, full impact-bounded exploitation of something you host. Testing an app you do NOT host is FIELD MODE (M8); the field executor stays a refusing stub until M8, and requires registered scope + WRITTEN AUTHORIZATION even for a friend (the difference between a security tool and an attack tool is authorization, not code). So: lab-host now; field mode later, gated.
+
+**apple-design skill adopted for the M6 UI** (`emilkowalski/apple-design`, verified legit + low-risk — guidance plus illustrative CSS / requestAnimationFrame / spring code, no shell/network/file behavior beyond `npx skills add`). Direction: DARK MODE, keep the graphite flight-recorder identity; apply Apple's motion / materials / typography / accessibility on top — NOT a light reskin. Biggest win = the Replay playhead (grabbable/scrubbable, critically-damped spring, velocity handoff, momentum, interruptible). Vanilla only — no new runtime deps, no build step (no Motion/Framer; use CSS + requestAnimationFrame + spring math directly).
+
+## 40. PIVOT SESSION handed to CC — finish M6/M5 (the only coding), then PLAN trainer + retrieval + restyle
+
+One combined prompt, framed as a PLANNING + PIVOT phase (minimal coding):
+
+- **Part 1 (the only implementation) — Finish M6 + land M5:** merge `m5-attack-pair` into `main` (`--no-ff`, with `-m` so no editor; report the pytest count); on `m6-review-ui` apply the approved allowlist entry, create `review/app.py` as sketched, add the 127.0.0.1-bind test, and swap the frontend `loadIndex`/`loadRun` bodies from the fixture to `fetch("/api/...")` (leave the rest of app.js untouched for a clean restyle diff later); verify it runs against live store data (all five views + replay end-to-end, console clean, screenshots); HOLD `m6-review-ui` for review — do NOT merge M6.
+- **Part 2 (plan only, build nothing):** `docs/TRAINER_PLAN.md` (the §37 calibration boundary, led by the OUT-of-scope line), `docs/RETRIEVAL_M7_PLAN.md` (§38), `docs/UI_RESTYLE_PLAN.md` (§39 apple-design dark mode, playhead centerpiece, plan-not-build), and a roadmap pivot folding these in (trainer slot, M7 = retrieval KB, restyle = near-term polish on M6 post-merge, M8 field mode unchanged).
+- **Hard constraints restated to CC:** only Part 1 is coded; trainer = judge-calibration only, never weight-train ideator/attack-pair, recon via retrieval; M6 read-only + 127.0.0.1; the server allowlist entry is the ONE pre-approved safeguard change, any OTHER safeguard/structural/mutation-test change STOPS; governor default-deny, lab-only, no field mode; HOLD m6-review-ui. Commit attribution: `Co-Authored-By: Claude Opus 4.8` + the `Claude-Session` trailer (or repo/CLAUDE.md convention if different).
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

@@ -432,15 +432,15 @@ function labRow(r, maxp) {
 function renderTranscript() {
   const t = B.transcript || {}; const v = $("#view-transcript");
   if (!t.rounds || !t.rounds.length) { v.innerHTML = empty("No Conference transcript for this run."); return; }
-  v.innerHTML = `<h3 class="sec">The deliberation, round by round — ${esc(t.how || "")}${t.weak ? " · flagged weak" : ""}. Round 0 is the falsifier's scrutiny, before any score.</h3>` +
+  v.innerHTML = `<h3 class="sec">The deliberation, round by round — ${esc(t.how || "")}${t.weak ? " · flagged weak" : ""}. Round 0 is the falsifier's scrutiny, before any score. Each entry is tagged with its AI role / leaning (same vocabulary as Swarm).</h3>
+    <div class="tr-legend"><span class="role-tag falsifier">Falsifier</span><span class="role-tag prioritizer">Prioritizer · Leaning</span><span class="tr-note">leaning is shown where the entry records it; finer persona is not recorded (same gap as Swarm).</span></div>` +
     t.rounds.map((r) => `<div class="round"><div class="round-h"><span class="n">round ${r.round}</span>
       <span class="l">${r.round === 0 ? "falsification" : "prioritizers judge the evidence"}</span></div>
-      ${r.entries.map((e) => `<div class="utter ${roleClass(e.role)}">
-        <div class="who">${esc(shortRole(e.role))}<span class="k">${esc(e.kind || "")}</span></div>
-        <div class="say">${esc(e.reasoning)}</div></div>`).join("")}</div>`).join("");
+      ${r.entries.map((e) => { const info = agentInfo(e.role);
+        return `<div class="utter ${info.kind}">
+          <div class="who"><span class="role-tag ${info.kind}">${esc(info.role)}${info.persona ? " · " + esc(titleCase(info.persona)) : ""}</span><span class="k">${esc(e.kind || "")}</span></div>
+          <div class="say">${esc(e.reasoning)}</div></div>`; }).join("")}</div>`).join("");
 }
-const roleClass = (r) => (r || "").includes("falsif") ? "falsifier" : "";
-const shortRole = (r) => (r || "").replace("prioritizer:", "");
 
 /* ---- attacks ---- */
 function renderAttacks() {

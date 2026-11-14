@@ -11,9 +11,8 @@ deciding "not real"); it is reported separately as the inconclusive rate.
 Every number here inherits one caveat: the lab "outcome" is the attack pair's adjudication, not ground truth
 (TRAINER_PLAN §131). See CAVEAT.
 """
-from __future__ import annotations
-
-import math
+from bugginbaby.review import views
+from bugginbaby.review.data import ReviewData
 
 CAVEAT = ("'actual'/label = the attack pair's own adjudication of its run against the sealed lab, "
           "NOT absolute ground truth; every calibration number inherits that uncertainty.")
@@ -35,7 +34,7 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     z2 = z * z
     denom = 1.0 + z2 / n
     center = (p + z2 / (2 * n)) / denom
-    margin = (z / denom) * math.sqrt(p * (1 - p) / n + z2 / (4 * n * n))
+    margin = (z / denom) * (p * (1 - p) / n + z2 / (4 * n * n)) ** 0.5
     return (max(0.0, center - margin), min(1.0, center + margin))
 
 
@@ -173,4 +172,64 @@ def format_scorecard(sc: dict) -> str:
         L.append(f"  {band:<8}{st['n']:>4}{st['n_conclusive']:>6}{_fmt(st['confirmation_rate']):>9}{wil:>16}"
                  f"{_fmt(st['mean_likelihood']):>10}{_fmt(st['calibration_gap']):>7}{_fmt(st['brier']):>8}")
     L += ["", f"CAVEAT: {sc['caveat']}"]
+    return "\n".join(L)
+
+
+# --- §117 the discovery funnel --------------------------------------------------------
+
+def funnel_from_reports(reports: list[dict]) -> dict:
+    """hypotheses (ideator findings) -> ranked (Conference) -> executed (attack pair) -> confirmed (lab).
+    The master miss-localizer: each drop-off says where the pipeline shed candidates."""
+    findings, conf, attacks = views.split_reports(reports)
+    hyp = len(findings)
+    ranked = len((conf or {}).get("ranked", []))
+    executed = len(attacks)
+    confirmed = sum(1 for a in attacks if a.get("outcome") == "confirmed")
+    refuted = sum(1 for a in attacks if a.get("outcome") == "refuted")
+    inconclusive = sum(1 for a in attacks if a.get("outcome") == "inconclusive")
+    return _with_drops({"hypotheses": hyp, "ranked": ranked, "executed": executed, "confirmed": confirmed,
+                        "refuted": refuted, "inconclusive": inconclusive})
+
+
+def _with_drops(f: dict) -> dict:
+    f["drops"] = {"hypotheses->ranked": f["hypotheses"] - f["ranked"],
+                  "ranked->executed": f["ranked"] - f["executed"],
+                  "executed->confirmed": f["executed"] - f["confirmed"]}
+    f["caveat"] = CAVEAT
+    return f
+
+
+def funnel_from_run(data_dir, run_id: str) -> dict:
+    with ReviewData(data_dir) as rd:
+        return funnel_from_reports(rd.reports(run_id))
+
+
+def funnel_from_store(data_dir) -> dict:
+    agg = {k: 0 for k in ("hypotheses", "ranked", "executed", "confirmed", "refuted", "inconclusive")}
+    with ReviewData(data_dir) as rd:
+        for t in rd.targets():
+            for r in rd.runs(t["target"]):
+                f = funnel_from_reports(rd.reports(r["run_id"]))
+                for k in agg:
+                    agg[k] += f[k]
+    return _with_drops(agg)
+
+
+def format_funnel(fn: dict) -> str:
+    """Render the funnel as plain ASCII bars (terminal-safe; no chars that break a cp1252 console)."""
+    stages = [("hypotheses", fn["hypotheses"]), ("ranked", fn["ranked"]),
+              ("executed", fn["executed"]), ("confirmed", fn["confirmed"])]
+    top = max(fn["hypotheses"], 1)
+    width = 40
+    L = ["DISCOVERY FUNNEL   (read-only, measurement-only)",
+         "hypotheses -> ranked -> executed -> confirmed; where the pipeline drops candidates", ""]
+    for name, count in stages:
+        bar = "#" * max(1, round(width * count / top)) if count else ""
+        L.append(f"  {name:<11}{count:>4} |{bar}")
+    L += ["",
+          f"  drop-offs: at Conference -{fn['drops']['hypotheses->ranked']}   "
+          f"ranked-but-not-executed -{fn['drops']['ranked->executed']}   "
+          f"executed-but-not-confirmed -{fn['drops']['executed->confirmed']} "
+          f"(refuted {fn['refuted']}, inconclusive {fn['inconclusive']})",
+          "", f"CAVEAT: {fn['caveat']}"]
     return "\n".join(L)

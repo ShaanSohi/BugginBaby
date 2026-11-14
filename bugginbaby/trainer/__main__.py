@@ -32,7 +32,9 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     if args.cmd == "funnel":
-        print(calibrate.format_funnel(calibrate.funnel_from_store(args.data_dir, args.run_id)))
+        fn = (calibrate.funnel_from_run(args.data_dir, args.run_id) if args.run_id
+              else calibrate.funnel_from_store(args.data_dir))
+        print(calibrate.format_funnel(fn))
         return 0
     examples = _load_examples(args.data_dir, args.run_id)
     if args.cmd == "extract":

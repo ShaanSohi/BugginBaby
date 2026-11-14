@@ -122,3 +122,37 @@ async def test_report_cli_runs_and_prints_the_scorecard(tmp_path, capsys):
     assert cli.main(["report", str(tmp_path), run_id]) == 0
     out = capsys.readouterr().out
     assert "false-CONFIRMED" in out and "adjudication" in out
+
+
+# --- §117 the discovery funnel --------------------------------------------------------
+
+async def test_funnel_counts_and_dropoffs(tmp_path):
+    run_id = await build_miscalibrated_fixture(tmp_path)
+    fn = calibrate.funnel_from_run(tmp_path, run_id)
+    assert (fn["hypotheses"], fn["ranked"], fn["executed"], fn["confirmed"]) == (20, 18, 16, 5)
+    assert fn["refuted"] == 7 and fn["inconclusive"] == 4
+    assert fn["drops"]["hypotheses->ranked"] == 2        # dropped at the Conference
+    assert fn["drops"]["ranked->executed"] == 2          # ranked but never attacked
+    assert fn["drops"]["executed->confirmed"] == 11      # the big drop: refuted + inconclusive
+
+
+async def test_funnel_over_store_aggregates(tmp_path):
+    await build_miscalibrated_fixture(tmp_path)
+    fn = calibrate.funnel_from_store(tmp_path)            # whole store (one run here)
+    assert fn["hypotheses"] == 20 and fn["confirmed"] == 5
+
+
+async def test_format_funnel_terminal_safe_and_labeled(tmp_path):
+    run_id = await build_miscalibrated_fixture(tmp_path)
+    text = calibrate.format_funnel(calibrate.funnel_from_run(tmp_path, run_id))
+    assert text.isascii()
+    low = text.lower()
+    assert all(w in low for w in ("hypotheses", "ranked", "executed", "confirmed"))
+    assert "adjudication" in text                        # confirmed is the lab's call, same caveat
+
+
+async def test_funnel_cli(tmp_path, capsys):
+    run_id = await build_miscalibrated_fixture(tmp_path)
+    from bugginbaby.trainer import __main__ as cli
+    assert cli.main(["funnel", str(tmp_path), run_id]) == 0
+    assert "hypotheses" in capsys.readouterr().out.lower()

@@ -193,3 +193,9 @@ def test_span_ms_handles_sparse_and_malformed_timestamps():
     assert views._span_ms([{"ts": "nope"}, {"ts": "also-nope"}]) is None   # unparseable -> None
     assert views._span_ms([{"ts": "2026-11-12T22:00:00+00:00"},
                            {"ts": "2026-11-12T22:00:01+00:00"}]) == 1000.0
+
+
+def test_span_ms_tolerates_non_string_timestamps():
+    """L7: a non-string truthy ts (e.g. an int epoch) must degrade to None, not raise TypeError
+    (which would 500 /api/run/{id})."""
+    assert views._span_ms([{"ts": 1699999999}, {"ts": 1700000001}]) is None

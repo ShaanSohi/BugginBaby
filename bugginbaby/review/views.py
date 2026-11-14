@@ -233,5 +233,5 @@ def _span_ms(events: list[dict]) -> float | None:
     try:
         a, b = datetime.fromisoformat(ts[0]), datetime.fromisoformat(ts[-1])
         return round((b - a).total_seconds() * 1000, 1)
-    except ValueError:
+    except (ValueError, TypeError):   # unparseable string OR a non-string ts: degrade to None, never 500
         return None

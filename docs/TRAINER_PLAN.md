@@ -84,3 +84,14 @@ example = {
 
 ## 6. Where it slots in the roadmap
 After M6 (review UI) is merged and a corpus of labeled runs exists (M5 produces the labels, M6 makes them readable). It is a **tooling capability** that rides on top of the pipeline, not a pipeline stage. See the updated roadmap.
+
+## 7. Standing operating principles (added 2026-11-14, with the read-only calibration spine)
+These govern every future calibration build, alongside §0's boundary and §4's guardrails. They are not new scope — they name the discipline the spine already follows.
+
+- **§131 — the label is adjudication, not ground truth.** The lab "outcome" is the attack pair's own *adjudication* of its run against the sealed lab, not absolute reality. Every calibration number — per-band confirmation rate, ECE/Brier, the false-CONFIRMED gate, confirmed-recall, the inconclusive rate — inherits that uncertainty and must print the caveat on its face. `bugginbaby.trainer.calibrate.CAVEAT` holds the exact wording; the `report` scorecard and the `funnel` both print it.
+- **§206 — most proposed ideas should never be built; build just-in-time against real runs.** The firehose is a backlog of possibilities, not a plan. A metric earns its code only when a real labeled corpus needs it. The spine deliberately built four items (the deliberately-miscalibrated fixture §56, per-band calibration with Wilson intervals §50/§34, the minimum-viable scorecard §77, the discovery funnel §117) and **deferred the rest** (§2 per-role, §24 evidence-coverage, §37 clamp-delta, §11 judge-disagreement, §85 reliability diagram, §6 versioned export, §43 by-run split) until runs demand them.
+- **§60 — propose a read before a build.** Prefer a pure read over persisted runs that answers the question to any new mechanism. Everything in `bugginbaby.trainer` today is a read: it extracts, tabulates, and scores against the sealed lab's own labels. It **calibrates nothing**, edits no judge/band/prompt, and is wired into no live decision.
+
+A data gap worth recording: **§2 per-role calibration (falsifier + the three prioritizers separately) is not computable from the persisted schema** — the Conference persists one *aggregated* `judgment.support` per cluster plus free-text per-prioritizer reasoning in the transcript, but no structured per-role support verdict. Building §2 honestly needs a schema change (persist each prioritizer's `support`/`proposed_likelihood` and the falsifier's pass/flag per cluster), which is a producer-side change for human review — not something to fabricate from prose. This follows §60: the read says the data isn't there, so no build.
+
+These are measurement-only commitments. Editing `_BANDS`, the `+0.10` convergence bonus, `clamp_likelihood`'s floors, or `adjudicate`'s downgrade-only direction remains a **safeguard change that STOPS for human approval** (§4; DESIGN §14).

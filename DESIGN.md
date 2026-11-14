@@ -471,5 +471,10 @@ The learning goal is fully served by all of the above. Nothing worth learning fr
 requires crossing any of these lines. Build the lab system in full and the gated
 field path as specified.
 
+**Calibration honesty (trainer; see §13 build-order and `docs/TRAINER_PLAN.md`).** The lab "outcome" every
+calibration number is scored against is the attack pair's own *adjudication* of its run, not absolute reality — so
+ECE/Brier, the false-CONFIRMED gate and recall all inherit that uncertainty; the trainer only *measures* and
+proposes a candidate, a human promotes it, and editing any judge/band/floor stays a §14 safeguard change.
+
 ---
 *Build spec ends. Narrative/rationale: `CHAT_REFERENCE.md`.*

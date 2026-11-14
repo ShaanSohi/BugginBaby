@@ -84,3 +84,41 @@ def test_per_band_tolerates_missing_and_unknown_support():
     assert list(bands) == ["no", "partial", "yes"]
     assert all(bands[b]["n"] == 0 for b in bands)                 # unknown supports fall in no band
     assert bands["yes"]["confirmation_rate"] is None             # empty band -> None, not a crash
+
+
+# --- §77 the minimum-viable-trainer scorecard -----------------------------------------
+
+async def test_scorecard_numbers(tmp_path):
+    run_id = await build_miscalibrated_fixture(tmp_path)
+    exs = extract.examples_from_run(tmp_path, run_id)
+    sc = calibrate.scorecard(exs)
+    assert sc["n_examples"] == 16 and sc["n_conclusive"] == 12
+    assert sc["false_confirmed_rate"] == pytest.approx(0.60)      # the guardrail
+    assert sc["confirmed_recall"] == pytest.approx(0.40)          # lab-confirmed that the judge rated yes
+    assert sc["inconclusive_rate"] == pytest.approx(0.25)
+    assert sc["ece"] == pytest.approx(0.2767, abs=1e-3)
+    assert sc["brier"] == pytest.approx(0.2932, abs=1e-3)
+    assert sc["per_band"]["yes"]["brier"] == pytest.approx(0.40788, abs=1e-3)
+    assert sc["per_band"]["yes"]["calibration_gap"] == pytest.approx(0.416, abs=1e-3)
+    assert "adjudication" in sc["caveat"]                         # §131 inherited uncertainty
+
+
+async def test_format_scorecard_is_terminal_safe_and_shows_guardrail_and_caveat(tmp_path):
+    run_id = await build_miscalibrated_fixture(tmp_path)
+    sc = calibrate.scorecard(extract.examples_from_run(tmp_path, run_id))
+    text = calibrate.format_scorecard(sc)
+    assert text.isascii()                                        # cp1252-safe console
+    low = text.lower()
+    assert "false-confirmed" in low and "guardrail" in low
+    assert "recall" in low and "inconclusive" in low
+    assert "ece" in low and "brier" in low
+    assert "adjudication" in text                                # the caveat printed on its face
+    assert "0.60" in text                                        # the headline false-confirmed rate
+
+
+async def test_report_cli_runs_and_prints_the_scorecard(tmp_path, capsys):
+    run_id = await build_miscalibrated_fixture(tmp_path)
+    from bugginbaby.trainer import __main__ as cli
+    assert cli.main(["report", str(tmp_path), run_id]) == 0
+    out = capsys.readouterr().out
+    assert "false-CONFIRMED" in out and "adjudication" in out

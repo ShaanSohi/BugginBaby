@@ -74,3 +74,103 @@ def per_band_calibration(examples) -> dict[str, dict]:
 def yes_band_false_rate(examples) -> float | None:
     """The headline: of the conclusive yes-band judgments, the fraction the lab REFUTED (over-confidence)."""
     return per_band_calibration(examples)["yes"]["false_rate"]
+
+
+# --- §77 scorecard metrics (TRAINER_PLAN §5) ------------------------------------------
+
+def _scorable(examples):
+    """Conclusive examples that carry a numeric likelihood to score (y=1 confirmed, 0 refuted)."""
+    return [(e.clamped_likelihood, 1.0 if e.label_outcome == "confirmed" else 0.0)
+            for e in conclusive(examples) if e.clamped_likelihood is not None]
+
+
+def brier(examples) -> float | None:
+    """Mean squared error of the stated likelihood against the lab outcome (0 = perfect, lower is better)."""
+    s = _scorable(examples)
+    return sum((p - y) ** 2 for p, y in s) / len(s) if s else None
+
+
+def ece(examples) -> float | None:
+    """Expected Calibration Error binned by support band: the support-weighted gap between the judge's mean
+    stated likelihood and the observed lab-confirmation rate in each band."""
+    conc = [e for e in conclusive(examples) if e.clamped_likelihood is not None and e.support in _BANDS]
+    if not conc:
+        return None
+    total = len(conc)
+    acc = 0.0
+    for band in _BANDS:
+        grp = [e for e in conc if e.support == band]
+        if not grp:
+            continue
+        mean_pred = sum(e.clamped_likelihood for e in grp) / len(grp)
+        rate = sum(1 for e in grp if e.label_outcome == "confirmed") / len(grp)
+        acc += (len(grp) / total) * abs(mean_pred - rate)
+    return acc
+
+
+def false_confirmed_rate(examples) -> float | None:
+    """THE GUARDRAIL (TRAINER_PLAN §4): of the judge's confident (yes-band) conclusive calls, the fraction the lab
+    refuted. A calibration that makes this rise is a regression, no matter what else improves."""
+    return yes_band_false_rate(examples)
+
+
+def confirmed_recall(examples) -> float | None:
+    """Of the clusters the lab CONFIRMED, the fraction the judge had rated support=yes (did we keep catching them)."""
+    confirmed = [e for e in examples if e.label_outcome == "confirmed"]
+    return sum(1 for e in confirmed if e.support == "yes") / len(confirmed) if confirmed else None
+
+
+def inconclusive_rate(examples) -> float | None:
+    """Of all labeled examples, the fraction the lab could not decide (did we get vaguer)."""
+    return sum(1 for e in examples if e.label_outcome == "inconclusive") / len(examples) if examples else None
+
+
+def scorecard(examples) -> dict:
+    """The minimum-viable-trainer: three honest numbers (the false-CONFIRMED guardrail, confirmed-recall, the
+    inconclusive rate) plus ECE/Brier and the per-band breakdown. Every number carries the §131 CAVEAT."""
+    pb = per_band_calibration(examples)
+    for band, st in pb.items():
+        grp = [e for e in conclusive(examples) if e.support == band and e.clamped_likelihood is not None]
+        st["brier"] = (sum((e.clamped_likelihood - (1.0 if e.label_outcome == "confirmed" else 0.0)) ** 2
+                           for e in grp) / len(grp)) if grp else None
+        st["calibration_gap"] = (abs(st["mean_likelihood"] - st["confirmation_rate"])
+                                 if st["mean_likelihood"] is not None and st["confirmation_rate"] is not None else None)
+    return {
+        "n_examples": len(examples),
+        "n_conclusive": len(conclusive(examples)),
+        "false_confirmed_rate": false_confirmed_rate(examples),
+        "confirmed_recall": confirmed_recall(examples),
+        "inconclusive_rate": inconclusive_rate(examples),
+        "ece": ece(examples),
+        "brier": brier(examples),
+        "per_band": pb,
+        "caveat": CAVEAT,
+    }
+
+
+def _fmt(x, nd=2) -> str:
+    return "n/a" if x is None else f"{x:.{nd}f}"
+
+
+def format_scorecard(sc: dict) -> str:
+    """Render the scorecard as plain ASCII (terminal-safe; no chars that break a cp1252 console)."""
+    L = [
+        "MINIMUM-VIABLE CALIBRATION SCORECARD   (read-only, measurement-only)",
+        f"labeled examples: {sc['n_examples']}   conclusive (confirmed/refuted): {sc['n_conclusive']}",
+        "",
+        f"  GUARDRAIL  false-CONFIRMED rate (judged-yes, lab refuted): {_fmt(sc['false_confirmed_rate'])}",
+        f"             confirmed-recall (lab-confirmed the judge rated yes): {_fmt(sc['confirmed_recall'])}",
+        f"             inconclusive rate (lab could not decide): {_fmt(sc['inconclusive_rate'])}",
+        f"  calibration error  ECE: {_fmt(sc['ece'], 3)}   Brier: {_fmt(sc['brier'], 3)}",
+        "",
+        "per support band (observed lab-confirmation vs the judge's stated likelihood):",
+        f"  {'support':<8}{'n':>4}{'conc':>6}{'confirm':>9}{'[Wilson 95%]':>16}{'mean-lik':>10}{'gap':>7}{'Brier':>8}",
+        "  " + "-" * 68,
+    ]
+    for band in _BANDS:
+        st = sc["per_band"][band]
+        wil = f"[{_fmt(st['wilson_lo'])},{_fmt(st['wilson_hi'])}]" if st["n_conclusive"] else "[--]"
+        L.append(f"  {band:<8}{st['n']:>4}{st['n_conclusive']:>6}{_fmt(st['confirmation_rate']):>9}{wil:>16}"
+                 f"{_fmt(st['mean_likelihood']):>10}{_fmt(st['calibration_gap']):>7}{_fmt(st['brier']):>8}")
+    L += ["", f"CAVEAT: {sc['caveat']}"]
+    return "\n".join(L)

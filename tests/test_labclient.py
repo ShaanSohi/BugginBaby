@@ -249,12 +249,17 @@ def _violations_src(rel: str, source: str) -> list[str]:
     tree = ast.parse(source)
     # Pre-pass: every name bound to the os module (import os / import os as o), and any banned os
     # function pulled in bare (from os import system). os stays allowed; its shell-out fns don't.
-    os_names, banned_bare = set(), set()
+    os_names, banned_bare = set(), {}   # banned_bare maps a local binding name -> the primitive it resolves to
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             os_names |= {a.asname or "os" for a in node.names if a.name == "os"}
-        elif isinstance(node, ast.ImportFrom) and node.module == "os" and not node.level:
-            banned_bare |= {a.asname or a.name for a in node.names if a.name.startswith(BANNED_OS)}
+        elif isinstance(node, ast.ImportFrom) and not node.level:
+            if node.module == "os":
+                banned_bare.update({a.asname or a.name: a.name for a in node.names if a.name.startswith(BANNED_OS)})
+            # a banned network/process primitive pulled in BARE (from asyncio import open_connection) is banned by
+            # its local binding name, exactly as the attribute form (asyncio.open_connection()) already is; the
+            # alias (… as x) still reports the underlying primitive.
+            banned_bare.update({a.asname or a.name: a.name for a in node.names if a.name in BANNED_ATTRS})
     rel, out = f"bugginbaby/{rel}", []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -269,8 +274,11 @@ def _violations_src(rel: str, source: str) -> list[str]:
             out += [f"{rel} imports os.{a.name}" for a in node.names if a.name.startswith(BANNED_OS)]
         if isinstance(node, ast.Call):
             f = node.func
-            if isinstance(f, ast.Name) and (f.id in BANNED_CALLS or f.id in banned_bare):
-                out.append(f"{rel} calls {f.id}()")
+            if isinstance(f, ast.Name):
+                if f.id in BANNED_CALLS:
+                    out.append(f"{rel} calls {f.id}()")
+                elif f.id in banned_bare:
+                    out.append(f"{rel} calls {banned_bare[f.id]}()")
             if (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in os_names
                     and f.attr.startswith(BANNED_OS)):
                 out.append(f"{rel} calls os.{f.attr}()")
@@ -304,6 +312,20 @@ def test_structural_check_catches_os_shellout_indirection(src, expected):
 def test_structural_check_allows_legit_os_use():
     """No false positives: os.environ and aiosqlite conn.execute must NOT be flagged."""
     assert _violations_src("store.py", "import os\nos.environ.get('X')\nconn.execute('SELECT 1')") == []
+
+
+@pytest.mark.parametrize("src, expected", [
+    ("from asyncio import create_connection\ncreate_connection()", "create_connection"),
+    ("from asyncio import create_subprocess_exec as x\nx()", "create_subprocess_exec"),  # alias
+    ("from asyncio import open_connection\nopen_connection()", "open_connection"),
+])
+def test_bare_imported_asyncio_primitive_is_caught(src, expected):
+    """H1: a banned asyncio primitive pulled in BARE (`from asyncio import open_connection`) and then called
+    as a plain name must trip by its primitive name — exactly as the attribute form (`asyncio.open_connection()`)
+    already does — even in a file where `asyncio` is legitimately allowlisted. The alias form must report the
+    underlying primitive, not the local alias, so the message always names the dangerous call."""
+    found = _violations_src("ideator.py", src)   # ideator.py legitimately allowlists asyncio
+    assert any(expected in v for v in found), found
 
 
 def test_only_labclient_touches_the_network():

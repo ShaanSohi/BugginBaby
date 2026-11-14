@@ -193,9 +193,11 @@ def funnel_from_reports(reports: list[dict]) -> dict:
 
 
 def _with_drops(f: dict) -> dict:
-    f["drops"] = {"hypotheses->ranked": f["hypotheses"] - f["ranked"],
-                  "ranked->executed": f["ranked"] - f["executed"],
-                  "executed->confirmed": f["executed"] - f["confirmed"]}
+    # clamp each stage drop at 0: an off-roster attack (more executed than ranked) must read as a monotonic
+    # narrowing, never a negative "drop". (The funnel counts all attacks; the scorecard counts only ranked-and-executed.)
+    f["drops"] = {"hypotheses->ranked": max(0, f["hypotheses"] - f["ranked"]),
+                  "ranked->executed": max(0, f["ranked"] - f["executed"]),
+                  "executed->confirmed": max(0, f["executed"] - f["confirmed"])}
     f["caveat"] = CAVEAT
     return f
 

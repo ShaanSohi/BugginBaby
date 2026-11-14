@@ -167,3 +167,18 @@ async def test_funnel_cli(tmp_path, capsys):
     from bugginbaby.trainer import __main__ as cli
     assert cli.main(["funnel", str(tmp_path), run_id]) == 0
     assert "hypotheses" in capsys.readouterr().out.lower()
+
+
+def test_funnel_drops_never_go_negative():
+    """Audit nit: a store with an off-roster attack (more executed than ranked) must not print a negative
+    drop-off. Each stage drop clamps at 0 so the funnel reads as a monotonic narrowing."""
+    reports = [
+        {"agent": "v1.p", "vuln_class": "v1", "hypothesis": "h"},                  # 1 hypothesis (finding)
+        {"agent": "conference.x", "model": "conference", "ranked": []},            # 0 ranked
+        {"agent": "attack.a", "model": "attack", "outcome": "confirmed", "vuln_class": "a"},
+        {"agent": "attack.b", "model": "attack", "outcome": "refuted", "vuln_class": "b"},  # 2 executed > 0 ranked
+    ]
+    fn = calibrate.funnel_from_reports(reports)
+    assert (fn["hypotheses"], fn["ranked"], fn["executed"], fn["confirmed"]) == (1, 0, 2, 1)
+    assert fn["drops"]["ranked->executed"] == 0        # clamped, not -2
+    assert all(v >= 0 for v in fn["drops"].values())   # no negative drop anywhere

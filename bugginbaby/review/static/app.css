@@ -194,12 +194,20 @@ b{font-weight:600}
 .utter .say{color:#dcdcdc;font-size:14.5px;line-height:1.6;max-width:72ch}
 .utter.falsifier .who{color:#e7b7b2}
 
-/* --- attacks log --- */
-.atk{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:14px;overflow:hidden}
-.atk-h{display:flex;align-items:center;gap:14px;padding:14px 18px;border-bottom:1px solid var(--line-soft)}
-.atk-h .cid{font-family:var(--mono);font-size:14px;color:var(--ink)}
-.atk-h .sig{color:var(--ink-faint);font-size:12.5px;margin-left:auto;max-width:48ch;text-align:right}
+/* --- attacks log: collapsible accordion (#3) --- */
+.atk{background:var(--panel);border:1px solid var(--line);margin-bottom:12px;overflow:hidden}
+.atk-main{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:none;border:0;
+  padding:13px 18px;color:var(--ink);font-family:var(--sans)}
+.atk-main:hover,.atk-main[aria-expanded="true"]{background:#ffffff08}
+.atk-main[aria-expanded="true"]{border-bottom:1px solid var(--line-soft)}
+.atk-main .cid{font-family:var(--mono);font-size:14px;color:var(--ink);flex:0 0 auto}
+.atk-main .sig{flex:1;min-width:0;color:var(--ink-faint);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;font-variant-numeric:tabular-nums}
+.atk-main .chev{flex:0 0 auto;width:7px;height:7px;border-right:2px solid var(--ink-faint);
+  border-bottom:2px solid var(--ink-faint);transform:rotate(-45deg);transition:transform .2s ease}
+.atk-main[aria-expanded="true"] .chev{transform:rotate(45deg)}
 .atk-body{padding:14px 18px;display:grid;grid-template-columns:1fr 220px;gap:20px}
+.atk-body .hyp{color:var(--ink-dim);font-size:13.5px;max-width:74ch}
 .atk-tele dl{margin:0}
 
 /* --- analysis --- */
@@ -218,7 +226,7 @@ h3.sec{font-size:13px;font-weight:600;color:var(--ink-dim);margin:2px 0 14px}
 .empty{color:var(--ink-faint);padding:40px;text-align:center}
 
 /* typography: lock tabular figures on every number that changes in place, so digits never jitter */
-.reqline .st,.barrow .v,.tgt .n,.atk-h .sig{font-variant-numeric:tabular-nums}
+.reqline .st,.barrow .v,.tgt .n{font-variant-numeric:tabular-nums}
 /* verdict carries weight, not just color (also serves color-blind legibility) */
 .tag.out-confirmed,.tag.out-refuted,.tag.out-inconclusive,.vchip b{font-weight:600}
 
@@ -244,7 +252,7 @@ h3.sec{font-size:13px;font-weight:600;color:var(--ink-dim);margin:2px 0 14px}
   .view{transition:opacity .18s ease}
   .view.entering{opacity:0;transform:none}
   .vchip.pop{animation:none}
-  .ff-mark{transition:none}
+  .atk-main .chev{transition:none}
   .band,.band .cap{transition:none}
 }
 /* reduced transparency: glass chrome becomes solid; no backdrop blur */
@@ -259,7 +267,7 @@ h3.sec{font-size:13px;font-weight:600;color:var(--ink-dim);margin:2px 0 14px}
   :root{--ink:#f4f4f4;--ink-dim:#d0d0d0;--ink-faint:#9a9a9a;--line:#444444;--line-soft:#333333}
   .chrome,.transport{background:var(--bg);backdrop-filter:none;-webkit-backdrop-filter:none}
   .chrome{border-bottom:1px solid var(--line)}
-  .block,.fcard,.atk,.stat,.ff-wrap{border-color:var(--line)}
+  .block,.atk,.stat,.sb{border-color:var(--line)}
   :focus-visible{outline-width:3px}
 }
 @media (max-width:860px){.shell{grid-template-columns:1fr}.rail{display:none}.atk-body{grid-template-columns:1fr}

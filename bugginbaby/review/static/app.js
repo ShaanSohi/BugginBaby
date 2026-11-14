@@ -356,15 +356,30 @@ const shortRole = (r) => (r || "").replace("prioritizer:", "");
 function renderAttacks() {
   const atks = (B.attacks && B.attacks.attacks) || []; const v = $("#view-attacks");
   if (!atks.length) { v.innerHTML = empty("No attacks were executed for this run."); return; }
-  v.innerHTML = `<h3 class="sec">The attack pair's execution — every request stays in target space; the verdict rests on the evidence.</h3>` +
-    atks.map((a) => `<div class="atk"><div class="atk-h">
-      ${tag("out-" + (a.outcome || "inconclusive"), (a.outcome || "—") + (a.impact_grade ? " · " + a.impact_grade : ""))}
-      <span class="cid">${esc(titleCase(a.cluster_id))}</span><span class="sig">${esc(a.success_signal || "")}</span></div>
-      <div class="atk-body">
-        <div><div class="block"><h4>request / response</h4>${(a.evidence || []).map((e) => reqLine(e) + (e.snippet ? snippet(e.snippet) : "")).join("") || `<div class="hyp">no evidence captured</div>`}</div>
+  v.innerHTML = `<h3 class="sec">The attack pair's execution — every request stays in target space; the verdict rests on the evidence. Click an attack to expand it.</h3>` +
+    atks.map(atkRow).join("");
+}
+// #3 each attack is a collapsible accordion: collapsed = vector + outcome + one-line summary;
+// expanded = the full target-space request/response + reason + telemetry. Uses the shared wireAccordions().
+function atkRow(a) {
+  const outcome = a.outcome || "inconclusive";
+  const outLabel = titleCase(outcome) + (a.impact_grade ? " · " + a.impact_grade : "");
+  const name = titleCase(a.cluster_id);
+  const evidence = (a.evidence || []).map((e) => reqLine(e) + (e.snippet ? snippet(e.snippet) : "")).join("")
+    || `<div class="hyp">no evidence captured</div>`;
+  return `<div class="atk">
+      <button class="atk-main acc-trigger" aria-expanded="false" aria-label="${esc(name)}, ${esc(outLabel)} — toggle detail">
+        ${tag("out-" + outcome, outLabel)}
+        <span class="cid">${esc(name)}</span>
+        <span class="sig">${esc(a.success_signal || "")}</span>
+        <span class="chev" aria-hidden="true"></span>
+      </button>
+      <div class="atk-body acc-panel hidden">
+        <div><div class="block"><h4>request / response</h4>${evidence}</div>
           ${a.reason ? `<div class="hyp" style="margin-top:10px">${esc(a.reason)}</div>` : ""}</div>
         <div class="atk-tele">${kvBlock({ requests: a.requests, total: ms((a.telemetry || {}).total_ms), "model time": ms((a.telemetry || {}).model_ms), "to verdict": ms((a.telemetry || {}).time_to_verdict_ms) }, "telemetry")}</div>
-      </div></div>`).join("");
+      </div>
+    </div>`;
 }
 
 /* ---- analysis ---- */

@@ -115,8 +115,11 @@ def loopback_server():
 
     srv = http.server.HTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    yield srv.server_address[1], seen
-    srv.shutdown()
+    try:
+        yield srv.server_address[1], seen
+    finally:
+        srv.shutdown()       # stop serve_forever
+        srv.server_close()   # release the listening socket FD (previously leaked), even if the test failed
 
 
 def test_ignores_proxy_env_with_real_transport(monkeypatch, loopback_server):

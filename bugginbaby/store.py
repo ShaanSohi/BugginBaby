@@ -119,9 +119,12 @@ class Store:
                                 created_at=created_at, **{k: report.get(k) for k in _META})
         path = self.notebook / _slug(report.get("target", "")) / run_id / f"{agent}.md"
         path.parent.mkdir(parents=True, exist_ok=True)
+        # DB row (the queryable source of truth) before the .md mirror; INSERT OR REPLACE so re-running a command
+        # that re-saves the same report_id (e.g. `attack <run_id>` twice) updates it instead of crashing on the
+        # duplicate primary key and leaving the mirror ahead of the DB.
+        await self._exec("INSERT OR REPLACE INTO reports VALUES (?, ?, ?, ?, ?, ?)", report_id, run_id, agent,
+                         created_at, str(path), json.dumps(report, default=str))
         path.write_text(frontmatter.dumps(post) + "\n", encoding="utf-8")
-        await self._exec("INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?)", report_id, run_id, agent, created_at,
-                         str(path), json.dumps(report, default=str))
         return path
 
     async def reports(self, run_id: str) -> list[dict]:

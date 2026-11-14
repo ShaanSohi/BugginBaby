@@ -18,7 +18,7 @@ Two layers of evidence:
 PURE module: no I/O, no network, no LLM calls. It imports only `bugginbaby.*` and stdlib, so it can
 never become a second network path — `test_only_labclient_touches_the_network` enforces that.
 """
-from typing import Literal
+from typing import Literal, get_args
 
 from bugginbaby.executor import Outcome
 from bugginbaby.labclient import LabResponse
@@ -26,6 +26,7 @@ from bugginbaby.labclient import LabResponse
 # Impact grade is reported ONLY alongside a surviving "confirmed"; a downgraded or non-confirmed
 # verdict carries no grade (None), because there is no established impact to grade.
 ImpactGrade = Literal["low", "medium", "high", "critical"]
+_GRADES = get_args(ImpactGrade)   # the valid grades; an unknown reviewer grade is coerced to the "low" default
 
 
 def responses_differ(a: LabResponse, b: LabResponse) -> bool:
@@ -78,7 +79,7 @@ def adjudicate(
     # A surviving "confirmed" MUST carry an impact grade (the invariant). If the reviewer gave none,
     # substitute a conservative default "low" here, in one place, so BOTH the uncorroborated and the
     # corroborated path below carry a grade. We never over-claim: the default is "low", not higher.
-    impact: ImpactGrade = reviewer_impact if reviewer_impact is not None else "low"  # type: ignore[assignment]
+    impact: ImpactGrade = reviewer_impact if reviewer_impact in _GRADES else "low"  # type: ignore[assignment]
     if code_corroborated is None:
         # No code-check available: the reviewer stands, but is flagged lower-confidence.
         return "confirmed", impact, True

@@ -23,6 +23,7 @@ let rPos = 0, rVel = 0, rTarget = 0;     // position / velocity / target, in fra
 let rDamp = 1.0, rResp = 0.35;           // active spring: damping ratio, response (seconds)
 let rRaf = null, rLastT = 0;             // rAF handle + last frame timestamp
 let rDragging = false, rPlaying = false, rPlayTimer = null;
+let rFast = false, rSettleAt = 0;        // #1 playback: fast-forward flag + per-frame dwell clock
 let rGrab = 0, rHist = [];               // grab offset (px) + pointer history for release velocity
 let rRendered = -1, rBands = null;       // last-rendered step index; phase -> band element
 const REDUCE_MOTION = matchMedia("(prefers-reduced-motion: reduce)");
@@ -127,6 +128,7 @@ function renderReplay() {
   $("#t-start").onclick = () => seek(0); $("#t-end").onclick = () => seek(RN - 1);
   $("#t-prev").onclick = () => seek(Math.round(rTarget) - 1); $("#t-next").onclick = () => seek(Math.round(rTarget) + 1);
   $("#t-play").onclick = togglePlay;
+  $("#t-fast").onclick = toggleFast;
   wirePlayhead(track);
   track.setAttribute("role", "slider");
   track.setAttribute("aria-label", "Replay position — drag to scrub, arrow keys to step, space to play");
@@ -160,7 +162,9 @@ function tick(now) {
       rPos += rVel * dt;
     }
     if (rPlaying && !REDUCE_MOTION.matches && Math.abs(rPos - rTarget) < 0.06 && Math.abs(rVel) < 0.6) {
-      if (rTarget >= RN - 1) stopPlay(); else rTarget = Math.min(RN - 1, Math.round(rTarget) + 1);
+      if (rTarget >= RN - 1) stopPlay();                 // reached a frame — dwell before advancing (slow by default; #1)
+      else if (!rSettleAt) rSettleAt = now;
+      else if (now - rSettleAt >= (rFast ? 70 : 760)) { rTarget = Math.min(RN - 1, Math.round(rTarget) + 1); rSettleAt = 0; }
     }
   }
   paint();
@@ -252,22 +256,31 @@ function wirePlayhead(track) {
   track.addEventListener("pointercancel", end);
 }
 
-/* auto-play: a critically-damped spring that retargets to the next frame; space toggles */
-function togglePlay() { rPlaying ? stopPlay() : startPlay(); }
-function startPlay() {
+/* auto-play (#1): a comfortable watch pace by default (▶), with a faster pass on ⏩.
+   Each frame springs into place then dwells (760ms normal / 70ms fast) before advancing. Space = normal play. */
+function togglePlay() { (rPlaying && !rFast) ? stopPlay() : startPlay(false); }
+function toggleFast() { (rPlaying && rFast) ? stopPlay() : startPlay(true); }
+function startPlay(fast) {
   if (RN <= 1) return;
-  rPlaying = true; const b = $("#t-play"); b.textContent = "❚❚"; b.setAttribute("aria-label", "Pause");
+  rFast = !!fast; rPlaying = true; rSettleAt = 0;
   if (Math.round(rPos) >= RN - 1) { rPos = 0; rTarget = 0; }         // at the end → restart from 0
   if (REDUCE_MOTION.matches) {
     rPlayTimer = setInterval(() => {
       if (Math.round(rPos) >= RN - 1) return stopPlay();
       rTarget = Math.min(RN - 1, Math.round(rPos) + 1); rPos = rTarget; paint();
-    }, 650);
+    }, rFast ? 360 : 950);
   } else { rTarget = Math.min(RN - 1, Math.round(rPos) + 1); ensureLoop(); }
+  setPlayButtons();
 }
 function stopPlay() {
-  rPlaying = false; if (rPlayTimer) { clearInterval(rPlayTimer); rPlayTimer = null; }
-  const b = $("#t-play"); if (b) { b.textContent = "▶"; b.setAttribute("aria-label", "Play"); }
+  rPlaying = false; rFast = false; rSettleAt = 0;
+  if (rPlayTimer) { clearInterval(rPlayTimer); rPlayTimer = null; }
+  setPlayButtons();
+}
+function setPlayButtons() {
+  const p = $("#t-play"), f = $("#t-fast"), playing = rPlaying && !rFast, fasting = rPlaying && rFast;
+  if (p) { p.textContent = playing ? "❚❚" : "▶"; p.setAttribute("aria-label", playing ? "Pause" : "Play"); p.classList.toggle("active", playing); }
+  if (f) { f.setAttribute("aria-label", fasting ? "Pause fast-forward" : "Fast-forward"); f.classList.toggle("active", fasting); }
 }
 function renderFrame(s) {
   if (!s) return;

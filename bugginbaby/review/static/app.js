@@ -57,7 +57,7 @@ async function boot() {
   await selectRun(first.run_id);
   if (q.get("step") != null) go(parseInt(q.get("step"), 10) || 0);
   const view = q.get("view");
-  show(["replay", "findings", "transcript", "attacks", "analysis"].includes(view) ? view : "replay");
+  show(VIEWS().includes(view) ? view : "replay");
   syncChrome();
   addEventListener("resize", syncChrome);
 }
@@ -66,7 +66,7 @@ async function selectRun(id) {
   CUR_RUN = id;
   B = await loadRun(id);
   STEPS = (B.replay && B.replay.steps) || [];
-  renderRunbar(); renderReplay(); renderFindings(); renderTranscript(); renderAttacks(); renderAnalysis();
+  renderRunbar(); renderReplay(); renderFindings(); renderLab(); renderTranscript(); renderAttacks(); renderAnalysis();
   [...$("#rail-runs").querySelectorAll(".run")].forEach((n) => n.classList.toggle("on", n.dataset.run === id));
 }
 
@@ -384,6 +384,50 @@ function sbRow(c, i) {
     </div>`;
 }
 
+/* ---- Lab: predicted vs reality re-score (#6) ---- */
+// Explicit re-score rule: confirmed -> Realized (keep predicted); refuted -> Over-rated (-> 0);
+// inconclusive -> Partial (x0.5); not executed -> flagged/untested (x0.5). Frontend-only over findings_board.
+function labRescore(c) {
+  const p = c.score != null ? c.score : (c.likelihood || 0) * (c.impact || 0);
+  if (c.outcome === "confirmed") return { p, actual: p, label: "Realized", cls: "confirmed" };
+  if (c.outcome === "refuted") return { p, actual: 0, label: "Over-rated → ~0", cls: "refuted" };
+  if (c.outcome === "inconclusive") return { p, actual: p * 0.5, label: "Partial", cls: "inconclusive" };
+  return { p, actual: p * 0.5, label: "Untested — flagged", cls: "none" };   // outcome null = not executed
+}
+function renderLab() {
+  const raw = (B.findings && B.findings.clusters) || [];
+  const v = $("#view-lab");
+  if (!raw.length) { v.innerHTML = empty("No clusters to re-score for this run."); return; }
+  const predRank = new Map([...raw].sort((a, b) => (b.score || 0) - (a.score || 0)).map((c, i) => [c.cluster_id, i + 1]));
+  const rows = raw.map((c) => ({ c, ...labRescore(c), pr: predRank.get(c.cluster_id) }))
+    .sort((a, b) => b.actual - a.actual || b.p - a.p);
+  rows.forEach((r, i) => r.rr = i + 1);
+  const maxp = Math.max(0.0001, ...rows.map((r) => Math.max(r.p, r.actual)));
+  v.innerHTML = `<h3 class="sec">Lab results — the Conference's predicted priority (likelihood × impact) re-scored by what the attack phase actually did, re-ranked by reality.</h3>
+    <div class="lab-rule">Re-score rule: <b>confirmed</b> → realized (kept) · <b>refuted</b> → over-rated (→ 0) · <b>inconclusive</b> → partial (×½) · <b>not executed</b> → flagged, untested (×½).</div>
+    <div class="lab" role="table">
+      <div class="lab-head" role="row"><span>#</span><span>Cluster</span><span>Outcome</span><span class="num">Predicted</span><span>Reality</span><span class="num">Actual</span><span class="num">Δ Rank</span></div>
+      ${rows.map((r) => labRow(r, maxp)).join("")}
+    </div>
+    <div class="lab-caveat">“Actual” is the attack pair's own adjudication of this run — ground-truth for this sealed lab, not absolute truth.</div>`;
+}
+function labRow(r, maxp) {
+  const c = r.c, num = (x) => x == null ? "—" : Number(x).toFixed(2);
+  const d = r.pr - r.rr;
+  const delta = d > 0 ? "↑ " + d : d < 0 ? "↓ " + (-d) : "—";
+  const dcls = d > 0 ? "up" : d < 0 ? "down" : "flat";
+  const bar = (val, cls) => `<span class="lab-bar ${cls}"><span style="width:${Math.round(val / maxp * 100)}%"></span></span>`;
+  return `<div class="lab-row" role="row">
+      <span class="rank">${r.rr}</span>
+      <span class="name">${esc(titleCase(c.cluster_id))}</span>
+      <span class="out ${c.outcome || "none"}">${c.outcome ? titleCase(c.outcome) : "Not Executed"}</span>
+      <span class="num lab-pred">${num(r.p)} ${bar(r.p, "pred")}</span>
+      <span class="lab-reality ${r.cls}">${esc(r.label)}</span>
+      <span class="num lab-act">${num(r.actual)} ${bar(r.actual, r.cls)}</span>
+      <span class="num lab-delta ${dcls}">${delta}</span>
+    </div>`;
+}
+
 /* ---- transcript ---- */
 function renderTranscript() {
   const t = B.transcript || {}; const v = $("#view-transcript");
@@ -463,8 +507,9 @@ function hostOf(u) { if (!u) return "target"; try { return new URL(u).host; } ca
 function pathOf(u) { if (!u) return ""; try { const x = new URL(u); return x.pathname + x.search; } catch { return u; } }
 
 /* ---- navigation ---- */
+const VIEWS = () => [...$("#tabs").querySelectorAll("button[data-view]")].map((b) => b.dataset.view);
 function show(view) {
-  ["replay", "findings", "transcript", "attacks", "analysis"].forEach((v) => {
+  VIEWS().forEach((v) => {
     const n = $("#view-" + v);
     if (v === view) {
       n.classList.remove("hidden");

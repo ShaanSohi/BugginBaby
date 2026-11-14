@@ -156,3 +156,15 @@ async def test_funnel_cli(tmp_path, capsys):
     from bugginbaby.trainer import __main__ as cli
     assert cli.main(["funnel", str(tmp_path), run_id]) == 0
     assert "hypotheses" in capsys.readouterr().out.lower()
+
+
+async def test_scorecard_exposes_band_ece_bins(tmp_path):
+    """N3: the ECE here is support-band-binned (not literature confidence-binned). The scorecard labels the
+    method and exposes the bins, and ECE equals the weighted sum of |mean_pred - confirmation_rate| over them."""
+    exs = extract.examples_from_run(tmp_path, await build_miscalibrated_fixture(tmp_path))
+    sc = calibrate.scorecard(exs)
+    assert sc["ece_method"] == "band-binned"
+    bins = sc["ece_bins"]
+    assert {b["band"] for b in bins} <= {"no", "partial", "yes"} and bins
+    recomputed = sum(b["weight"] * abs(b["mean_pred"] - b["confirmation_rate"]) for b in bins)
+    assert recomputed == pytest.approx(sc["ece"])

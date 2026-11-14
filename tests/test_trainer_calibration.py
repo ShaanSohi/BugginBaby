@@ -6,7 +6,7 @@ nothing touches the network, LabClient, or the governor.
 """
 import pytest
 
-from bugginbaby.trainer import extract
+from bugginbaby.trainer import extract, calibrate
 from tests.calibration_fixture import build_miscalibrated_fixture
 
 pytestmark = pytest.mark.anyio
@@ -24,3 +24,63 @@ async def test_miscalibrated_fixture_has_known_off_diagonal_mass(tmp_path):
     assert m[("yes", "inconclusive")] == 1 and m[("no", "inconclusive")] == 1
     assert m[("partial", "inconclusive")] == 2         # inconclusive spread, never folded into refuted
     assert m[("yes", "confirmed")] == 2 and m[("no", "refuted")] == 3   # calibrated corners still present
+
+
+# --- §64/§65 the conclusive-join + Wilson score interval -------------------------------
+
+def test_wilson_score_interval():
+    """Wilson interval: brackets the point estimate, stays within [0,1], and n=0 means 'no information'."""
+    lo, hi = calibrate.wilson(2, 5)
+    assert lo == pytest.approx(0.1176, abs=1e-3) and hi == pytest.approx(0.7693, abs=1e-3)
+    assert lo <= 2 / 5 <= hi
+    assert calibrate.wilson(0, 0) == (0.0, 1.0)         # no data -> the whole interval
+    lo5, hi5 = calibrate.wilson(5, 10)
+    assert lo5 == pytest.approx(1 - hi5, abs=1e-9)       # symmetric around 0.5 at k/n = 0.5
+    assert 0.0 <= calibrate.wilson(1, 3)[0] and calibrate.wilson(3, 3)[1] <= 1.0
+
+
+async def test_conclusive_join_excludes_inconclusive(tmp_path):
+    """Only confirmed/refuted carry the support/likelihood signal; inconclusive is never a conclusive label."""
+    run_id = await build_miscalibrated_fixture(tmp_path)
+    exs = extract.examples_from_run(tmp_path, run_id)
+    conc = calibrate.conclusive(exs)
+    assert len(conc) == 12 and len(exs) == 16                     # 4 inconclusive excluded
+    assert all(e.label_outcome in ("confirmed", "refuted") for e in conc)
+
+
+# --- §50/§34 per-band calibration -----------------------------------------------------
+
+async def test_per_band_calibration_numbers(tmp_path):
+    run_id = await build_miscalibrated_fixture(tmp_path)
+    exs = extract.examples_from_run(tmp_path, run_id)
+    bands = calibrate.per_band_calibration(exs)
+    assert list(bands) == ["no", "partial", "yes"]                # always the three, in order
+
+    y = bands["yes"]
+    assert (y["n"], y["n_conclusive"], y["n_confirmed"], y["n_refuted"], y["n_inconclusive"]) == (6, 5, 2, 3, 1)
+    assert y["confirmation_rate"] == pytest.approx(0.40)
+    assert y["false_rate"] == pytest.approx(0.60)                 # judged-yes the lab refuted
+    assert y["mean_likelihood"] == pytest.approx(0.816)           # judge said ~0.82, reality 0.40
+    assert y["wilson_lo"] <= y["confirmation_rate"] <= y["wilson_hi"]
+
+    assert bands["no"]["confirmation_rate"] == pytest.approx(0.25)    # over-skeptic: judged-no yet 1/4 confirmed
+    assert bands["no"]["false_rate"] == pytest.approx(0.75)
+    assert bands["partial"]["confirmation_rate"] == pytest.approx(2 / 3)
+
+
+async def test_yes_band_false_rate_is_the_headline(tmp_path):
+    run_id = await build_miscalibrated_fixture(tmp_path)
+    exs = extract.examples_from_run(tmp_path, run_id)
+    assert calibrate.yes_band_false_rate(exs) == pytest.approx(0.60)
+
+
+def test_per_band_tolerates_missing_and_unknown_support():
+    """§64/§65 robustness: unknown/None support and empty bands never raise; the three bands still report."""
+    exs = [
+        extract.LabeledExample("c1", "x", None, None, 0.2, None, "confirmed", "low"),   # support None, no likelihood
+        extract.LabeledExample("c2", "x", "weird", 0.5, 0.5, 0.5, "refuted", None),     # unknown support band
+    ]
+    bands = calibrate.per_band_calibration(exs)
+    assert list(bands) == ["no", "partial", "yes"]
+    assert all(bands[b]["n"] == 0 for b in bands)                 # unknown supports fall in no band
+    assert bands["yes"]["confirmation_rate"] is None             # empty band -> None, not a crash

@@ -171,3 +171,25 @@ async def test_overview_counts_match_reports(built):
     assert ov["counts"]["clusters"] == len((conference or {}).get("ranked", []))
     assert ov["counts"]["plans"] == len((conference or {}).get("plans", []))
     assert ov["events"] == len(events)
+
+
+def test_path_reduces_target_urls_to_their_path():
+    """views._path renders request URLs as target-space paths in the replay/attacks views.
+    It must drop scheme+host, keep the path+query, and never raise on odd inputs."""
+    assert views._path("http://172.30.0.10:3000/ftp/acquisitions.md") == "/ftp/acquisitions.md"
+    assert views._path("http://172.30.0.10:3000/api/baskets?id=1") == "/api/baskets?id=1"
+    assert views._path("http://172.30.0.10:3000/") == "/"
+    assert views._path("http://172.30.0.10:3000") == "/"   # no path -> root, not an IndexError
+    assert views._path("/already/a/path") == "/already/a/path"  # schemeless passes through
+    assert views._path("") == ""
+
+
+def test_span_ms_handles_sparse_and_malformed_timestamps():
+    """analysis()'s duration helper must degrade to None (never raise) when it can't measure a
+    span, and compute milliseconds when it can."""
+    assert views._span_ms([]) is None                                      # no events
+    assert views._span_ms([{"ts": "2026-11-12T22:00:00+00:00"}]) is None   # need two points
+    assert views._span_ms([{"kind": "x"}, {"kind": "y"}]) is None          # no ts field
+    assert views._span_ms([{"ts": "nope"}, {"ts": "also-nope"}]) is None   # unparseable -> None
+    assert views._span_ms([{"ts": "2026-11-12T22:00:00+00:00"},
+                           {"ts": "2026-11-12T22:00:01+00:00"}]) == 1000.0

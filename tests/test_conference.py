@@ -153,7 +153,7 @@ def reb(cid="c1"):
 
 @pytest.mark.parametrize("support, proposed, lo, hi", [
     ("no", 0.9, 0.0, 0.15), ("no", 0.0, 0.0, 0.15),
-    ("partial", 0.9, 0.30, 0.60), ("partial", 0.0, 0.30, 0.60),
+    ("partial", 0.9, 0.30, 0.59), ("partial", 0.0, 0.30, 0.59),   # real ceiling is 0.59, below the 0.60 yes-floor
     ("yes", 0.0, 0.60, 0.90), ("yes", 1.0, 0.60, 0.90),
 ])
 def test_clamp_likelihood_bands(support, proposed, lo, hi):

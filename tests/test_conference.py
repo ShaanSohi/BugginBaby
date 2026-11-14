@@ -699,3 +699,15 @@ async def test_confer_twice_is_safe(store):
     # findings reloaded on the second pass are only the two ideator reports, not the conference one
     from bugginbaby.conference import load_findings
     assert {f.report_id for f in await load_findings(store, run_id)} == {"injection.insider", "ssrf.recon_maximalist"}
+
+
+@pytest.mark.anyio
+async def test_cluster_evidence_is_deduped():
+    """L4: two members citing the same evidence line must not duplicate it in the merged cluster evidence
+    (order preserved)."""
+    findings = [finding("broken_access_control", "insider", evidence=("E1", "shared")),
+                finding("broken_access_control", "recon_maximalist", evidence=("shared", "E2"))]
+    llm = Fake(clusterer=clusters_out(("c1", ["broken_access_control.insider",
+                                              "broken_access_control.recon_maximalist"], "broken_access_control")))
+    clusters = await cluster_findings(findings, llm=llm)
+    assert clusters[0].evidence == ["E1", "shared", "E2"]

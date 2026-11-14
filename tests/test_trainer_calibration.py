@@ -39,6 +39,17 @@ def test_wilson_score_interval():
     assert 0.0 <= calibrate.wilson(1, 3)[0] and calibrate.wilson(3, 3)[1] <= 1.0
 
 
+def test_wilson_clamps_out_of_range_k():
+    """Audit nit: an out-of-range count must clamp into [0, n], not crash the sqrt (k>n made the radicand
+    negative -> a complex result -> TypeError). n==0 still means 'no information'."""
+    assert calibrate.wilson(3, 2) == calibrate.wilson(2, 2)   # k>n clamped to n
+    assert calibrate.wilson(-1, 5) == calibrate.wilson(0, 5)  # k<0 clamped to 0
+    assert calibrate.wilson(0, 0) == (0.0, 1.0)               # n==0 unchanged
+    assert calibrate.wilson(2, -3) == (0.0, 1.0)              # n<0 is 'no information', not a crash
+    lo, hi = calibrate.wilson(3, 2)
+    assert 0.0 <= lo <= hi <= 1.0                             # a valid interval, no exception
+
+
 async def test_conclusive_join_excludes_inconclusive(tmp_path):
     """Only confirmed/refuted carry the support/likelihood signal; inconclusive is never a conclusive label."""
     run_id = await build_miscalibrated_fixture(tmp_path)

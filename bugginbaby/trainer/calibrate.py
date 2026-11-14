@@ -30,6 +30,7 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     Preferred over the normal approximation because it behaves at the extremes (small n, p near 0 or 1)."""
     if n <= 0:
         return (0.0, 1.0)
+    k = max(0, min(k, n))   # an out-of-range count clamps into [0, n] rather than making the radicand negative
     p = k / n
     z2 = z * z
     denom = 1.0 + z2 / n

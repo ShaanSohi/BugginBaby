@@ -66,7 +66,7 @@ async function selectRun(id) {
   CUR_RUN = id;
   B = await loadRun(id);
   STEPS = (B.replay && B.replay.steps) || [];
-  renderRunbar(); renderReplay(); renderFindings(); renderLab(); renderTranscript(); renderAttacks(); renderAnalysis();
+  renderRunbar(); renderReplay(); renderFindings(); renderLab(); renderTranscript(); renderAttacks(); renderSwarm(); renderAnalysis();
   [...$("#rail-runs").querySelectorAll(".run")].forEach((n) => n.classList.toggle("on", n.dataset.run === id));
 }
 
@@ -470,6 +470,91 @@ function atkRow(a) {
         <div class="atk-tele">${kvBlock({ requests: a.requests, total: ms((a.telemetry || {}).total_ms), "model time": ms((a.telemetry || {}).model_ms), "to verdict": ms((a.telemetry || {}).time_to_verdict_ms) }, "telemetry")}</div>
       </div>
     </div>`;
+}
+
+/* ---- agent vocabulary (shared by Swarm #2 and the transcript tags #4) ---- */
+// Parse the role + persona/leaning that the agent id / transcript role already encodes
+// ("security_misconfiguration.recon_maximalist", "prioritizer.conservative", "prioritizer:conservative").
+const CONTROL_NAMES = { orchestrator: "Orchestrator", governor: "Governor", conference: "Conference", panel: "Panel" };
+function agentInfo(a) {
+  const raw = String(a == null ? "" : a);
+  const i = raw.search(/[.:]/);
+  const head = i < 0 ? raw : raw.slice(0, i);
+  const tail = i < 0 ? "" : raw.slice(i + 1);
+  if (!tail) {
+    if (head === "falsifier") return { raw, role: "Falsifier", persona: null, kind: "falsifier" };
+    if (CONTROL_NAMES[head]) return { raw, role: CONTROL_NAMES[head], persona: null, kind: "control", safeguard: head === "governor" };
+    return { raw, role: raw ? titleCase(head) : "Agent", persona: null, kind: "worker" };
+  }
+  if (head === "prioritizer") return { raw, role: "Prioritizer", persona: tail, kind: "prioritizer" };
+  if (head === "attack") return { raw, role: "Attack", persona: tail, kind: "attack", cluster: tail };
+  return { raw, role: "Ideator", persona: tail, kind: "ideator", cluster: head };   // <cluster>.<persona>
+}
+
+/* ---- Swarm: per-phase agent graph (#2) — strictly from recorded events ---- */
+function swarmParallelism(members) {
+  if (members.length <= 1) return "solo";
+  const multi = members.some((m) => m.max > m.min);
+  const maxMin = Math.max(...members.map((m) => m.min));
+  const minMax = Math.min(...members.map((m) => m.max));
+  if (multi && maxMin < minMax) return "parallel";                      // time-spans genuinely overlap
+  if (members.every((m) => m.max === m.min)) return "unknown";          // single-point events — can't tell
+  return "sequential";                                                  // ordered, non-overlapping
+}
+// sub-millisecond parse: the event ts carries microseconds ("...:28.187357+00:00"); Date.parse would
+// truncate them to whole ms and erase the overlap that distinguishes parallel from sequential.
+function tsMs(s) {
+  const m = /T(\d\d):(\d\d):(\d\d)(?:\.(\d+))?/.exec(s && s.ts || "");
+  if (!m) return null;
+  return ((+m[1] * 60 + +m[2]) * 60 + +m[3]) * 1000 + parseFloat("0." + (m[4] || "0")) * 1000;
+}
+function swarmModel() {
+  const phases = (B.replay && B.replay.phases) || ["recon", "conference", "attack"];
+  return phases.map((ph) => {
+    const agents = new Map();
+    STEPS.filter((s) => s.phase === ph).forEach((s) => {
+      const key = s.agent || "?";
+      let a = agents.get(key);
+      if (!a) { a = { info: agentInfo(key), count: 0, min: Infinity, max: -Infinity }; agents.set(key, a); }
+      a.count++; const t = tsMs(s); if (t != null) { a.min = Math.min(a.min, t); a.max = Math.max(a.max, t); }
+    });
+    const list = [...agents.values()];
+    const control = list.filter((a) => a.info.kind === "control").sort((a, b) => a.min - b.min);
+    const byKind = new Map();
+    list.filter((a) => a.info.kind !== "control").forEach((a) => {
+      if (!byKind.has(a.info.kind)) byKind.set(a.info.kind, []); byKind.get(a.info.kind).push(a);
+    });
+    const groups = [...byKind.values()].map((members) => {
+      members.sort((x, y) => x.min - y.min);
+      return { members, gmin: Math.min(...members.map((m) => m.min)), par: swarmParallelism(members) };
+    }).sort((a, b) => a.gmin - b.gmin);
+    return { phase: ph, control, groups, count: list.length };
+  });
+}
+function swarmNode(a) {
+  return `<div class="sw-node ${a.info.kind}${a.info.safeguard ? " safeguard" : ""}">
+      <div class="sw-role">${esc(a.info.role)}</div>
+      <div class="sw-persona">${a.info.persona ? esc(titleCase(a.info.persona)) : '<span class="na">persona not recorded</span>'}</div>
+      <div class="sw-ev">${a.count} event${a.count === 1 ? "" : "s"}</div>
+    </div>`;
+}
+function renderSwarm() {
+  const v = $("#view-swarm");
+  if (!STEPS.length) { v.innerHTML = empty("No events recorded for this run."); return; }
+  const parTag = { parallel: "‖ parallel", sequential: "→ sequential", unknown: "◦ concurrency not recorded", solo: "• ran alone" };
+  v.innerHTML = `<h3 class="sec">The swarm, per phase — the agents this run actually used, read from the recorded events (agent id, persona, timestamps). Only what the run recorded; nothing inferred beyond the timeline.</h3>
+    <div class="sw-legend">
+      <span><i class="k-ctl"></i>control</span><span><i class="k-ide"></i>ideator</span><span><i class="k-pri"></i>prioritizer</span><span><i class="k-fal"></i>falsifier</span><span><i class="k-atk"></i>attack</span>
+      <span class="sep"></span>
+      <span>‖ parallel (overlapping timestamps)</span><span>→ sequential</span><span>◦ concurrency not recorded</span>
+    </div>
+    <div class="swarm">${swarmModel().map((p) => `
+      <section class="sw-phase ${p.phase}">
+        <header class="sw-ph-h"><span class="sw-dot"></span>${titleCase(p.phase)} <em>${p.count} agent${p.count === 1 ? "" : "s"}</em></header>
+        ${p.control.length ? `<div class="sw-lane"><div class="sw-lane-l">control</div><div class="sw-nodes">${p.control.map(swarmNode).join("")}</div></div>` : ""}
+        ${p.groups.map((g) => `<div class="sw-group" data-par="${g.par}"><div class="sw-gtag">${parTag[g.par] || ""}</div><div class="sw-nodes">${g.members.map(swarmNode).join("")}</div></div>`).join("")}
+      </section>`).join("")}</div>
+    <div class="lab-caveat">Parallelism is inferred only where agents' recorded time-spans overlap (e.g. the prioritizers). Single-event agents (the recon ideators) are logged one at a time, so their concurrency is not distinguishable from the timeline — shown grouped, not claimed parallel. Exposing per-agent spans or an explicit parallel-group id in <b>views.py</b> would make this exact; views.py is not changed here.</div>`;
 }
 
 /* ---- analysis ---- */

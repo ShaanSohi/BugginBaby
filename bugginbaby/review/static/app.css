@@ -200,6 +200,39 @@ b{font-weight:600}
 .lab-bar.confirmed>span{background:var(--yes)} .lab-bar.refuted>span{background:var(--no)} .lab-bar.inconclusive>span{background:var(--partial)} .lab-bar.none>span{background:var(--ink-faint)}
 .lab-delta{font-weight:600} .lab-delta.up{color:var(--yes)} .lab-delta.down{color:var(--no)} .lab-delta.flat{color:var(--ink-faint)}
 .lab-caveat{color:var(--ink-faint);font-size:12px;margin-top:11px;font-style:italic;max-width:88ch}
+.lab-caveat b{color:var(--ink-dim);font-style:normal;font-family:var(--mono);font-size:11.5px}
+
+/* --- Swarm: per-phase agent graph (#2) --- */
+.sw-legend{display:flex;flex-wrap:wrap;gap:14px;align-items:center;color:var(--ink-faint);font-size:11.5px;margin:-4px 0 14px}
+.sw-legend i{display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:-1px;border:1px solid var(--line)}
+.sw-legend .k-ctl{background:#141414;border-left:2px solid #3a3a3a}
+.sw-legend .k-ide{background:#141414;border-left:2px solid var(--recon)}
+.sw-legend .k-pri{background:#141414;border-left:2px solid var(--conference)}
+.sw-legend .k-fal{background:#141414;border-left:2px solid var(--partial)}
+.sw-legend .k-atk{background:#141414;border-left:2px solid var(--attack)}
+.sw-legend .sep{width:1px;height:14px;background:var(--line);padding:0}
+.swarm{display:flex;flex-direction:column;gap:14px}
+.sw-phase{border:1px solid var(--line);background:var(--panel);padding:14px 16px 16px}
+.sw-phase.recon{box-shadow:inset 3px 0 0 var(--recon)}
+.sw-phase.conference{box-shadow:inset 3px 0 0 var(--conference)}
+.sw-phase.attack{box-shadow:inset 3px 0 0 var(--attack)}
+.sw-ph-h{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:600;color:var(--ink);margin-bottom:10px}
+.sw-ph-h em{font-style:normal;color:var(--ink-faint);font-size:12px;font-weight:400}
+.sw-dot{width:9px;height:9px;flex:0 0 auto}
+.sw-phase.recon .sw-dot{background:var(--recon)} .sw-phase.conference .sw-dot{background:var(--conference)} .sw-phase.attack .sw-dot{background:var(--attack)}
+.sw-lane,.sw-group{display:flex;align-items:flex-start;gap:12px;margin-top:8px}
+.sw-lane-l,.sw-gtag{flex:0 0 118px;color:var(--ink-faint);font-size:11px;font-family:var(--mono);padding-top:8px;letter-spacing:.3px}
+.sw-group[data-par="parallel"] .sw-gtag{color:var(--ink)}
+.sw-nodes{display:flex;flex-wrap:wrap;gap:8px;flex:1;min-width:0}
+.sw-group[data-par="parallel"] .sw-nodes{border-left:2px solid #3a3a3a;padding-left:11px;margin-left:-1px}  /* bracket = ran in parallel */
+.sw-node{border:1px solid var(--line);border-left:2px solid #3a3a3a;background:#141414;padding:9px 12px;min-width:148px}
+.sw-node .sw-role{font-size:13px;font-weight:600;color:var(--ink)}
+.sw-node .sw-persona{font-family:var(--mono);font-size:12px;color:var(--ink-dim);margin-top:2px}
+.sw-node .sw-persona .na{color:var(--ink-faint);font-style:italic;font-family:var(--sans)}
+.sw-node .sw-ev{font-size:11px;color:var(--ink-faint);margin-top:4px;font-variant-numeric:tabular-nums}
+.sw-node.ideator{border-left-color:var(--recon)} .sw-node.prioritizer{border-left-color:var(--conference)}
+.sw-node.falsifier{border-left-color:var(--partial)} .sw-node.attack{border-left-color:var(--attack)}
+.sw-node.safeguard{border-left-color:var(--no)}
 
 /* --- shared verdict/support tags (scoreboard detail + attacks) --- */
 .tag{font-size:11.5px;padding:3px 10px;border:1px solid var(--line);color:var(--ink-dim)}

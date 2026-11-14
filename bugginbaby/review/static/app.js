@@ -50,7 +50,7 @@ async function boot() {
     return;
   }
   if (!DATA.runs || !DATA.runs.length) { $(".stage").innerHTML = `<div class="empty">No runs recorded yet.</div>`; return; }
-  renderRail(); wireTabs(); wireKeys(); wireAccordions();
+  renderRail(); wireTabs(); wireKeys(); wireAccordions(); startRailRain();
   const q = new URLSearchParams(location.search);          // deep-link a run / view / replay step
   const want = q.get("run");
   const first = DATA.runs.find((r) => r.run_id === want) || DATA.runs[0];
@@ -87,6 +87,39 @@ function renderRail() {
       wrap.appendChild(b);
     });
   }
+}
+
+// #5 hand-written "green console / matrix rain" behind the left rail only. Low opacity (set in CSS),
+// slow cadence, confined to the rail canvas, content sits above it. OFF under prefers-reduced-motion.
+function startRailRain() {
+  const cv = document.getElementById("rail-bg"); if (!cv) return;
+  const rail = cv.parentElement, ctx = cv.getContext("2d"); if (!ctx) return;
+  const FONT = 13, STEP = 16, dpr = Math.min(2, window.devicePixelRatio || 1);
+  const GLYPHS = "01ｱｲｳｴｵｶｷｸｹﾊﾋﾌ<>/{}$#*+=".split("");
+  let cols = [], W = 0, H = 0;
+  function resize() {
+    W = rail.clientWidth; H = rail.clientHeight;
+    cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + "px"; cv.style.height = H + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.font = FONT + "px monospace";
+    cols = Array.from({ length: Math.ceil(W / STEP) }, () => Math.floor(Math.random() * -H / FONT));
+  }
+  resize(); addEventListener("resize", resize);
+  if (REDUCE_MOTION.matches) { return; }            // reduced motion → leave the canvas blank, no animation
+  let last = 0;
+  (function frame(t) {
+    if (REDUCE_MOTION.matches) { ctx.clearRect(0, 0, W, H); return; }
+    if (t - last >= 90) {                            // deliberately slow
+      last = t;
+      ctx.fillStyle = "rgba(3,3,3,0.26)"; ctx.fillRect(0, 0, W, H);   // fade trail toward the base
+      for (let i = 0; i < cols.length; i++) {
+        const y = cols[i] * FONT;
+        ctx.fillStyle = Math.random() < 0.08 ? "rgba(120,230,170,0.9)" : "rgba(47,168,102,0.7)";  // head brighter
+        ctx.fillText(GLYPHS[(Math.random() * GLYPHS.length) | 0], i * STEP, y);
+        cols[i] = (y > H && Math.random() > 0.975) ? 0 : cols[i] + 1;
+      }
+    }
+    requestAnimationFrame(frame);
+  })(0);
 }
 
 function renderRunbar() {

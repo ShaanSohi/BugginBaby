@@ -22,7 +22,11 @@ b{font-weight:600}
 .shell{display:grid;grid-template-columns:272px 1fr;height:100vh}
 
 /* --- run browser rail --- */
-.rail{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.rail{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;
+  position:relative;overflow:hidden}
+/* #5 subtle matrix rain, confined behind the rail content (content sits above at z-index 1) */
+.rail-bg{position:absolute;inset:0;z-index:0;opacity:.15;pointer-events:none}
+.rail > .brand,.rail > .rail-scroll,.rail > .rail-foot{position:relative;z-index:1}
 .brand{display:flex;gap:15px;align-items:center;padding:26px 18px 22px;border-bottom:1px solid var(--line-soft)}
 /* #3 square logo placeholder — plain for now, sized with room for a future real logo */
 .brand .mark{width:46px;height:46px;flex:0 0 auto;background:var(--panel-2);border:1px solid var(--line);

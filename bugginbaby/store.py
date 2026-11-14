@@ -65,6 +65,10 @@ class Store:
         conn = await aiosqlite.connect(data_dir / "bugginbaby.db", isolation_level=None)  # autocommit
         conn.row_factory = aiosqlite.Row
         await conn.execute("PRAGMA journal_mode=WAL")
+        # pin the busy wait explicitly: under WAL a second OS-process writer must queue, not get an immediate
+        # SQLITE_BUSY. aiosqlite already defaults timeout=5.0, but state it so the guarantee can't be lost to a
+        # library-default change.
+        await conn.execute("PRAGMA busy_timeout=5000")
         await conn.executescript(_SCHEMA)
         return cls(data_dir, conn)
 

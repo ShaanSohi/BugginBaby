@@ -363,9 +363,9 @@ def _priority_brief(clusters: list[Cluster], rebuttals: list[Rebuttal], leaning:
             out.append(f"Falsifier rebuttal: {r.strongest_counter} | benign: {'; '.join(r.benign_explanations)} | "
                        f"needs-but-unshown: {'; '.join(r.assumptions_required)}")
         out.append("")
-    if transcript and transcript.rounds():
-        out.append("Previous round's aggregate top (for reference, you may revise): "
-                   + ", ".join(transcript.last_top()))
+    # L3: deliberately NOT fed back — a shared prior-round aggregate top anchors every prioritizer to
+    # one running leader (groupthink). The transcript is still threaded through for the learning record;
+    # each prioritizer judges the evidence fresh. (param kept so the signature can carry own-ranking later.)
     return "\n".join(out)
 
 

@@ -429,6 +429,18 @@ async def test_round_rejects_bogus_ids():
         await deliberate(two_clusters(), two_rebuttals(), fast_cfg(), llm=llm, record=Rec())
 
 
+def test_priority_brief_omits_shared_aggregate_top():
+    """L3: the brief must NOT feed every prioritizer the previous round's shared aggregate leader —
+    that anchors the whole panel to one running top (groupthink). The transcript is still threaded
+    through for the learning record, but its aggregate top must not reappear in the judgment prompt."""
+    from bugginbaby.conference import _priority_brief, Transcript
+    tr = Transcript()
+    tr.record_round_top(["sqli_leader", "idor_follower"])
+    brief = _priority_brief([], [], "conservative", tr)
+    assert "aggregate top" not in brief.lower()
+    assert "sqli_leader" not in brief
+
+
 @pytest.mark.anyio
 async def test_deliberate_trivial_and_empty():
     empty_top, empty_how, _tr = await deliberate([], [], fast_cfg(), llm=Fake(prioritizer=favor("c1")), record=Rec())

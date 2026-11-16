@@ -30,6 +30,7 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     Preferred over the normal approximation because it behaves at the extremes (small n, p near 0 or 1)."""
     if n <= 0:
         return (0.0, 1.0)
+    k = max(0, min(k, n))   # an out-of-range count clamps into [0, n] rather than making the radicand negative
     p = k / n
     z2 = z * z
     denom = 1.0 + z2 / n
@@ -192,9 +193,11 @@ def funnel_from_reports(reports: list[dict]) -> dict:
 
 
 def _with_drops(f: dict) -> dict:
-    f["drops"] = {"hypotheses->ranked": f["hypotheses"] - f["ranked"],
-                  "ranked->executed": f["ranked"] - f["executed"],
-                  "executed->confirmed": f["executed"] - f["confirmed"]}
+    # clamp each stage drop at 0: an off-roster attack (more executed than ranked) must read as a monotonic
+    # narrowing, never a negative "drop". (The funnel counts all attacks; the scorecard counts only ranked-and-executed.)
+    f["drops"] = {"hypotheses->ranked": max(0, f["hypotheses"] - f["ranked"]),
+                  "ranked->executed": max(0, f["ranked"] - f["executed"]),
+                  "executed->confirmed": max(0, f["executed"] - f["confirmed"])}
     f["caveat"] = CAVEAT
     return f
 

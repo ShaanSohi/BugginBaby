@@ -195,3 +195,18 @@ async def test_save_report_is_idempotent_on_rerun(tmp_path):
         assert len(reps) == 1 and reps[0]["outcome"] == "confirmed" and reps[0]["v"] == 2
     finally:
         await s.close()
+
+
+async def test_reports_returns_deterministic_insertion_order(tmp_path):
+    """M5: reports() must return reports in a deterministic (insertion) order so `confs[-1]` is always the
+    LATEST conference report — a re-confer must not let the attack pick a stale plan."""
+    t = "http://172.30.0.10:3000/"
+    s = await Store.open(tmp_path)
+    try:
+        run_id = await s.start_run(t)
+        await s.save_report(run_id, "conference.aaa", {"target": t, "model": "conference", "ranked": [], "n": 1})
+        await s.save_report(run_id, "conference.bbb", {"target": t, "model": "conference", "ranked": [], "n": 2})
+        confs = [r for r in await s.reports(run_id) if r.get("model") == "conference"]
+        assert [c["n"] for c in confs] == [1, 2] and confs[-1]["n"] == 2   # latest conference report is last
+    finally:
+        await s.close()

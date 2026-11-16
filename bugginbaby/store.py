@@ -128,4 +128,7 @@ class Store:
         return path
 
     async def reports(self, run_id: str) -> list[dict]:
-        return [json.loads(r["body"]) for r in await self._exec("SELECT body FROM reports WHERE run_id = ?", run_id)]
+        # explicit insertion order (rowid): callers rely on it — `confs[-1]` must be the LATEST conference report
+        # so a re-confer can't make the attack pair pick a stale plan. Don't leave it to SQLite's default scan order.
+        return [json.loads(r["body"])
+                for r in await self._exec("SELECT body FROM reports WHERE run_id = ? ORDER BY rowid", run_id)]

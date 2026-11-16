@@ -192,12 +192,13 @@ async def test_telemetry_captured(tmp_path):
 async def test_contradicted_confirmed_is_recorded_inconclusive(tmp_path):
     store = await Store.open(tmp_path)
     try:
-        # success_signal names a checkable 401 -> 200 transition that the single 200 response does
-        # NOT exhibit, so the code-check CONTRADICTS the reviewer's "confirmed" -> inconclusive.
+        # success_signal names a checkable 401 -> 200 transition; across TWO captured responses the status
+        # stays 200 (the transition is never observed), so the code-check CONTRADICTS the reviewer's
+        # "confirmed" -> inconclusive. (A single response is too short to contradict — M4.)
         plan = a_plan(success_signal="auth bypass: status 401 -> 200")
-        llm = Fake(attack_pair=[drive(path="/rest/admin")],
-                   attack_reviewer=[review("confirmed", impact_grade="critical")])
-        run_id, result, _ = await seed_and_run(store, llm, [resp(200, "ok")], plan=plan)
+        llm = Fake(attack_pair=[drive(path="/a"), drive(path="/rest/admin")],
+                   attack_reviewer=[review("continue"), review("confirmed", impact_grade="critical")])
+        run_id, result, _ = await seed_and_run(store, llm, [resp(200, "ok"), resp(200, "still ok")], plan=plan)
 
         assert result.outcome == "inconclusive"
         assert result.impact_grade is None

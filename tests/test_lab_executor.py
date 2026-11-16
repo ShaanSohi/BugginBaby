@@ -193,3 +193,17 @@ def test_schemas_have_expected_fields():
     assert d.method == "POST" and d.done is False
     v = _ReviewVerdict(decision="confirmed", impact_grade="high", basis=["b"], rationale="r")
     assert v.decision == "confirmed"
+
+
+def test_corroborate_too_short_is_none_not_false():
+    """M4: a transition signal with too few responses to evaluate returns None (reviewer stands), not False
+    (which would wrongly downgrade a confirm to inconclusive)."""
+    from bugginbaby.lab_executor import _corroborate
+    assert _corroborate("expect 401 -> 200", [resp(200, "in")]) is None
+
+
+def test_corroborate_transition_observed_anywhere():
+    """M4: a status transition counts when observed ANYWHERE in the sequence, not only across adjacent pairs."""
+    from bugginbaby.lab_executor import _corroborate
+    assert _corroborate("401 -> 200", [resp(401), resp(403), resp(200)]) is True   # non-adjacent 401 ... 200
+    assert _corroborate("401 -> 200", [resp(401), resp(500)]) is False              # 'to' never appears -> False

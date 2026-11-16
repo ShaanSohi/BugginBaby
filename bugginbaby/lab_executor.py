@@ -38,7 +38,7 @@ from bugginbaby.conference import Plan, RankedItem
 from bugginbaby.executor import ExecutionResult
 from bugginbaby.labclient import LabClient, LabResponse, Refused
 from bugginbaby.llm import complete
-from bugginbaby.verdict import adjudicate, contains_sentinel, status_transition
+from bugginbaby.verdict import adjudicate, contains_sentinel
 
 MAX_REQUESTS = 40          # runaway backstop (candidate for config/); a cap, not a budget
 _BODY_SNIPPET = 1200       # how much of a response body the reviewer sees per turn
@@ -127,8 +127,10 @@ def _corroborate(success_signal: str, responses: list[LabResponse]) -> bool | No
     if m:
         frm, to = int(m.group(1)), int(m.group(2))
         statuses = [r.status for r in real]
-        return any(status_transition(statuses[i], statuses[i + 1], from_=frm, to=to)
-                   for i in range(len(statuses) - 1))
+        if len(statuses) < 2:
+            return None   # too short to evaluate the transition -> the reviewer stands (low-confidence), not a downgrade
+        # observed ANYWHERE in the sequence: a response with `frm` followed (any later step) by a response with `to`
+        return any(statuses[i] == frm and to in statuses[i + 1:] for i in range(len(statuses) - 1))
     sm = _SENTINEL.search(sig)
     if sm and real:
         return any(contains_sentinel(r, sm.group(1)) for r in real if r.body)

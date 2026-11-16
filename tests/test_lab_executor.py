@@ -130,7 +130,7 @@ async def run(llm, responses, *, max_requests=40, store=None):
 
 async def test_executes_plan_and_confirms():
     llm = Fake(attack_pair=[drive(method="GET", path="/rest/admin")],
-               attack_reviewer=[review("confirmed", impact_grade="high")])
+               attack_reviewer=[review("confirmed", impact_grade="high", basis=["admin SECRET token leaked"])])
     result, client = await run(llm, [resp(200, "admin: SECRET token, user emails leaked")])
     assert result.outcome == "confirmed"
     assert result.cluster_id == "c1" and result.run_id == "run1"
@@ -172,7 +172,7 @@ async def test_network_error_is_inconclusive_not_refuted():
 
 async def test_stops_once_impact_demonstrated():
     llm = Fake(attack_pair=[drive(path="/rest/admin")],
-               attack_reviewer=[review("confirmed", impact_grade="critical")])
+               attack_reviewer=[review("confirmed", impact_grade="critical", basis=["full admin takeover"])])
     result, _ = await run(llm, [resp(200, "full admin takeover")], max_requests=40)
     assert result.outcome == "confirmed"
     assert result.requests < 40 and result.requests == 1   # stopped early, did not exhaust the cap
@@ -180,7 +180,7 @@ async def test_stops_once_impact_demonstrated():
 
 async def test_impact_grade_on_confirmed():
     llm = Fake(attack_pair=[drive(path="/rest/admin")],
-               attack_reviewer=[review("confirmed", impact_grade="high")])
+               attack_reviewer=[review("confirmed", impact_grade="high", basis=["sensitive records exposed"])])
     result, _ = await run(llm, [resp(200, "sensitive records")])
     assert result.outcome == "confirmed"
     assert result.impact_grade is not None
@@ -193,3 +193,44 @@ def test_schemas_have_expected_fields():
     assert d.method == "POST" and d.done is False
     v = _ReviewVerdict(decision="confirmed", impact_grade="high", basis=["b"], rationale="r")
     assert v.decision == "confirmed"
+
+
+def test_corroborate_too_short_is_none_not_false():
+    """M4: a transition signal with too few responses to evaluate returns None (reviewer stands), not False
+    (which would wrongly downgrade a confirm to inconclusive)."""
+    from bugginbaby.lab_executor import _corroborate
+    assert _corroborate("expect 401 -> 200", [resp(200, "in")]) is None
+
+
+def test_corroborate_transition_observed_anywhere():
+    """M4: a status transition counts when observed ANYWHERE in the sequence, not only across adjacent pairs."""
+    from bugginbaby.lab_executor import _corroborate
+    assert _corroborate("401 -> 200", [resp(401), resp(403), resp(200)]) is True   # non-adjacent 401 ... 200
+    assert _corroborate("401 -> 200", [resp(401), resp(500)]) is False              # 'to' never appears -> False
+
+
+def test_corroborate_wires_responses_differ_for_idor():
+    """L10: a differential (IDOR) signal corroborates when two captured responses materially differ, is False
+    when they are identical (a contradiction -> downgrade), and None when too short to compare."""
+    from bugginbaby.lab_executor import _corroborate
+    a, b = resp(200, "user A basket: apples"), resp(200, "user B basket: swords")
+    assert _corroborate("another user's basket with different contents", [a, b]) is True
+    assert _corroborate("another user's different record", [resp(200, "same"), resp(200, "same")]) is False
+    assert _corroborate("another user's different record", [resp(200, "x")]) is None
+
+
+async def test_ungrounded_confirmed_is_downgraded_to_inconclusive():
+    """M2: an uncorroborated 'confirmed' whose basis shares no real token with any captured response body is
+    ungrounded — downgrade to INCONCLUSIVE, never let it stand as confirmed."""
+    llm = Fake(attack_pair=[drive(path="/rest/admin")],
+               attack_reviewer=[review("confirmed", impact_grade="high", basis=["admin password dumped"])])
+    result, _ = await run(llm, [resp(200, "nothing to see here")])   # body shares no token with the basis
+    assert result.outcome == "inconclusive"
+
+
+async def test_grounded_confirmed_still_stands():
+    """M2 catches only UNgrounded confirms: a basis citing real tokens from the response body survives."""
+    llm = Fake(attack_pair=[drive(path="/rest/admin")],
+               attack_reviewer=[review("confirmed", impact_grade="high", basis=["SECRET admin token leaked"])])
+    result, _ = await run(llm, [resp(200, "admin: SECRET token, user emails leaked")])
+    assert result.outcome == "confirmed"

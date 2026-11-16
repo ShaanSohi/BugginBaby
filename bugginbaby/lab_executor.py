@@ -34,11 +34,11 @@ from urllib.parse import urljoin
 
 from pydantic import BaseModel
 
-from bugginbaby.conference import Plan, RankedItem
+from bugginbaby.conference import Plan, RankedItem, cites_real_evidence
 from bugginbaby.executor import ExecutionResult
 from bugginbaby.labclient import LabClient, LabResponse, Refused
 from bugginbaby.llm import complete
-from bugginbaby.verdict import adjudicate, contains_sentinel, status_transition
+from bugginbaby.verdict import adjudicate, contains_sentinel, responses_differ
 
 MAX_REQUESTS = 40          # runaway backstop (candidate for config/); a cap, not a budget
 _BODY_SNIPPET = 1200       # how much of a response body the reviewer sees per turn
@@ -48,6 +48,8 @@ _Decision = Literal["continue", "confirmed", "refuted", "inconclusive"]
 # code-check (verdict.py primitives) can corroborate a reviewer "confirmed" where it is checkable.
 _TRANSITION = re.compile(r"(\d{3})\s*(?:->|→|to)\s*(\d{3})")
 _SENTINEL = re.compile(r'sentinel\s*[=:]\s*"?([^"\s]+)"?', re.IGNORECASE)
+# an IDOR / cross-object differential signal: the proof is that two captured objects MATERIALLY DIFFER
+_DIFFERENTIAL = re.compile(r"differ|another user|other user|cross-user|user\s+b\b", re.IGNORECASE)
 
 
 class _DriverAction(BaseModel):
@@ -127,11 +129,18 @@ def _corroborate(success_signal: str, responses: list[LabResponse]) -> bool | No
     if m:
         frm, to = int(m.group(1)), int(m.group(2))
         statuses = [r.status for r in real]
-        return any(status_transition(statuses[i], statuses[i + 1], from_=frm, to=to)
-                   for i in range(len(statuses) - 1))
+        if len(statuses) < 2:
+            return None   # too short to evaluate the transition -> the reviewer stands (low-confidence), not a downgrade
+        # observed ANYWHERE in the sequence: a response with `frm` followed (any later step) by a response with `to`
+        return any(statuses[i] == frm and to in statuses[i + 1:] for i in range(len(statuses) - 1))
     sm = _SENTINEL.search(sig)
     if sm and real:
         return any(contains_sentinel(r, sm.group(1)) for r in real if r.body)
+    if _DIFFERENTIAL.search(sig):
+        if len(real) < 2:
+            return None   # need two captured objects to compare the differential -> the reviewer stands
+        # the IDOR primitive: True iff some captured pair materially differs; identical objects CONTRADICT (-> downgrade)
+        return any(responses_differ(a, b) for a, b in zip(real, real[1:]))
     return None
 
 
@@ -287,6 +296,13 @@ class LabExecutor:
                     decision = "inconclusive"
 
                 corroborated = _corroborate(success_signal, responses) if decision == "confirmed" else None
+                # M2: an uncorroborated 'confirmed' must at least be GROUNDED — its cited basis must share a real
+                # token with a captured response body (the same check the Conference judges use). A confirm that
+                # cites nothing real is a rubber-stamp -> downgrade to inconclusive (never another confirmed).
+                if decision == "confirmed" and corroborated is None:
+                    bodies = [r.body for r in responses if r is not None and r.body]
+                    if not cites_real_evidence(verdict.basis, bodies):
+                        decision = "inconclusive"
                 outcome, grade, low_conf = adjudicate(decision, verdict.impact_grade, corroborated)
                 return await terminate(
                     outcome, grade,

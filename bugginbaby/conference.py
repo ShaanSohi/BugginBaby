@@ -223,11 +223,17 @@ def _resolve_ids(items: list, ids: set[str]) -> dict | None:
     7B models rename ids (e.g. '1' -> 'id_1'). Normalized-exact first, then a unique token-overlap
     fallback; spurious extra items are ignored. Returns {canonical_id: item} iff every cluster is
     covered exactly once, else None (the round is rejected and retried)."""
-    canon = {_norm(cid): cid for cid in ids}
+    canon: dict[str, list[str]] = {}
+    for cid in ids:
+        canon.setdefault(_norm(cid), []).append(cid)  # a list, so a normalized collision is visible, not silently dropped
     resolved: dict = {}
     leftover: list = []
     for io in items:
-        hit = canon.get(_norm(io.cluster_id))
+        cands = canon.get(_norm(io.cluster_id), [])
+        # a normalized key shared by >1 distinct cluster id is ambiguous via the fuzzy path: require an
+        # EXACT (case-folded) match so two real ids can never be conflated (fail closed: distinct stays distinct).
+        hit = cands[0] if len(cands) == 1 else next(
+            (c for c in cands if c.lower() == (io.cluster_id or "").lower()), None)
         if hit and hit not in resolved:
             resolved[hit] = io
         else:

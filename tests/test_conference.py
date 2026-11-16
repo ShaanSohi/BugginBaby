@@ -700,6 +700,20 @@ def test_resolve_rejects_duplicate_cluster_coverage():
     assert _resolve_ids([IO("injection"), IO("injection")], {"injection", "injection_2"}) is None
 
 
+def test_resolve_keeps_norm_colliding_ids_distinct():
+    """L5 (collision-safe): two distinct cluster ids that canonicalize to the same normalized form
+    (they differ only by a separator — 'a_b' vs 'ab') must each resolve to THEMSELVES when the model
+    uses the exact ids, never be conflated into one or wrongly reject the whole round. Fails closed:
+    distinct stays distinct."""
+    class IO:
+        def __init__(self, cid):
+            self.cluster_id = cid
+    resolved = _resolve_ids([IO("a_b"), IO("ab")], {"a_b", "ab"})
+    assert resolved is not None
+    assert resolved["a_b"].cluster_id == "a_b"
+    assert resolved["ab"].cluster_id == "ab"
+
+
 @pytest.mark.anyio
 async def test_confer_twice_is_safe(store):
     """#2 (Important): re-running confer on a run that already has a saved Conference report does

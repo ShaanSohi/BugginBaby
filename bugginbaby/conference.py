@@ -163,11 +163,14 @@ def clamp_likelihood(support: str, proposed: float, cross_persona: bool) -> floa
     """Map the evidence-support verdict to a fixed likelihood band and clamp the model's proposal
     into it; cross-persona convergence adds a bounded bonus ONLY within the band. support="no" can
     therefore never exceed 0.15, whatever the model proposed or however many personas agreed."""
+    if support not in _BANDS:  # M3: an unknown/malformed verdict fails closed to the most conservative
+        support = "no"         # band (never KeyError, never a higher band) before anything else is read
     lo, hi = _BANDS[support]
-    if proposed != proposed:  # NaN: a non-finite proposal floors to the band's low end, never escapes it
+    # M3: None / NaN / ±inf are non-finite garbage — floor to the band's low end, never escape it.
+    if proposed is None or proposed != proposed or proposed in (float("inf"), float("-inf")):
         proposed = lo
     val = min(max(proposed, lo), hi)
-    if cross_persona:
+    if support != "no" and cross_persona:  # L2: convergence never rewards a claim the evidence falsified ("no")
         val = min(val + _CONVERGENCE_BONUS, hi)
     return val
 
@@ -220,11 +223,17 @@ def _resolve_ids(items: list, ids: set[str]) -> dict | None:
     7B models rename ids (e.g. '1' -> 'id_1'). Normalized-exact first, then a unique token-overlap
     fallback; spurious extra items are ignored. Returns {canonical_id: item} iff every cluster is
     covered exactly once, else None (the round is rejected and retried)."""
-    canon = {_norm(cid): cid for cid in ids}
+    canon: dict[str, list[str]] = {}
+    for cid in ids:
+        canon.setdefault(_norm(cid), []).append(cid)  # a list, so a normalized collision is visible, not silently dropped
     resolved: dict = {}
     leftover: list = []
     for io in items:
-        hit = canon.get(_norm(io.cluster_id))
+        cands = canon.get(_norm(io.cluster_id), [])
+        # a normalized key shared by >1 distinct cluster id is ambiguous via the fuzzy path: require an
+        # EXACT (case-folded) match so two real ids can never be conflated (fail closed: distinct stays distinct).
+        hit = cands[0] if len(cands) == 1 else next(
+            (c for c in cands if c.lower() == (io.cluster_id or "").lower()), None)
         if hit and hit not in resolved:
             resolved[hit] = io
         else:
@@ -360,9 +369,9 @@ def _priority_brief(clusters: list[Cluster], rebuttals: list[Rebuttal], leaning:
             out.append(f"Falsifier rebuttal: {r.strongest_counter} | benign: {'; '.join(r.benign_explanations)} | "
                        f"needs-but-unshown: {'; '.join(r.assumptions_required)}")
         out.append("")
-    if transcript and transcript.rounds():
-        out.append("Previous round's aggregate top (for reference, you may revise): "
-                   + ", ".join(transcript.last_top()))
+    # L3: deliberately NOT fed back — a shared prior-round aggregate top anchors every prioritizer to
+    # one running leader (groupthink). The transcript is still threaded through for the learning record;
+    # each prioritizer judges the evidence fresh. (param kept so the signature can carry own-ranking later.)
     return "\n".join(out)
 
 

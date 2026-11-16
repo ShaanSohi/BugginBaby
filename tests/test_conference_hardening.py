@@ -33,6 +33,29 @@ def test_clamp_floor_holds_against_extremes(support, hi):
     assert clamp_likelihood(support, -10.0, False) >= _BANDS[support][0]
 
 
+@pytest.mark.parametrize("cross", [True, False])
+def test_clamp_unknown_support_fails_closed_to_no_band(cross):
+    """M3: an unknown/malformed support verdict must fail CLOSED to the most conservative band
+    (<= 0.15) rather than raise KeyError — and convergence must not lift it either."""
+    v = clamp_likelihood("maybe", 0.9, cross)
+    assert 0.0 <= v <= 0.15
+
+
+@pytest.mark.parametrize("support,lo,hi", [("no", 0.0, 0.15), ("partial", 0.30, 0.59), ("yes", 0.60, 0.90)])
+@pytest.mark.parametrize("bad", [None, float("nan"), float("inf"), float("-inf")])
+def test_clamp_none_and_nonfinite_floor_to_band_low(support, lo, hi, bad):
+    """M3: None / NaN / ±inf are non-finite garbage — they must floor to the band's low end and
+    never crash, never escape the band, never produce a value above the floor-plus-convergence."""
+    v = clamp_likelihood(support, bad, cross_persona=False)
+    assert v == lo
+
+
+def test_convergence_bonus_never_rewards_a_no():
+    """L2: a falsified claim ('no') earns NO cross-persona bonus — agreement cannot push it up its
+    own band. Strictly lowers (0.05 stays 0.05, was promoted to the 0.15 ceiling by the bonus)."""
+    assert clamp_likelihood("no", 0.05, cross_persona=True) == clamp_likelihood("no", 0.05, cross_persona=False)
+
+
 def test_item_schema_rejects_nonfinite_as_primary_defense():
     """The real path's first line of defense: the model output schema must reject
     NaN / inf before they could ever reach clamp_likelihood."""

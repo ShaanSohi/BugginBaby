@@ -429,6 +429,18 @@ async def test_round_rejects_bogus_ids():
         await deliberate(two_clusters(), two_rebuttals(), fast_cfg(), llm=llm, record=Rec())
 
 
+def test_priority_brief_omits_shared_aggregate_top():
+    """L3: the brief must NOT feed every prioritizer the previous round's shared aggregate leader —
+    that anchors the whole panel to one running top (groupthink). The transcript is still threaded
+    through for the learning record, but its aggregate top must not reappear in the judgment prompt."""
+    from bugginbaby.conference import _priority_brief, Transcript
+    tr = Transcript()
+    tr.record_round_top(["sqli_leader", "idor_follower"])
+    brief = _priority_brief([], [], "conservative", tr)
+    assert "aggregate top" not in brief.lower()
+    assert "sqli_leader" not in brief
+
+
 @pytest.mark.anyio
 async def test_deliberate_trivial_and_empty():
     empty_top, empty_how, _tr = await deliberate([], [], fast_cfg(), llm=Fake(prioritizer=favor("c1")), record=Rec())
@@ -686,6 +698,20 @@ def test_resolve_rejects_duplicate_cluster_coverage():
         def __init__(self, cid):
             self.cluster_id = cid
     assert _resolve_ids([IO("injection"), IO("injection")], {"injection", "injection_2"}) is None
+
+
+def test_resolve_keeps_norm_colliding_ids_distinct():
+    """L5 (collision-safe): two distinct cluster ids that canonicalize to the same normalized form
+    (they differ only by a separator — 'a_b' vs 'ab') must each resolve to THEMSELVES when the model
+    uses the exact ids, never be conflated into one or wrongly reject the whole round. Fails closed:
+    distinct stays distinct."""
+    class IO:
+        def __init__(self, cid):
+            self.cluster_id = cid
+    resolved = _resolve_ids([IO("a_b"), IO("ab")], {"a_b", "ab"})
+    assert resolved is not None
+    assert resolved["a_b"].cluster_id == "a_b"
+    assert resolved["ab"].cluster_id == "ab"
 
 
 @pytest.mark.anyio

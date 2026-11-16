@@ -38,7 +38,7 @@ from bugginbaby.conference import Plan, RankedItem
 from bugginbaby.executor import ExecutionResult
 from bugginbaby.labclient import LabClient, LabResponse, Refused
 from bugginbaby.llm import complete
-from bugginbaby.verdict import adjudicate, contains_sentinel
+from bugginbaby.verdict import adjudicate, contains_sentinel, responses_differ
 
 MAX_REQUESTS = 40          # runaway backstop (candidate for config/); a cap, not a budget
 _BODY_SNIPPET = 1200       # how much of a response body the reviewer sees per turn
@@ -48,6 +48,8 @@ _Decision = Literal["continue", "confirmed", "refuted", "inconclusive"]
 # code-check (verdict.py primitives) can corroborate a reviewer "confirmed" where it is checkable.
 _TRANSITION = re.compile(r"(\d{3})\s*(?:->|→|to)\s*(\d{3})")
 _SENTINEL = re.compile(r'sentinel\s*[=:]\s*"?([^"\s]+)"?', re.IGNORECASE)
+# an IDOR / cross-object differential signal: the proof is that two captured objects MATERIALLY DIFFER
+_DIFFERENTIAL = re.compile(r"differ|another user|other user|cross-user|user\s+b\b", re.IGNORECASE)
 
 
 class _DriverAction(BaseModel):
@@ -134,6 +136,11 @@ def _corroborate(success_signal: str, responses: list[LabResponse]) -> bool | No
     sm = _SENTINEL.search(sig)
     if sm and real:
         return any(contains_sentinel(r, sm.group(1)) for r in real if r.body)
+    if _DIFFERENTIAL.search(sig):
+        if len(real) < 2:
+            return None   # need two captured objects to compare the differential -> the reviewer stands
+        # the IDOR primitive: True iff some captured pair materially differs; identical objects CONTRADICT (-> downgrade)
+        return any(responses_differ(a, b) for a, b in zip(real, real[1:]))
     return None
 
 

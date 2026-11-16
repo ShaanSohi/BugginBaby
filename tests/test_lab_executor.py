@@ -207,3 +207,13 @@ def test_corroborate_transition_observed_anywhere():
     from bugginbaby.lab_executor import _corroborate
     assert _corroborate("401 -> 200", [resp(401), resp(403), resp(200)]) is True   # non-adjacent 401 ... 200
     assert _corroborate("401 -> 200", [resp(401), resp(500)]) is False              # 'to' never appears -> False
+
+
+def test_corroborate_wires_responses_differ_for_idor():
+    """L10: a differential (IDOR) signal corroborates when two captured responses materially differ, is False
+    when they are identical (a contradiction -> downgrade), and None when too short to compare."""
+    from bugginbaby.lab_executor import _corroborate
+    a, b = resp(200, "user A basket: apples"), resp(200, "user B basket: swords")
+    assert _corroborate("another user's basket with different contents", [a, b]) is True
+    assert _corroborate("another user's different record", [resp(200, "same"), resp(200, "same")]) is False
+    assert _corroborate("another user's different record", [resp(200, "x")]) is None

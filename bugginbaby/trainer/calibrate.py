@@ -90,22 +90,30 @@ def brier(examples) -> float | None:
     return sum((p - y) ** 2 for p, y in s) / len(s) if s else None
 
 
-def ece(examples) -> float | None:
-    """Expected Calibration Error binned by support band: the support-weighted gap between the judge's mean
-    stated likelihood and the observed lab-confirmation rate in each band."""
+def ece_bins(examples) -> list[dict]:
+    """The bins ECE is computed over. NOTE: this ECE is binned by SUPPORT BAND, not by literature-style
+    equal-width probability bins — each bin is a support verdict, with its weight, the judge's mean stated
+    likelihood, and the observed lab-confirmation rate."""
     conc = [e for e in conclusive(examples) if e.clamped_likelihood is not None and e.support in _BANDS]
-    if not conc:
-        return None
     total = len(conc)
-    acc = 0.0
+    out = []
     for band in _BANDS:
         grp = [e for e in conc if e.support == band]
         if not grp:
             continue
-        mean_pred = sum(e.clamped_likelihood for e in grp) / len(grp)
-        rate = sum(1 for e in grp if e.label_outcome == "confirmed") / len(grp)
-        acc += (len(grp) / total) * abs(mean_pred - rate)
-    return acc
+        out.append({"band": band, "n": len(grp), "weight": len(grp) / total,
+                    "mean_pred": sum(e.clamped_likelihood for e in grp) / len(grp),
+                    "confirmation_rate": sum(1 for e in grp if e.label_outcome == "confirmed") / len(grp)})
+    return out
+
+
+def ece(examples) -> float | None:
+    """Expected Calibration Error, band-binned (see `ece_bins`): the support-weighted gap between the judge's
+    mean stated likelihood and the observed lab-confirmation rate in each band."""
+    bins = ece_bins(examples)
+    if not bins:
+        return None
+    return sum(b["weight"] * abs(b["mean_pred"] - b["confirmation_rate"]) for b in bins)
 
 
 def false_confirmed_rate(examples) -> float | None:
@@ -142,6 +150,8 @@ def scorecard(examples) -> dict:
         "confirmed_recall": confirmed_recall(examples),
         "inconclusive_rate": inconclusive_rate(examples),
         "ece": ece(examples),
+        "ece_method": "band-binned",
+        "ece_bins": ece_bins(examples),
         "brier": brier(examples),
         "per_band": pb,
         "caveat": CAVEAT,
@@ -161,7 +171,7 @@ def format_scorecard(sc: dict) -> str:
         f"  GUARDRAIL  false-CONFIRMED rate (judged-yes, lab refuted): {_fmt(sc['false_confirmed_rate'])}",
         f"             confirmed-recall (lab-confirmed the judge rated yes): {_fmt(sc['confirmed_recall'])}",
         f"             inconclusive rate (lab could not decide): {_fmt(sc['inconclusive_rate'])}",
-        f"  calibration error  ECE: {_fmt(sc['ece'], 3)}   Brier: {_fmt(sc['brier'], 3)}",
+        f"  calibration error  ECE (band-binned): {_fmt(sc['ece'], 3)}   Brier: {_fmt(sc['brier'], 3)}",
         "",
         "per support band (observed lab-confirmation vs the judge's stated likelihood):",
         f"  {'support':<8}{'n':>4}{'conc':>6}{'confirm':>9}{'[Wilson 95%]':>16}{'mean-lik':>10}{'gap':>7}{'Brier':>8}",

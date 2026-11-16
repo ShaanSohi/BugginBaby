@@ -392,7 +392,7 @@ async def cluster_findings(findings: list[Finding], *, llm=complete) -> list[Clu
             continue
         mf = [by_id[m] for m in members]
         personas = sorted({f.persona for f in mf})
-        evidence = [e for f in mf for e in f.observed_evidence]
+        evidence = list(dict.fromkeys(e for f in mf for e in f.observed_evidence))  # dedupe, preserve order
         clusters.append(Cluster(cluster_id=new_id(c.vuln_class), hypothesis=c.hypothesis, member_report_ids=members,
                                 vuln_class=c.vuln_class, personas=personas, evidence=evidence,
                                 rationale=c.rationale, cross_persona=len(personas) >= 2))

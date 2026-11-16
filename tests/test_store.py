@@ -169,3 +169,29 @@ async def test_close_is_idempotent(tmp_path):
     s = await Store.open(tmp_path)
     await s.close()
     await s.close()
+
+
+async def test_open_sets_busy_timeout_for_cross_process_writers(tmp_path):
+    """M6: under WAL one writer serializes; without a busy_timeout a second OS process gets an immediate
+    SQLITE_BUSY. open() must set a positive wait so cross-process writers queue instead of erroring."""
+    s = await Store.open(tmp_path)
+    try:
+        rows = await s._exec("PRAGMA busy_timeout")
+        assert rows[0][0] >= 1000   # a real wait, not SQLite's default of 0
+    finally:
+        await s.close()
+
+
+async def test_save_report_is_idempotent_on_rerun(tmp_path):
+    """L9: re-saving the same (run_id, agent) — e.g. re-running `attack` — must update the row in place, not
+    crash on the duplicate primary key (leaving the .md mirror ahead of the DB)."""
+    s = await Store.open(tmp_path)
+    try:
+        run_id = await s.start_run("http://172.30.0.10:3000/")
+        t = "http://172.30.0.10:3000/"
+        await s.save_report(run_id, "attack.x", {"target": t, "outcome": "refuted", "v": 1})
+        await s.save_report(run_id, "attack.x", {"target": t, "outcome": "confirmed", "v": 2})  # must not raise
+        reps = await s.reports(run_id)
+        assert len(reps) == 1 and reps[0]["outcome"] == "confirmed" and reps[0]["v"] == 2
+    finally:
+        await s.close()

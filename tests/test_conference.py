@@ -153,7 +153,7 @@ def reb(cid="c1"):
 
 @pytest.mark.parametrize("support, proposed, lo, hi", [
     ("no", 0.9, 0.0, 0.15), ("no", 0.0, 0.0, 0.15),
-    ("partial", 0.9, 0.30, 0.60), ("partial", 0.0, 0.30, 0.60),
+    ("partial", 0.9, 0.30, 0.59), ("partial", 0.0, 0.30, 0.59),   # real ceiling is 0.59, below the 0.60 yes-floor
     ("yes", 0.0, 0.60, 0.90), ("yes", 1.0, 0.60, 0.90),
 ])
 def test_clamp_likelihood_bands(support, proposed, lo, hi):
@@ -699,3 +699,15 @@ async def test_confer_twice_is_safe(store):
     # findings reloaded on the second pass are only the two ideator reports, not the conference one
     from bugginbaby.conference import load_findings
     assert {f.report_id for f in await load_findings(store, run_id)} == {"injection.insider", "ssrf.recon_maximalist"}
+
+
+@pytest.mark.anyio
+async def test_cluster_evidence_is_deduped():
+    """L4: two members citing the same evidence line must not duplicate it in the merged cluster evidence
+    (order preserved)."""
+    findings = [finding("broken_access_control", "insider", evidence=("E1", "shared")),
+                finding("broken_access_control", "recon_maximalist", evidence=("shared", "E2"))]
+    llm = Fake(clusterer=clusters_out(("c1", ["broken_access_control.insider",
+                                              "broken_access_control.recon_maximalist"], "broken_access_control")))
+    clusters = await cluster_findings(findings, llm=llm)
+    assert clusters[0].evidence == ["E1", "shared", "E2"]

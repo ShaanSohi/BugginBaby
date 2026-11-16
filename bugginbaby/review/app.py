@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 
 from bugginbaby.review.data import ReviewData
@@ -44,7 +44,10 @@ def api_runs(target: str):
 
 @app.get("/api/run/{run_id}")
 def api_run(run_id: str):
-    return _bundle(run_id) or {"error": "unknown run"}
+    bundle = _bundle(run_id)
+    if bundle is None:
+        raise HTTPException(status_code=404, detail="unknown run")
+    return bundle
 
 
 app.mount("/", StaticFiles(directory=str(STATIC), html=True), name="static")

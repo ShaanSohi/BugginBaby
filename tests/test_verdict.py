@@ -122,3 +122,12 @@ def test_refuted_passes_through_unchanged():
         assert outcome == "refuted"
         assert impact is None
         assert low_conf is False
+
+
+def test_adjudicate_coerces_unknown_impact_grade_to_low():
+    """L11: a reviewer impact_grade outside the ImpactGrade literal is coerced to the conservative default
+    'low', never passed through verbatim on a CONFIRMED; a valid grade still passes through."""
+    assert adjudicate("confirmed", "sev1", None) == ("confirmed", "low", True)       # garbage -> low
+    assert adjudicate("confirmed", "HIGH", True) == ("confirmed", "low", False)       # case-mismatch is unknown
+    assert adjudicate("confirmed", "critical", True) == ("confirmed", "critical", False)  # valid passes through
+    assert adjudicate("confirmed", None, None) == ("confirmed", "low", True)          # None still defaults to low

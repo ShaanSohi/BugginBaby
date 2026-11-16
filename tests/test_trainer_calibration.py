@@ -182,3 +182,15 @@ def test_funnel_drops_never_go_negative():
     assert (fn["hypotheses"], fn["ranked"], fn["executed"], fn["confirmed"]) == (1, 0, 2, 1)
     assert fn["drops"]["ranked->executed"] == 0        # clamped, not -2
     assert all(v >= 0 for v in fn["drops"].values())   # no negative drop anywhere
+
+
+async def test_scorecard_exposes_band_ece_bins(tmp_path):
+    """N3: the ECE here is support-band-binned (not literature confidence-binned). The scorecard labels the
+    method and exposes the bins, and ECE equals the weighted sum of |mean_pred - confirmation_rate| over them."""
+    exs = extract.examples_from_run(tmp_path, await build_miscalibrated_fixture(tmp_path))
+    sc = calibrate.scorecard(exs)
+    assert sc["ece_method"] == "band-binned"
+    bins = sc["ece_bins"]
+    assert {b["band"] for b in bins} <= {"no", "partial", "yes"} and bins
+    recomputed = sum(b["weight"] * abs(b["mean_pred"] - b["confirmation_rate"]) for b in bins)
+    assert recomputed == pytest.approx(sc["ece"])

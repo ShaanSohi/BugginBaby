@@ -163,11 +163,14 @@ def clamp_likelihood(support: str, proposed: float, cross_persona: bool) -> floa
     """Map the evidence-support verdict to a fixed likelihood band and clamp the model's proposal
     into it; cross-persona convergence adds a bounded bonus ONLY within the band. support="no" can
     therefore never exceed 0.15, whatever the model proposed or however many personas agreed."""
+    if support not in _BANDS:  # M3: an unknown/malformed verdict fails closed to the most conservative
+        support = "no"         # band (never KeyError, never a higher band) before anything else is read
     lo, hi = _BANDS[support]
-    if proposed != proposed:  # NaN: a non-finite proposal floors to the band's low end, never escapes it
+    # M3: None / NaN / ±inf are non-finite garbage — floor to the band's low end, never escape it.
+    if proposed is None or proposed != proposed or proposed in (float("inf"), float("-inf")):
         proposed = lo
     val = min(max(proposed, lo), hi)
-    if cross_persona:
+    if support != "no" and cross_persona:  # L2: convergence never rewards a claim the evidence falsified ("no")
         val = min(val + _CONVERGENCE_BONUS, hi)
     return val
 

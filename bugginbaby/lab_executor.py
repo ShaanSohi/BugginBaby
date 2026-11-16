@@ -34,7 +34,7 @@ from urllib.parse import urljoin
 
 from pydantic import BaseModel
 
-from bugginbaby.conference import Plan, RankedItem
+from bugginbaby.conference import Plan, RankedItem, cites_real_evidence
 from bugginbaby.executor import ExecutionResult
 from bugginbaby.labclient import LabClient, LabResponse, Refused
 from bugginbaby.llm import complete
@@ -296,6 +296,13 @@ class LabExecutor:
                     decision = "inconclusive"
 
                 corroborated = _corroborate(success_signal, responses) if decision == "confirmed" else None
+                # M2: an uncorroborated 'confirmed' must at least be GROUNDED — its cited basis must share a real
+                # token with a captured response body (the same check the Conference judges use). A confirm that
+                # cites nothing real is a rubber-stamp -> downgrade to inconclusive (never another confirmed).
+                if decision == "confirmed" and corroborated is None:
+                    bodies = [r.body for r in responses if r is not None and r.body]
+                    if not cites_real_evidence(verdict.basis, bodies):
+                        decision = "inconclusive"
                 outcome, grade, low_conf = adjudicate(decision, verdict.impact_grade, corroborated)
                 return await terminate(
                     outcome, grade,

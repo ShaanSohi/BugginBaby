@@ -124,7 +124,7 @@ async def test_execution_report_persisted_and_readback(tmp_path):
     store = await Store.open(tmp_path)
     try:
         llm = Fake(attack_pair=[drive(path="/rest/admin")],
-                   attack_reviewer=[review("confirmed", impact_grade="high")])
+                   attack_reviewer=[review("confirmed", impact_grade="high", basis=["admin SECRET emails"])])
         run_id, result, _ = await seed_and_run(store, llm, [resp(200, "admin: SECRET, user emails")])
         assert result.outcome == "confirmed"
 

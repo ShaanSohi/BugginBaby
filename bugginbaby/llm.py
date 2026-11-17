@@ -4,7 +4,9 @@ The role's model comes from config/models.yaml. Output is a structured-output co
 pydantic schema is handed to the backend (Ollama's `format=`) and the reply is validated, with
 one retry carrying the validation error. Adding a backend = one adapter function + ADAPTERS entry.
 """
+import json
 import os
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -39,10 +41,58 @@ class CallStats:
     queue_ms: float | None = None   # latency_ms - server_ms: time spent waiting for the model (pool signal)
 
 
+def _call_timeout() -> float:
+    # per backend-call budget (seconds). The ollama client uses it; complete() bounds ANY adapter by it.
+    return float(os.environ.get("OLLAMA_CALL_TIMEOUT", "90"))
+
+
+def _num_predict() -> int:
+    # generation-length cap: a backstop so no single call can run away unbounded. STEP 0 (2026-11-17)
+    # showed the full-schema grammar never terminates on a 3B; json-mode + this cap bound it twice.
+    return int(os.environ.get("OLLAMA_NUM_PREDICT", "2048"))
+
+
+def _run_bounded(fn: Callable, timeout: float):
+    """Run fn() in a daemon thread; raise TimeoutError if it exceeds `timeout`, so a hanging adapter can
+    never block the pipeline. The hung thread is a daemon and cannot keep the process alive."""
+    box: dict = {}
+
+    def run():
+        try:
+            box["v"] = fn()
+        except BaseException as e:  # noqa: BLE001 - surface the real error to the caller
+            box["e"] = e
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(timeout)
+    if t.is_alive():
+        raise TimeoutError(f"backend call exceeded {timeout:.0f}s")
+    if "e" in box:
+        raise box["e"]
+    return box["v"]
+
+
 def ollama_adapter(spec: ModelSpec, messages: list[dict], json_schema: dict):
     load_dotenv()
-    client = ollama.Client(host=os.environ.get("OLLAMA_HOST", "http://localhost:11434"))
-    r = client.chat(model=spec.model, messages=messages, format=json_schema, options=spec.params)
+    client = ollama.Client(host=os.environ.get("OLLAMA_HOST", "http://localhost:11434"),
+                           timeout=_call_timeout())
+    # json-mode fix (STEP 0): constrain to valid-JSON SYNTAX only (format="json"), never the full-schema
+    # grammar — that grammar makes a 3B judge run away and never terminate. The schema moves from the
+    # sampler to the prompt (so the model knows the fields) + Pydantic validation in complete(). num_predict
+    # caps runaway length as a second backstop.
+    sys_msg = (messages[0]["content"] + "\n\nReturn ONLY a single JSON object (no prose, no markdown) that "
+               "matches this JSON Schema:\n" + json.dumps(json_schema))
+    om = [{"role": "system", "content": sys_msg}, *messages[1:]]
+    opts = {**spec.params, "num_predict": _num_predict()}
+    try:
+        r = client.chat(model=spec.model, messages=om, format="json", options=opts)
+    except Exception as e:
+        if "Timeout" not in type(e).__name__:
+            raise
+        # NET: if json-mode ever times out, one UNCONSTRAINED retry (format omitted). After the fix this
+        # essentially never fires; it is the backstop so a pathological grammar can never wedge the run.
+        r = client.chat(model=spec.model, messages=om, options=opts)
     return r.message.content, r.prompt_eval_count, r.eval_count, (r.total_duration or 0) / 1e6 or None
 
 
@@ -58,10 +108,17 @@ def complete(role: str, system: str, user: str, schema: type[T], *,
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     json_schema = schema.model_json_schema()
     start, tokens_in, tokens_out, server = time.perf_counter(), 0, 0, 0.0
+    # outer bound covers the ollama adapter's up-to-two internal calls (json-mode + one unconstrained
+    # retry); it also bounds ANY adapter, so a hanging backend can never wedge the pipeline.
+    outer = 2.2 * _call_timeout()
     for attempt in (1, 2):
         try:
-            content, p, c, server_ms = adapter(spec, messages, json_schema)
-        except Exception as e:  # backend down, model missing, timeout...
+            content, p, c, server_ms = _run_bounded(lambda: adapter(spec, messages, json_schema), outer)
+        except TimeoutError as e:
+            if attempt == 2:
+                raise LLMError(f"{spec.backend}/{spec.model} call timed out ({outer:.0f}s) twice") from e
+            continue  # the net: one bounded retry before giving up
+        except Exception as e:  # backend down, model missing...
             raise LLMError(f"{spec.backend}/{spec.model} call failed: {type(e).__name__}: {e}") from e
         tokens_in, tokens_out = tokens_in + (p or 0), tokens_out + (c or 0)
         server = None if server is None or server_ms is None else server + server_ms

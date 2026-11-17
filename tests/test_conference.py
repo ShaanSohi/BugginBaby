@@ -454,6 +454,19 @@ async def test_deliberate_trivial_and_empty():
 
 
 @pytest.mark.anyio
+async def test_deliberate_single_cluster_overcoverage_completes():
+    """HEADLINE bug: a lone cluster whose prioritizer emits one item PER MEMBER FINDING (over-coverage,
+    what real 7B models do) must still COMPLETE with that cluster ranked #1 — not crash in _resolve_ids
+    nor hang. The trivial-consensus shortcut must survive over-coverage."""
+    one = [cluster(cid="c1", evidence=EV)]
+    over = ranking_out(item("c1", "yes", basis=["backup.bak"], proposed=0.8, impact=0.6),
+                       item("c1", "yes", basis=["backup.bak"], proposed=0.7, impact=0.5),
+                       item("c1", "yes", basis=["backup.bak"], proposed=0.6, impact=0.4))
+    top, how, _tr = await deliberate(one, reb("c1"), fast_cfg(), llm=Fake(prioritizer=over), record=Rec())
+    assert top == ["c1"] and how == "consensus"
+
+
+@pytest.mark.anyio
 async def test_falsified_claim_ranks_below_supported():
     """The overconfidence catch at the loop level: /ftp (yes, cited) outranks the IDOR (no)."""
     ftp = cluster(cid="ftp", evidence=("GET /ftp/ 200 lists backup.bak",), vc="security_misconfiguration")
@@ -712,6 +725,44 @@ def test_resolve_keeps_norm_colliding_ids_distinct():
     assert resolved is not None
     assert resolved["a_b"].cluster_id == "a_b"
     assert resolved["ab"].cluster_id == "ab"
+
+
+# --- degenerate-space robustness (single-cluster headline + fail-closed locks) ----
+
+class _IO:
+    def __init__(self, cid):
+        self.cluster_id = cid
+
+
+def test_resolve_single_cluster_overcoverage_takes_first():
+    """HEADLINE: a LONE cluster whose ranking carries one item per member finding (over-coverage) is
+    unambiguous — there is no sibling to have omitted — so it resolves to that cluster (first item),
+    never None. Today this returns None and the conference crashes/retries to death."""
+    r = _resolve_ids([_IO("c1"), _IO("c1"), _IO("c1")], {"c1"})
+    assert r is not None and set(r) == {"c1"}
+    assert r["c1"].cluster_id == "c1"
+
+
+def test_resolve_single_cluster_drifted_id_resolves():
+    """A lone cluster still tolerates id drift (case/separator), via norm or token overlap."""
+    r = _resolve_ids([_IO("Broken-Access-Control")], {"broken_access_control"})
+    assert r is not None and set(r) == {"broken_access_control"}
+
+
+def test_resolve_single_cluster_unreferenced_is_none():
+    """Fail-closed: a lone cluster the ranking never references at all resolves to None (retry/close),
+    never force-maps an unrelated item onto it."""
+    assert _resolve_ids([_IO("totally_unrelated_topic")], {"broken_access_control"}) is None
+
+
+def test_resolve_under_coverage_is_none():
+    """Fail-closed: fewer distinct clusters covered than exist -> None (round rejected), never partial."""
+    assert _resolve_ids([_IO("c1")], {"c1", "c2"}) is None
+
+
+def test_resolve_empty_items_is_none():
+    """Fail-closed: malformed/empty prioritizer output (no items) -> None, never a bogus ranking."""
+    assert _resolve_ids([], {"c1"}) is None
 
 
 @pytest.mark.anyio

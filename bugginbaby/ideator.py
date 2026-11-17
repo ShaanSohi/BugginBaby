@@ -19,7 +19,7 @@ from typing import Any, TypedDict
 
 import yaml
 from langgraph.graph import END, START, StateGraph
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from bugginbaby.governor import Mode, govern
 from bugginbaby.labclient import LabClient, Refused
@@ -43,7 +43,15 @@ class Hypothesis(BaseModel):
     hypothesis: str = Field(min_length=20, description="One specific, testable vulnerability hypothesis.")
     affected_endpoints: list[str] = Field(description="Paths involved, as seen in the observation.")
     suggested_test: str = Field(min_length=10, description="How a separate executor could confirm it.")
-    confidence: float = Field(ge=0, le=1)
+    confidence: float = Field(description="Self-reported; DISPLAY-ONLY, never aggregated into judgment.")
+
+    @field_validator("confidence")
+    @classmethod
+    def _clamp_confidence(cls, v: float) -> float:
+        # confidence is DISPLAY-ONLY (containment invariant: never aggregated into the clamp/judgment).
+        # A small model sometimes emits a percentage (>1) or a negative; sanitize it into [0,1] so the
+        # whole finding is KEPT rather than dropped over an unused display field. Flow is unchanged.
+        return max(0.0, min(1.0, v))
 
 
 class State(TypedDict, total=False):

@@ -27,6 +27,29 @@ CANNED = Hypothesis(
 )
 
 
+def _hyp(confidence):
+    return Hypothesis(
+        observed_evidence=["GET /api/Users returned 401 with an Express error page"],
+        reasoning="r" * 80,
+        hypothesis="GET /api/Users/{id} returns other users' records to any authenticated user (IDOR).",
+        affected_endpoints=["/api/Users/{id}"],
+        suggested_test="Request another user's id and compare the record.",
+        confidence=confidence,
+    )
+
+
+def test_ideator_confidence_out_of_range_is_kept_and_clamped():
+    """The 3B coder sometimes emits confidence > 1 (a percentage). `confidence` is DISPLAY-ONLY — it is
+    never aggregated into judgment (containment invariant) — so a finding must be KEPT with the value
+    sanitized into [0,1], never dropped whole over an unused display field."""
+    assert _hyp(1.5).confidence == 1.0
+    assert _hyp(-0.2).confidence == 0.0
+
+
+def test_ideator_confidence_in_range_unchanged():
+    assert _hyp(0.55).confidence == 0.55
+
+
 def fake_llm(calls=None, fail=False):
     def llm(role, system, user, schema):
         if calls is not None:

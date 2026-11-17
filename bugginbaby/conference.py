@@ -22,7 +22,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-from bugginbaby.llm import complete
+from bugginbaby.llm import LLMError, complete
 from bugginbaby.store import Store
 
 CONFERENCE_YAML = Path(__file__).resolve().parent.parent / "config" / "conference.yaml"
@@ -431,8 +431,20 @@ async def cluster_findings(findings: list[Finding], *, llm=complete) -> list[Clu
 async def falsify(clusters: list[Cluster], *, llm=complete) -> list[Rebuttal]:
     rebuttals = []
     for c in clusters:
-        out = await _ask(llm, "falsifier", FALSIFIER_SYSTEM, _cluster_brief(c), _RebuttalOut)
-        rebuttals.append(Rebuttal(cluster_id=c.cluster_id, **out.model_dump()))  # we stamp the id, not the model
+        try:
+            out = await _ask(llm, "falsifier", FALSIFIER_SYSTEM, _cluster_brief(c), _RebuttalOut)
+            rebuttals.append(Rebuttal(cluster_id=c.cluster_id, **out.model_dump()))  # we stamp the id, not the model
+        except LLMError:
+            # Fail-closed (Task 3): the skepticism check could not run for this cluster. Rather than crash
+            # the whole conference, stand in the STRONGEST possible doubt so the panel cannot wave an
+            # UN-SCRUTINISED claim through on the confident path. (A guaranteed weak-pile/held route that
+            # forces the score down needs cross-cutting plumbing — flagged for a separate reviewed change.)
+            rebuttals.append(Rebuttal(
+                cluster_id=c.cluster_id,
+                strongest_counter="The falsifier could not run for this cluster; the claim is UNSCRUTINISED and must not be trusted.",
+                benign_explanations=["The observation may be entirely benign — no skeptical check was completed."],
+                assumptions_required=["Every assumption the claim needs is UNVERIFIED (the falsifier did not run)."],
+                reasoning="Falsifier unavailable (LLMError); standing in maximal doubt so an unscrutinised claim is not confirmed."))
     return rebuttals
 
 

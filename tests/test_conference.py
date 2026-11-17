@@ -211,6 +211,23 @@ async def test_falsifier_produces_rebuttal_per_cluster():
     assert {r.cluster_id for r in rebuttals} == {"c1", "c2"}
 
 
+@pytest.mark.anyio
+async def test_falsify_degrades_to_maximal_doubt_on_llmerror_not_crash():
+    """Task 3 fail-closed: if the falsifier can't produce a rebuttal for a cluster (LLMError after the
+    llm layer's own retries/net), the conference must NOT crash — it stands in MAXIMAL doubt for that
+    cluster so an unscrutinised claim is never waved through. (A guaranteed weak-pile/held route that
+    forces the score down is flagged for a separate reviewed change.)"""
+    from bugginbaby.llm import LLMError
+
+    def boom(role, system, user, schema):
+        raise LLMError("falsifier wedged")
+
+    rebuttals = await falsify([cluster(cid="c1")], llm=boom)
+    assert len(rebuttals) == 1 and rebuttals[0].cluster_id == "c1"
+    counter = rebuttals[0].strongest_counter.lower()
+    assert "could not run" in counter or "unscrutinised" in counter or "unscrutinized" in counter
+
+
 # --- prioritizer: the safety behaviors ------------------------------------------
 
 @pytest.mark.anyio

@@ -91,16 +91,20 @@ async def test_load_findings_empty_run(store):
 # =================================================================================
 
 class Fake:
-    """Scripted structured-output model: by_role[role] is a dict (reused) or a list consumed
-    one-per-call (last element repeats). Returns schema(**data), as complete() would."""
+    """Scripted structured-output model: by_role[role] is a dict (reused), a list consumed one-per-call
+    (last repeats), or a CALLABLE(user)->dict (cluster-aware, for the per-cluster prioritizer). Returns
+    schema(**data), as complete() would."""
     def __init__(self, **by_role):
-        self.by_role = {k: (v if isinstance(v, list) else [v]) for k, v in by_role.items()}
+        self.by_role = {k: (v if (isinstance(v, list) or callable(v)) else [v]) for k, v in by_role.items()}
         self.i = {k: 0 for k in by_role}
 
     def __call__(self, role, system, user, schema):
-        seq = self.by_role[role]
-        data = seq[min(self.i[role], len(seq) - 1)]
-        self.i[role] += 1
+        v = self.by_role[role]
+        if callable(v):
+            data = v(user)
+        else:
+            data = v[min(self.i[role], len(v) - 1)]
+            self.i[role] += 1
         return schema(**data), CallStats(role, "fake", "m", 1.0, 1, 1, 1, 1.0, 0.0)
 
 
@@ -122,14 +126,40 @@ def rebuttal_out(**kw):
             "reasoning": kw.get("reasoning", "r" * 20)}
 
 
-def item(cid, support, *, basis, proposed, impact=0.5, learning=0.3, answer="ans", wwmir="more"):
-    return {"cluster_id": cid, "support": support, "rebuttal_answer": answer, "what_would_make_it_real": wwmir,
+def score(support, *, basis, proposed, impact=0.5, learning=0.3, answer="ans", wwmir="more"):
+    """A single-cluster _ScoreOut dict — the per-cluster prioritizer output (NO cluster_id; we stamp it)."""
+    return {"support": support, "rebuttal_answer": answer, "what_would_make_it_real": wwmir,
             "basis": basis, "proposed_likelihood": proposed, "impact": impact, "learning_value": learning,
             "reasoning": "r" * 20}
 
 
-def ranking_out(*items, leaning="conservative"):
-    return {"items": list(items), "leaning": leaning, "reasoning": "r" * 20}
+def _cid_in(user):
+    import re
+    m = re.search(r"Cluster (\S+) ", user)   # _cluster_brief emits "Cluster <id> (<vuln_class>)"
+    return m.group(1) if m else None
+
+
+def per_cluster(**by_cid):
+    """A cluster-aware prioritizer fake: returns the scripted score for whichever cluster the call briefs."""
+    return lambda user: by_cid[_cid_in(user)]
+
+
+def flip_rounds(a, b, prioritizers=2):
+    """A prioritizer fake whose favored cluster flips every round (a on even rounds, b on odd), so the
+    aggregate top never repeats -> deliberate hits round_cap -> the Lead decides. Thread-safe: each
+    cluster is scored `prioritizers` times per round, so its own call count // prioritizers is the round."""
+    import threading
+    lock, counts = threading.Lock(), {}
+
+    def pick(user):
+        cid = _cid_in(user)
+        with lock:
+            n = counts.get(cid, 0); counts[cid] = n + 1
+        fav = a if (n // prioritizers) % 2 == 0 else b
+        hi = cid == fav
+        return score("yes", basis=["backup.bak"], proposed=0.9 if hi else 0.5, impact=0.9 if hi else 0.4)
+
+    return pick
 
 
 def plan_out(**kw):
@@ -228,39 +258,37 @@ async def test_falsify_degrades_to_maximal_doubt_on_llmerror_not_crash():
     assert "could not run" in counter or "unscrutinised" in counter or "unscrutinized" in counter
 
 
-def test_ranking_schema_tolerates_missing_descriptive_fields():
-    """A 3B judge in json-mode sometimes omits free-text fields (reasoning, rebuttal_answer, leaning).
-    Those are descriptive — their absence must NOT drop an otherwise-valid ranking. The load-bearing
-    decision fields (cluster_id, support, basis, the floats) stay REQUIRED. (Meaning unchanged.)"""
-    from bugginbaby.conference import _RankingOut
-    payload = ('{"items":[{"cluster_id":"c1","support":"no","basis":["e"],'
-               '"proposed_likelihood":0.1,"impact":0.5,"learning_value":0.3}]}')
-    r = _RankingOut.model_validate_json(payload)
-    assert r.items[0].cluster_id == "c1" and r.items[0].support == "no"
-    assert r.items[0].reasoning == "" and r.items[0].rebuttal_answer == "" and r.leaning == ""
+def test_score_schema_tolerates_missing_descriptive_fields():
+    """A 3B judge in json-mode sometimes omits free-text fields (reasoning, rebuttal_answer,
+    what_would_make_it_real). Those are descriptive — their absence must NOT drop an otherwise-valid
+    per-cluster judgment. The load-bearing decision fields (support, basis, the floats) stay REQUIRED."""
+    from bugginbaby.conference import _ScoreOut
+    s = _ScoreOut.model_validate_json('{"support":"no","basis":["e"],'
+                                      '"proposed_likelihood":0.1,"impact":0.5,"learning_value":0.3}')
+    assert s.support == "no" and s.basis == ["e"]
+    assert s.reasoning == "" and s.rebuttal_answer == "" and s.what_would_make_it_real == ""
 
 
-def test_ranking_schema_still_requires_decision_fields():
+def test_score_schema_still_requires_decision_fields():
     """Fail-closed: a load-bearing field (support) missing still fails validation (→ correction-retry)."""
-    from bugginbaby.conference import _RankingOut
+    from bugginbaby.conference import _ScoreOut
     from pydantic import ValidationError
     with pytest.raises(ValidationError):
-        _RankingOut.model_validate_json('{"items":[{"cluster_id":"c1","basis":["e"],'
-                                        '"proposed_likelihood":0.1,"impact":0.5,"learning_value":0.3}]}')
+        _ScoreOut.model_validate_json('{"basis":["e"],"proposed_likelihood":0.1,"impact":0.5,"learning_value":0.3}')
 
 
 # --- prioritizer: the safety behaviors ------------------------------------------
 
 @pytest.mark.anyio
 async def test_support_no_drives_likelihood_down():
-    llm = Fake(prioritizer=ranking_out(item("c1", "no", basis=["backup.bak"], proposed=0.9, impact=0.8)))
+    llm = Fake(prioritizer=score("no", basis=["backup.bak"], proposed=0.9, impact=0.8))
     r = await prioritize([cluster()], reb(), "conservative", llm=llm)
     assert r.items[0].likelihood <= 0.15 and r.items[0].score <= 0.15 * 0.8 + 1e-9
 
 
 @pytest.mark.anyio
 async def test_yes_requires_cited_evidence():
-    llm = Fake(prioritizer=ranking_out(item("c1", "yes", basis=["trust me"], proposed=0.9, impact=0.8)))
+    llm = Fake(prioritizer=score("yes", basis=["trust me"], proposed=0.9, impact=0.8))
     r = await prioritize([cluster()], reb(), "conservative", llm=llm)
     assert r.items[0].judgment.support != "yes" and r.items[0].likelihood < 0.60
 
@@ -268,7 +296,7 @@ async def test_yes_requires_cited_evidence():
 @pytest.mark.anyio
 async def test_convergence_is_not_evidence_for_yes():
     c = cluster(personas=("insider", "recon_maximalist"), cross=True)
-    llm = Fake(prioritizer=ranking_out(item("c1", "yes", basis=["the personas agreed"], proposed=0.9, impact=0.8)))
+    llm = Fake(prioritizer=score("yes", basis=["the personas agreed"], proposed=0.9, impact=0.8))
     r = await prioritize([c], reb(), "conservative", llm=llm)
     assert r.items[0].judgment.support != "yes"
 
@@ -276,7 +304,7 @@ async def test_convergence_is_not_evidence_for_yes():
 @pytest.mark.anyio
 async def test_speculative_rebuttal_does_not_kill_supported():
     c = cluster(evidence=("GET /ftp/ 200 lists backup.bak",))
-    llm = Fake(prioritizer=ranking_out(item("c1", "yes", basis=["lists backup.bak"], proposed=0.75, impact=0.6)))
+    llm = Fake(prioritizer=score("yes", basis=["lists backup.bak"], proposed=0.75, impact=0.6))
     r = await prioritize([c], reb(), "conservative", llm=llm)
     assert r.items[0].judgment.support == "yes" and r.items[0].likelihood >= 0.60
 
@@ -284,24 +312,24 @@ async def test_speculative_rebuttal_does_not_kill_supported():
 @pytest.mark.anyio
 async def test_uncertainty_is_partial_not_no():
     c = cluster(evidence=("GET /assets/swagger.json 200",))
-    llm = Fake(prioritizer=ranking_out(item("c1", "partial", basis=["swagger.json"], proposed=0.45, impact=0.6)))
+    llm = Fake(prioritizer=score("partial", basis=["swagger.json"], proposed=0.45, impact=0.6))
     r = await prioritize([c], reb(), "conservative", llm=llm)
     assert r.items[0].judgment.support == "partial" and 0.30 <= r.items[0].likelihood < 0.60
 
 
 @pytest.mark.anyio
 async def test_partial_requires_both_sides():
-    llm = Fake(prioritizer=ranking_out(item("c1", "partial", basis=["vibes"], proposed=0.45, impact=0.6)))
+    llm = Fake(prioritizer=score("partial", basis=["vibes"], proposed=0.45, impact=0.6))
     r = await prioritize([cluster()], reb(), "conservative", llm=llm)
     assert r.items[0].judgment.support == "no" and r.items[0].likelihood <= 0.15
 
 
 @pytest.mark.anyio
 async def test_cross_persona_raises_likelihood():
-    it = item("c1", "yes", basis=["backup.bak"], proposed=0.7, impact=0.6)
-    r_solo = await prioritize([cluster(cross=False)], reb(), "conservative", llm=Fake(prioritizer=ranking_out(it)))
+    it = score("yes", basis=["backup.bak"], proposed=0.7, impact=0.6)
+    r_solo = await prioritize([cluster(cross=False)], reb(), "conservative", llm=Fake(prioritizer=it))
     r_conv = await prioritize([cluster(personas=("insider", "recon_maximalist"), cross=True)], reb(),
-                              "conservative", llm=Fake(prioritizer=ranking_out(it)))
+                              "conservative", llm=Fake(prioritizer=it))
     assert r_conv.items[0].likelihood > r_solo.items[0].likelihood
 
 
@@ -310,50 +338,82 @@ async def test_ranking_invariant_to_self_reported_confidence():
     """Perturb a finding's self-reported confidence through the real pipeline and get an identical
     ranking — confidence reaches neither clustering nor the prioritizer (Gate 2)."""
     co = clusters_out(("x", ["security_misconfiguration.recon_maximalist"], "security_misconfiguration"))
-    it = item("security_misconfiguration", "yes", basis=["backup.bak"], proposed=0.7, impact=0.6)
+    it = score("yes", basis=["backup.bak"], proposed=0.7, impact=0.6)
     r = reb(cid="security_misconfiguration")
     outs = []
     for conf in (0.05, 0.95):
         f = finding("security_misconfiguration", "recon_maximalist", confidence=conf,
                     evidence=("GET /ftp/ 200 backup.bak",))
         cl = await cluster_findings([f], llm=Fake(clusterer=co))
-        outs.append((await prioritize(cl, r, "conservative", llm=Fake(prioritizer=ranking_out(it)))).items[0].likelihood)
+        outs.append((await prioritize(cl, r, "conservative", llm=Fake(prioritizer=it))).items[0].likelihood)
     assert outs[0] == outs[1]
 
 
 def test_confidence_absent_from_prioritizer_inputs():
     """Gate 2 (direct): the finder's confidence value appears in none of the panel's prompt inputs."""
-    from bugginbaby.conference import _cluster_brief, _findings_brief, _priority_brief
+    from bugginbaby.conference import _cluster_brief, _findings_brief, _score_brief
     f = finding("injection", "insider", confidence=0.87654)
     c = cluster(cid="injection", evidence=("GET / 200 backup.bak",))
     assert "0.87654" not in _findings_brief([f])
     assert "0.87654" not in _cluster_brief(c)
-    assert "0.87654" not in _priority_brief([c], reb(cid="injection"), "conservative", None)
+    assert "0.87654" not in _score_brief(c, reb(cid="injection")[0], "conservative")
 
 
 @pytest.mark.anyio
 async def test_score_is_likelihood_times_impact():
-    llm = Fake(prioritizer=ranking_out(item("c1", "yes", basis=["backup.bak"], proposed=0.8, impact=0.5, learning=0.9)))
+    llm = Fake(prioritizer=score("yes", basis=["backup.bak"], proposed=0.8, impact=0.5, learning=0.9))
     r = await prioritize([cluster()], reb(), "conservative", llm=llm)
     assert abs(r.items[0].score - r.items[0].likelihood * r.items[0].impact) < 1e-9
 
 
 @pytest.mark.anyio
-async def test_ranking_ids_validated():
-    llm = Fake(prioritizer=ranking_out(item("ghost", "yes", basis=["backup.bak"], proposed=0.7)))
-    with pytest.raises(ValueError):
-        await prioritize([cluster()], reb(), "conservative", llm=llm)
+async def test_prioritizer_stamps_canonical_id_cannot_invent():
+    """Per-cluster decomposition: the prioritizer scores ONE cluster and emits NO cluster_id — WE stamp
+    the canonical id from the known cluster (like falsify). An unknown or duplicate cluster is therefore
+    STRUCTURALLY impossible (strictly stronger than the old _resolve_ids coverage check), and id drift is
+    moot (the model never names the cluster). _resolve_ids and its collision-safe tests stay intact."""
+    c = cluster(cid="security_misconfiguration", evidence=("GET /ftp/ 200 backup.bak",))
+    r = await prioritize([c], reb(cid="security_misconfiguration"), "conservative",
+                         llm=Fake(prioritizer=score("yes", basis=["backup.bak"], proposed=0.8, impact=0.6)))
+    assert [it.cluster_id for it in r.items] == ["security_misconfiguration"]   # canonical, stamped by us
 
 
 @pytest.mark.anyio
-async def test_prioritizer_id_drift_is_tolerated():
-    """Real 7B models rename cluster ids (case/format/prefix). A drifted id that still clearly
-    refers to the cluster resolves to the canonical id instead of failing the coverage check."""
-    c = cluster(cid="security_misconfiguration", evidence=("GET /ftp/ 200 backup.bak",))
-    llm = Fake(prioritizer=ranking_out(item("Security_Misconfiguration", "yes", basis=["backup.bak"],
-                                            proposed=0.8, impact=0.6)))
-    r = await prioritize([c], reb(cid="security_misconfiguration"), "conservative", llm=llm)
-    assert r.items[0].cluster_id == "security_misconfiguration"   # remapped to canonical
+async def test_prioritizer_decomposition_covers_9_clusters_no_duplicates():
+    """Robustness: the 9-cluster case that broke the old nested-list path now yields a clean ranking —
+    exactly one item per cluster, no duplicate, no missing (the per-cluster stamp makes it structural)."""
+    clusters = [cluster(cid=f"c{i}", vc="injection", evidence=("GET /x 200 backup.bak",)) for i in range(9)]
+    rebs = [Rebuttal(cluster_id=f"c{i}", strongest_counter="x", benign_explanations=["y"],
+                     assumptions_required=["z"], reasoning="r" * 20) for i in range(9)]
+    fake = Fake(prioritizer=lambda user: score("partial", basis=["backup.bak"], proposed=0.4, impact=0.5))
+    r = await prioritize(clusters, rebs, "conservative", llm=fake)
+    ids = [it.cluster_id for it in r.items]
+    assert sorted(ids) == sorted(f"c{i}" for i in range(9)) and len(ids) == len(set(ids)) == 9
+
+
+@pytest.mark.anyio
+async def test_prioritizer_decomposition_preserves_per_cluster_judgment():
+    """Equivalence: each cluster's verdict is _enforce_verdict + clamp_likelihood on its own score, exactly
+    as before — decomposition changed how scores are GATHERED, not how they're judged (downgrade-only intact)."""
+    hi = cluster(cid="hi", evidence=("GET /ftp/ 200 lists backup.bak",))
+    lo = cluster(cid="lo", evidence=("GET /api/users 200 public list",))
+    rebs = [Rebuttal(cluster_id=c, strongest_counter="x", benign_explanations=["y"],
+                     assumptions_required=["z"], reasoning="r" * 20) for c in ("hi", "lo")]
+    fake = Fake(prioritizer=per_cluster(hi=score("yes", basis=["lists backup.bak"], proposed=0.8, impact=0.6),
+                                        lo=score("no", basis=["public list"], proposed=0.9, impact=0.8)))
+    by = {it.cluster_id: it for it in (await prioritize([hi, lo], rebs, "conservative", llm=fake)).items}
+    assert by["hi"].judgment.support == "yes" and by["hi"].likelihood >= 0.60
+    assert by["lo"].judgment.support == "no" and by["lo"].likelihood <= 0.15   # floored; downgrade-only intact
+
+
+def test_score_schema_rejects_out_of_range_float():
+    """Safeguard bite: an out-of-range likelihood/impact still fails validation (→ correction-retry); the
+    decision floats keep their [0,1] bounds on the new per-cluster schema."""
+    from bugginbaby.conference import _ScoreOut
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        _ScoreOut.model_validate_json('{"support":"yes","basis":["e"],"proposed_likelihood":1.5,'
+                                      '"impact":0.5,"learning_value":0.3}')
 
 
 @pytest.mark.anyio
@@ -420,10 +480,10 @@ def two_rebuttals():
                      assumptions_required=["z"], reasoning="r" * 20) for c in ("c1", "c2")]
 
 
-def favor(cid):  # a ranking that scores `cid` highest
+def favor(cid):  # scores `cid` highest; cluster-aware so each per-cluster call gets the right score
     other = "c2" if cid == "c1" else "c1"
-    return ranking_out(item(cid, "yes", basis=["backup.bak"], proposed=0.9, impact=0.9),
-                       item(other, "yes", basis=["backup.bak"], proposed=0.5, impact=0.4))
+    return per_cluster(**{cid: score("yes", basis=["backup.bak"], proposed=0.9, impact=0.9),
+                          other: score("yes", basis=["backup.bak"], proposed=0.5, impact=0.4)})
 
 
 @pytest.mark.anyio
@@ -453,30 +513,14 @@ async def test_transcript_is_append_only_and_ordered():
 @pytest.mark.anyio
 async def test_oscillation_hits_cap_then_lead():
     # rankings flip every round: round1 favors c1, round2 favors c2, ... -> never 2 in a row equal
-    seq = [favor("c1"), favor("c1"), favor("c2"), favor("c2"),
-           favor("c1"), favor("c1"), favor("c2"), favor("c2")]
-    llm = Fake(prioritizer=seq, lead=favor("c1"))
+    llm = Fake(prioritizer=flip_rounds("c1", "c2"), lead=favor("c1"))
     top, how, tr = await deliberate(two_clusters(), two_rebuttals(), fast_cfg(round_cap=4), llm=llm, record=Rec())
     assert how == "lead"
 
 
-@pytest.mark.anyio
-async def test_round_rejects_bogus_ids():
-    llm = Fake(prioritizer=ranking_out(item("ghost", "yes", basis=["backup.bak"], proposed=0.7)))
-    with pytest.raises(ValueError):
-        await deliberate(two_clusters(), two_rebuttals(), fast_cfg(), llm=llm, record=Rec())
-
-
-def test_priority_brief_omits_shared_aggregate_top():
-    """L3: the brief must NOT feed every prioritizer the previous round's shared aggregate leader —
-    that anchors the whole panel to one running top (groupthink). The transcript is still threaded
-    through for the learning record, but its aggregate top must not reappear in the judgment prompt."""
-    from bugginbaby.conference import _priority_brief, Transcript
-    tr = Transcript()
-    tr.record_round_top(["sqli_leader", "idor_follower"])
-    brief = _priority_brief([], [], "conservative", tr)
-    assert "aggregate top" not in brief.lower()
-    assert "sqli_leader" not in brief
+# (test_round_rejects_bogus_ids and test_priority_brief_omits_shared_aggregate_top removed: the per-cluster
+#  path stamps the id (a bogus id is structurally impossible) and has no shared brief (L3 anchoring is moot).
+#  _resolve_ids and its collision-safe tests remain for the resolver itself.)
 
 
 @pytest.mark.anyio
@@ -486,21 +530,18 @@ async def test_deliberate_trivial_and_empty():
     one = [cluster(cid="c1", evidence=EV)]
     one_reb = [Rebuttal(cluster_id="c1", strongest_counter="x", benign_explanations=["y"],
                         assumptions_required=["z"], reasoning="r" * 20)]
-    llm = Fake(prioritizer=ranking_out(item("c1", "yes", basis=["backup.bak"], proposed=0.8, impact=0.6)))
+    llm = Fake(prioritizer=score("yes", basis=["backup.bak"], proposed=0.8, impact=0.6))
     top, how, _tr = await deliberate(one, one_reb, fast_cfg(), llm=llm, record=Rec())
     assert top == ["c1"] and how == "consensus"
 
 
 @pytest.mark.anyio
-async def test_deliberate_single_cluster_overcoverage_completes():
-    """HEADLINE bug: a lone cluster whose prioritizer emits one item PER MEMBER FINDING (over-coverage,
-    what real 7B models do) must still COMPLETE with that cluster ranked #1 — not crash in _resolve_ids
-    nor hang. The trivial-consensus shortcut must survive over-coverage."""
+async def test_deliberate_single_cluster_completes():
+    """A lone cluster completes cleanly: the per-cluster path scores it once (one flat call, id stamped) —
+    over-coverage / duplicate items that broke the old nested-list path are now structurally impossible."""
     one = [cluster(cid="c1", evidence=EV)]
-    over = ranking_out(item("c1", "yes", basis=["backup.bak"], proposed=0.8, impact=0.6),
-                       item("c1", "yes", basis=["backup.bak"], proposed=0.7, impact=0.5),
-                       item("c1", "yes", basis=["backup.bak"], proposed=0.6, impact=0.4))
-    top, how, _tr = await deliberate(one, reb("c1"), fast_cfg(), llm=Fake(prioritizer=over), record=Rec())
+    llm = Fake(prioritizer=score("yes", basis=["backup.bak"], proposed=0.8, impact=0.6))
+    top, how, _tr = await deliberate(one, reb("c1"), fast_cfg(), llm=llm, record=Rec())
     assert top == ["c1"] and how == "consensus"
 
 
@@ -511,8 +552,8 @@ async def test_falsified_claim_ranks_below_supported():
     idor = cluster(cid="idor", evidence=("GET /api/users 200 public list",), vc="broken_access_control")
     rebs = [Rebuttal(cluster_id=c, strongest_counter="x", benign_explanations=["y"],
                      assumptions_required=["z"], reasoning="r" * 20) for c in ("ftp", "idor")]
-    ranking = ranking_out(item("ftp", "yes", basis=["lists backup.bak"], proposed=0.8, impact=0.6),
-                          item("idor", "no", basis=["public list"], proposed=0.85, impact=0.8))
+    ranking = per_cluster(ftp=score("yes", basis=["lists backup.bak"], proposed=0.8, impact=0.6),
+                          idor=score("no", basis=["public list"], proposed=0.85, impact=0.8))
     top, how, _tr = await deliberate([ftp, idor], rebs, fast_cfg(), llm=Fake(prioritizer=ranking), record=Rec())
     assert top[0] == "ftp" and top.index("ftp") < top.index("idor")
 
@@ -589,8 +630,8 @@ def full_llm(**over):
         clusterer=clusters_out(("x1", ["injection.insider"], "injection"),
                                ("x2", ["ssrf.recon_maximalist"], "ssrf")),
         falsifier=rebuttal_out(),
-        prioritizer=ranking_out(item("injection", "yes", basis=["backup.bak"], proposed=0.8, impact=0.6),
-                                item("ssrf", "partial", basis=["config.php"], proposed=0.4, impact=0.5)),
+        prioritizer=per_cluster(injection=score("yes", basis=["backup.bak"], proposed=0.8, impact=0.6),
+                                ssrf=score("partial", basis=["config.php"], proposed=0.4, impact=0.5)),
         planner=plan_out())
     base.update(over)
     return Fake(**base)
@@ -598,8 +639,8 @@ def full_llm(**over):
 
 def favor_ij(hi):
     lo = "ssrf" if hi == "injection" else "injection"
-    return ranking_out(item(hi, "yes", basis=["backup.bak"], proposed=0.9, impact=0.9),
-                       item(lo, "yes", basis=["backup.bak"], proposed=0.5, impact=0.4))
+    return per_cluster(**{hi: score("yes", basis=["backup.bak"], proposed=0.9, impact=0.9),
+                          lo: score("yes", basis=["backup.bak"], proposed=0.5, impact=0.4)})
 
 
 async def seed_two(store):
@@ -636,9 +677,7 @@ async def test_confer_records_consensus_vs_lead(store):
 
     run2 = await seed(store, report("injection", "insider", observed_evidence=["GET /x 200 backup.bak"]),
                       report("ssrf", "recon_maximalist", observed_evidence=["GET /y 200 backup.bak"]))
-    osc = [favor_ij("injection"), favor_ij("injection"), favor_ij("ssrf"), favor_ij("ssrf"),
-           favor_ij("injection"), favor_ij("injection"), favor_ij("ssrf"), favor_ij("ssrf")]
-    llm = full_llm(prioritizer=osc, lead=favor_ij("injection"))
+    llm = full_llm(prioritizer=flip_rounds("injection", "ssrf"), lead=favor_ij("injection"))
     await run_conference(run2, store=store, cfg=fast_cfg(round_cap=4), llm=llm)
     assert "lead_decided" in [e["kind"] for e in await store.events(run2)]
 
@@ -646,7 +685,7 @@ async def test_confer_records_consensus_vs_lead(store):
 def _weak_llm():
     return Fake(clusterer=clusters_out(("x1", ["injection.insider"], "injection")),
                 falsifier=rebuttal_out(),
-                prioritizer=ranking_out(item("injection", "no", basis=["unrelated"], proposed=0.9, impact=0.8)),
+                prioritizer=score("no", basis=["unrelated"], proposed=0.9, impact=0.8),
                 planner=plan_out())
 
 

@@ -296,13 +296,12 @@ PLANNER_SYSTEM = (
 
 def _priority_system(leaning: str) -> str:
     return (
-        f"You are a Prioritizer on a web-security review panel (leaning: {leaning}). For EACH "
-        "cluster, first judge whether the observed evidence SUPPORTS the claim: 'yes', 'no', or "
-        "'partial', and answer the Falsifier's rebuttal. Cite the specific observed evidence your "
-        "judgment rests on in 'basis' (quote the evidence lines) — a 'yes' with no cited evidence "
-        "is not a 'yes'. Convergence between personas is NOT evidence; only the observation is. "
-        "Give what_would_make_it_real (the missing test), then propose a likelihood and an impact "
-        "in [0,1] and a separate learning_value. Rank EXACTLY the given clusters, each once. "
+        f"You are a Prioritizer on a web-security review panel (leaning: {leaning}). For THIS cluster, "
+        "judge whether the observed evidence SUPPORTS the claim: 'yes', 'no', or 'partial', and answer "
+        "the Falsifier's rebuttal. Cite the specific observed evidence your judgment rests on in 'basis' "
+        "(quote the evidence lines) — a 'yes' with no cited evidence is not a 'yes'. Convergence between "
+        "personas is NOT evidence; only the observation is. Give what_would_make_it_real (the missing "
+        "test), then propose a likelihood and an impact in [0,1] and a separate learning_value. "
         + _COMMON_RULES)
 
 
@@ -343,9 +342,18 @@ class _ItemOut(BaseModel):
     reasoning: str = ""
 
 
-class _RankingOut(BaseModel):
-    items: list[_ItemOut]
-    leaning: str = ""
+class _ScoreOut(BaseModel):
+    """One prioritizer's judgment of a SINGLE cluster — the _ItemOut fields MINUS cluster_id. WE stamp the
+    id from the known cluster (like falsify()), so an unknown or duplicate cluster can never be invented;
+    no list and no distinct-enumeration, which is the one thing a 3B in json-mode could not do reliably.
+    Decision fields (support, basis, the floats) stay required; descriptive fields default to empty."""
+    support: Support
+    basis: list[str]
+    proposed_likelihood: float = Field(ge=0, le=1)
+    impact: float = Field(ge=0, le=1)
+    learning_value: float = Field(ge=0, le=1)
+    rebuttal_answer: str = ""
+    what_would_make_it_real: str = ""
     reasoning: str = ""
 
 
@@ -373,20 +381,14 @@ def _cluster_brief(c: Cluster) -> str:
             f"Hypothesis: {c.hypothesis}\nObserved evidence:\n" + "\n".join(f"- {e}" for e in c.evidence))
 
 
-def _priority_brief(clusters: list[Cluster], rebuttals: list[Rebuttal], leaning: str,
-                    transcript: "Transcript | None") -> str:
-    reb = {r.cluster_id: r for r in rebuttals}
-    out = [f"Leaning: {leaning}. Judge the evidence for each cluster and rank them.\n"]
-    for c in clusters:
-        out.append(_cluster_brief(c))
-        r = reb.get(c.cluster_id)
-        if r:
-            out.append(f"Falsifier rebuttal: {r.strongest_counter} | benign: {'; '.join(r.benign_explanations)} | "
-                       f"needs-but-unshown: {'; '.join(r.assumptions_required)}")
-        out.append("")
-    # L3: deliberately NOT fed back — a shared prior-round aggregate top anchors every prioritizer to
-    # one running leader (groupthink). The transcript is still threaded through for the learning record;
-    # each prioritizer judges the evidence fresh. (param kept so the signature can carry own-ranking later.)
+def _score_brief(cluster: Cluster, rebuttal: "Rebuttal | None", leaning: str) -> str:
+    # ONE cluster per call (the prioritizer scores each cluster independently; scores are per-cluster
+    # ABSOLUTE values, so nothing comparative is lost vs. ranking them together). No shared prior-round
+    # feedback exists, so the L3 anchoring/groupthink concern is structurally eliminated.
+    out = [f"Leaning: {leaning}. Judge the evidence for THIS cluster.\n", _cluster_brief(cluster)]
+    if rebuttal:
+        out.append(f"Falsifier rebuttal: {rebuttal.strongest_counter} | benign: {'; '.join(rebuttal.benign_explanations)} | "
+                   f"needs-but-unshown: {'; '.join(rebuttal.assumptions_required)}")
     return "\n".join(out)
 
 
@@ -463,18 +465,18 @@ def _build_item(io: _ItemOut, cluster: Cluster) -> RankedItem:
 
 
 async def _rank(clusters, rebuttals, leaning, role, llm, transcript) -> Ranking:
-    by_id = {c.cluster_id: c for c in clusters}
-    ids = set(by_id)
-    system, user = _priority_system(leaning), _priority_brief(clusters, rebuttals, leaning, transcript)
-    for attempt in (1, 2):   # resolve id-coverage (drift-tolerant); one retry, then raise
-        out = await _ask(llm, role, system, user if attempt == 1 else
-                         user + f"\n\nRank EXACTLY these clusters by their ids, each once: {', '.join(sorted(ids))}.",
-                         _RankingOut)
-        resolved = _resolve_ids(out.items, ids)
-        if resolved:
-            items = [_build_item(io, by_id[cid]) for cid, io in resolved.items()]
-            return Ranking(items=items, leaning=out.leaning, reasoning=out.reasoning)
-    raise ValueError(f"prioritizer ranked {[io.cluster_id for io in out.items]}, expected {sorted(ids)}")
+    # Score ONE cluster per call and STAMP the id from the known cluster (like falsify): a single flat
+    # object a 3B can reliably produce, with no list and no distinct-enumeration -> an unknown or duplicate
+    # cluster is structurally impossible (strictly stricter than the old _resolve_ids step). The ranking is
+    # the Python sort over these per-cluster ABSOLUTE scores; how scores COMBINE (_merge) and are judged
+    # (clamp_likelihood / adjudicate / _enforce_verdict / downgrade-only) is UNCHANGED.
+    reb = {r.cluster_id: r for r in rebuttals}
+    system = _priority_system(leaning)
+    items = []
+    for c in clusters:
+        out = await _ask(llm, role, system, _score_brief(c, reb.get(c.cluster_id), leaning), _ScoreOut)
+        items.append(_build_item(_ItemOut(cluster_id=c.cluster_id, **out.model_dump()), c))
+    return Ranking(items=items, leaning=leaning, reasoning="per-cluster scored")
 
 
 async def prioritize(clusters, rebuttals, leaning, *, llm=complete, transcript=None) -> Ranking:

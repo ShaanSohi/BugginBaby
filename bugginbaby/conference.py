@@ -351,7 +351,10 @@ class _ScoreOut(BaseModel):
     basis: list[str]
     proposed_likelihood: float = Field(ge=0, le=1)
     impact: float = Field(ge=0, le=1)
-    learning_value: float = Field(ge=0, le=1)
+    # learning_value is a SEPARATE UI tag (never part of the priority/score), and the rest are free-text —
+    # all optional so a 3B omitting them does not drop a valid judgment. support/basis/the two score floats
+    # (proposed_likelihood, impact) above stay REQUIRED.
+    learning_value: float = Field(default=0.0, ge=0, le=1)
     rebuttal_answer: str = ""
     what_would_make_it_real: str = ""
     reasoning: str = ""

@@ -259,14 +259,14 @@ async def test_falsify_degrades_to_maximal_doubt_on_llmerror_not_crash():
 
 
 def test_score_schema_tolerates_missing_descriptive_fields():
-    """A 3B judge in json-mode sometimes omits free-text fields (reasoning, rebuttal_answer,
-    what_would_make_it_real). Those are descriptive — their absence must NOT drop an otherwise-valid
-    per-cluster judgment. The load-bearing decision fields (support, basis, the floats) stay REQUIRED."""
+    """A 3B judge in json-mode sometimes omits the free-text fields and learning_value (explicitly a
+    separate UI tag, never part of the priority). Those are not load-bearing — their absence must NOT drop
+    an otherwise-valid per-cluster judgment. The fields that drive the score (support, basis,
+    proposed_likelihood, impact) stay REQUIRED."""
     from bugginbaby.conference import _ScoreOut
-    s = _ScoreOut.model_validate_json('{"support":"no","basis":["e"],'
-                                      '"proposed_likelihood":0.1,"impact":0.5,"learning_value":0.3}')
+    s = _ScoreOut.model_validate_json('{"support":"no","basis":["e"],"proposed_likelihood":0.1,"impact":0.5}')
     assert s.support == "no" and s.basis == ["e"]
-    assert s.reasoning == "" and s.rebuttal_answer == "" and s.what_would_make_it_real == ""
+    assert s.learning_value == 0.0 and s.reasoning == "" and s.what_would_make_it_real == ""
 
 
 def test_score_schema_still_requires_decision_fields():

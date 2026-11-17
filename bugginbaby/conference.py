@@ -22,7 +22,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-from bugginbaby.llm import complete
+from bugginbaby.llm import LLMError, complete
 from bugginbaby.store import Store
 
 CONFERENCE_YAML = Path(__file__).resolve().parent.parent / "config" / "conference.yaml"
@@ -330,19 +330,23 @@ class _RebuttalOut(BaseModel):
 class _ItemOut(BaseModel):
     cluster_id: str
     support: Support
-    rebuttal_answer: str
-    what_would_make_it_real: str
     basis: list[str]
     proposed_likelihood: float = Field(ge=0, le=1)
     impact: float = Field(ge=0, le=1)
     learning_value: float = Field(ge=0, le=1)
-    reasoning: str
+    # Descriptive / fail-closed-on-absence fields are OPTIONAL so a 3B judge omitting free-text in
+    # json-mode does not drop an otherwise-valid judgment (meaning unchanged). An empty
+    # what_would_make_it_real safely downgrades a 'partial' to 'no' via _enforce_verdict; the decision
+    # fields above (cluster_id, support, basis, the floats) stay REQUIRED.
+    rebuttal_answer: str = ""
+    what_would_make_it_real: str = ""
+    reasoning: str = ""
 
 
 class _RankingOut(BaseModel):
     items: list[_ItemOut]
-    leaning: str
-    reasoning: str
+    leaning: str = ""
+    reasoning: str = ""
 
 
 class _PlanOut(BaseModel):
@@ -431,8 +435,20 @@ async def cluster_findings(findings: list[Finding], *, llm=complete) -> list[Clu
 async def falsify(clusters: list[Cluster], *, llm=complete) -> list[Rebuttal]:
     rebuttals = []
     for c in clusters:
-        out = await _ask(llm, "falsifier", FALSIFIER_SYSTEM, _cluster_brief(c), _RebuttalOut)
-        rebuttals.append(Rebuttal(cluster_id=c.cluster_id, **out.model_dump()))  # we stamp the id, not the model
+        try:
+            out = await _ask(llm, "falsifier", FALSIFIER_SYSTEM, _cluster_brief(c), _RebuttalOut)
+            rebuttals.append(Rebuttal(cluster_id=c.cluster_id, **out.model_dump()))  # we stamp the id, not the model
+        except LLMError:
+            # Fail-closed (Task 3): the skepticism check could not run for this cluster. Rather than crash
+            # the whole conference, stand in the STRONGEST possible doubt so the panel cannot wave an
+            # UN-SCRUTINISED claim through on the confident path. (A guaranteed weak-pile/held route that
+            # forces the score down needs cross-cutting plumbing — flagged for a separate reviewed change.)
+            rebuttals.append(Rebuttal(
+                cluster_id=c.cluster_id,
+                strongest_counter="The falsifier could not run for this cluster; the claim is UNSCRUTINISED and must not be trusted.",
+                benign_explanations=["The observation may be entirely benign — no skeptical check was completed."],
+                assumptions_required=["Every assumption the claim needs is UNVERIFIED (the falsifier did not run)."],
+                reasoning="Falsifier unavailable (LLMError); standing in maximal doubt so an unscrutinised claim is not confirmed."))
     return rebuttals
 
 

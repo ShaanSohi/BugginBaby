@@ -87,3 +87,88 @@ def test_queue_wait_unknown_when_server_time_unknown():
 def test_queue_wait_never_negative():
     _, stats = complete("ideator", "s", "u", Out, adapters={"ollama": FakeAdapter(GOOD, server_ms=10_000.0)})
     assert stats.queue_ms == 0.0
+
+
+# --- robustness net: nothing can wedge the pipeline (2026-11-17) ------------------
+
+from bugginbaby import llm  # noqa: E402
+
+
+def test_hanging_adapter_times_out_not_blocks(monkeypatch):
+    """A hanging adapter must NOT block complete() indefinitely — it is timed out (bounded) and,
+    if every attempt hangs, raises LLMError rather than wedging forever."""
+    monkeypatch.setenv("OLLAMA_CALL_TIMEOUT", "1")
+    fake = FakeAdapter(GOOD, GOOD, sleep_s=12)       # every call sleeps far past the timeout bound
+    t0 = time.perf_counter()
+    with pytest.raises(LLMError):
+        complete("ideator", "s", "u", Out, adapters={"ollama": fake})
+    assert time.perf_counter() - t0 < 12            # returned on the timeouts, did not wait out a single sleep
+
+
+def test_timeout_then_recovers_on_retry(monkeypatch):
+    """A first call that hangs past the timeout is recovered by the retry (the net)."""
+    monkeypatch.setenv("OLLAMA_CALL_TIMEOUT", "1")
+    n = {"c": 0}
+
+    def adapter(spec, messages, json_schema):
+        n["c"] += 1
+        if n["c"] == 1:
+            time.sleep(12)                           # first call hangs far past the timeout -> timed out
+        return GOOD, 1, 1, 5.0
+
+    out, stats = complete("ideator", "s", "u", Out, adapters={"ollama": adapter})
+    assert out.confidence == 0.7 and stats.attempts == 2
+
+
+class _FakeResp:
+    def __init__(self, content):
+        self.message = type("M", (), {"content": content})()
+        self.prompt_eval_count = 3
+        self.eval_count = 7
+        self.total_duration = 1_000_000
+
+
+def test_ollama_adapter_uses_json_mode_schema_in_prompt_and_caps_length(monkeypatch):
+    """The fix: the real adapter constrains only to valid JSON (format='json'), injects the schema into
+    the prompt so the model knows the fields, and caps generation length so no call can run away."""
+    seen = {}
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            seen["client_kw"] = k
+        def chat(self, **kw):
+            seen["chat"] = kw
+            return _FakeResp(GOOD)
+
+    monkeypatch.setattr(llm.ollama, "Client", FakeClient)
+    msgs = [{"role": "system", "content": "SYSTEM"}, {"role": "user", "content": "USER"}]
+    content, p, c, server = llm.ollama_adapter(model_for("falsifier"), msgs, Out.model_json_schema())
+    assert content == GOOD
+    assert seen["chat"]["format"] == "json"                      # JSON-syntax grammar only, not the full schema
+    assert "num_predict" in seen["chat"]["options"]              # generation length capped
+    assert "confidence" in seen["chat"]["messages"][0]["content"]  # schema injected into the system prompt
+    assert seen["chat"]["messages"][1] == {"role": "user", "content": "USER"}  # user message unchanged
+
+
+def test_ollama_adapter_unconstrained_retry_on_timeout(monkeypatch):
+    """The net inside the adapter: if the json-mode call times out, retry ONCE unconstrained (format
+    omitted) so a pathological grammar can never wedge it. (After the fix this essentially never fires.)"""
+    formats = []
+
+    class ReadTimeout(Exception):
+        pass
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+        def chat(self, **kw):
+            formats.append(kw.get("format"))
+            if len(formats) == 1:
+                raise ReadTimeout("read timed out")
+            return _FakeResp(GOOD)
+
+    monkeypatch.setattr(llm.ollama, "Client", FakeClient)
+    msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+    content, *_ = llm.ollama_adapter(model_for("falsifier"), msgs, Out.model_json_schema())
+    assert content == GOOD
+    assert formats == ["json", None]                   # json-mode first, then one unconstrained retry

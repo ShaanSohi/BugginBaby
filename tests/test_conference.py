@@ -228,6 +228,27 @@ async def test_falsify_degrades_to_maximal_doubt_on_llmerror_not_crash():
     assert "could not run" in counter or "unscrutinised" in counter or "unscrutinized" in counter
 
 
+def test_ranking_schema_tolerates_missing_descriptive_fields():
+    """A 3B judge in json-mode sometimes omits free-text fields (reasoning, rebuttal_answer, leaning).
+    Those are descriptive — their absence must NOT drop an otherwise-valid ranking. The load-bearing
+    decision fields (cluster_id, support, basis, the floats) stay REQUIRED. (Meaning unchanged.)"""
+    from bugginbaby.conference import _RankingOut
+    payload = ('{"items":[{"cluster_id":"c1","support":"no","basis":["e"],'
+               '"proposed_likelihood":0.1,"impact":0.5,"learning_value":0.3}]}')
+    r = _RankingOut.model_validate_json(payload)
+    assert r.items[0].cluster_id == "c1" and r.items[0].support == "no"
+    assert r.items[0].reasoning == "" and r.items[0].rebuttal_answer == "" and r.leaning == ""
+
+
+def test_ranking_schema_still_requires_decision_fields():
+    """Fail-closed: a load-bearing field (support) missing still fails validation (→ correction-retry)."""
+    from bugginbaby.conference import _RankingOut
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        _RankingOut.model_validate_json('{"items":[{"cluster_id":"c1","basis":["e"],'
+                                        '"proposed_likelihood":0.1,"impact":0.5,"learning_value":0.3}]}')
+
+
 # --- prioritizer: the safety behaviors ------------------------------------------
 
 @pytest.mark.anyio

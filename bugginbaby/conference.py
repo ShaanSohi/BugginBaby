@@ -330,19 +330,23 @@ class _RebuttalOut(BaseModel):
 class _ItemOut(BaseModel):
     cluster_id: str
     support: Support
-    rebuttal_answer: str
-    what_would_make_it_real: str
     basis: list[str]
     proposed_likelihood: float = Field(ge=0, le=1)
     impact: float = Field(ge=0, le=1)
     learning_value: float = Field(ge=0, le=1)
-    reasoning: str
+    # Descriptive / fail-closed-on-absence fields are OPTIONAL so a 3B judge omitting free-text in
+    # json-mode does not drop an otherwise-valid judgment (meaning unchanged). An empty
+    # what_would_make_it_real safely downgrades a 'partial' to 'no' via _enforce_verdict; the decision
+    # fields above (cluster_id, support, basis, the floats) stay REQUIRED.
+    rebuttal_answer: str = ""
+    what_would_make_it_real: str = ""
+    reasoning: str = ""
 
 
 class _RankingOut(BaseModel):
     items: list[_ItemOut]
-    leaning: str
-    reasoning: str
+    leaning: str = ""
+    reasoning: str = ""
 
 
 class _PlanOut(BaseModel):

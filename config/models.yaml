@@ -1,10 +1,21 @@
 # Role -> model. The ONLY place model names live (DESIGN §3 swap seam).
 # Swapping a role's model is a one-line edit here; roles can mix models freely.
-ideator:     {backend: ollama, model: "qwen2.5-coder:7b", params: {temperature: 0.2}}
-clusterer:   {backend: ollama, model: "qwen2.5-coder:7b", params: {temperature: 0.2}}
-falsifier:   {backend: ollama, model: "llama3.1:8b",      params: {temperature: 0.2}}
-prioritizer: {backend: ollama, model: "llama3.1:8b",      params: {temperature: 0.2}}
-planner:     {backend: ollama, model: "llama3.1:8b",      params: {temperature: 0.2}}
-lead:        {backend: ollama, model: "llama3.1:8b",      params: {temperature: 0.2}}
-attack_pair:     {backend: ollama, model: "qwen2.5-coder:7b", params: {temperature: 0.2}}  # the attack-pair driver (M5)
-attack_reviewer: {backend: ollama, model: "llama3.1:8b",      params: {temperature: 0.2}}  # the attack-pair reviewer (M5)
+#
+# 2026-11-16 model rework for the 4 GB RTX 3050: the 7B/8B models spilled to CPU (~14-17 tok/s;
+# under conference load ~3 tok/s -> deliberation timed out). The qwen 3B pair fits 100% on GPU at
+# ~4k ctx (measured ~54 tok/s) -> ~3.5x the spilled 7B/8B, ~18x the ~3 tok/s loaded baseline.
+# (llama3.2:3b spills at 4k ctx -> rejected.) Split: GENERATORS (ideator, clusterer, attack driver)
+# -> coder-tuned 3B for structured output; JUDGES (falsifier, prioritizer, planner, lead, reviewer)
+# -> instruct 3B for evidence judgment. Churn under OLLAMA_MAX_LOADED_MODELS=1: recon all-coder
+# (0 reloads); confer coder(clusterer)->instruct (1 reload); the attack pair alternates driver/
+# reviewer -> a reload per step (future: one shared 3B or MAX_LOADED tuning if attack churn bites).
+# Safeguards are model-agnostic: a smaller judge only PROPOSES; clamp / grounding / adjudicate still
+# enforce conservatism — this is speed/quality tuning, never a safety change.
+ideator:     {backend: ollama, model: "qwen2.5-coder:3b", params: {temperature: 0.2}}  # generator: recon hypotheses + structured finding
+clusterer:   {backend: ollama, model: "qwen2.5-coder:3b", params: {temperature: 0.2}}  # generator: structured cluster grouping
+falsifier:   {backend: ollama, model: "qwen2.5:3b",       params: {temperature: 0.2}}  # judge: devil's-advocate rebuttal
+prioritizer: {backend: ollama, model: "qwen2.5:3b",       params: {temperature: 0.2}}  # judge: evidence-support ranking
+planner:     {backend: ollama, model: "qwen2.5:3b",       params: {temperature: 0.2}}  # judge: test-plan reasoning
+lead:        {backend: ollama, model: "qwen2.5:3b",       params: {temperature: 0.2}}  # judge: tie-break decision
+attack_pair:     {backend: ollama, model: "qwen2.5-coder:3b", params: {temperature: 0.2}}  # generator: the attack-pair driver (M5)
+attack_reviewer: {backend: ollama, model: "qwen2.5:3b",       params: {temperature: 0.2}}  # judge: the attack-pair reviewer (M5)

@@ -223,6 +223,17 @@ def _resolve_ids(items: list, ids: set[str]) -> dict | None:
     7B models rename ids (e.g. '1' -> 'id_1'). Normalized-exact first, then a unique token-overlap
     fallback; spurious extra items are ignored. Returns {canonical_id: item} iff every cluster is
     covered exactly once, else None (the round is rejected and retried)."""
+    if len(ids) == 1:
+        # A lone cluster: the ranking is trivially that one cluster. Real models emit one item PER MEMBER
+        # finding (over-coverage) — unambiguous here, since there is no sibling that could have been omitted
+        # instead. Take the first item that references the cluster (norm-exact or token-overlap drift) and
+        # ignore the rest; fail CLOSED (None) if nothing references it. Never force-maps an unrelated item.
+        only = next(iter(ids))
+        onorm, otoks = _norm(only), _tokens(only)
+        for io in items:
+            if _norm(io.cluster_id) == onorm or (_tokens(io.cluster_id) & otoks):
+                return {only: io}
+        return None
     canon: dict[str, list[str]] = {}
     for cid in ids:
         canon.setdefault(_norm(cid), []).append(cid)  # a list, so a normalized collision is visible, not silently dropped

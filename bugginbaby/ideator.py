@@ -45,6 +45,14 @@ class Hypothesis(BaseModel):
     suggested_test: str = Field(min_length=10, description="How a separate executor could confirm it.")
     confidence: float = Field(description="Self-reported; DISPLAY-ONLY, never aggregated into judgment.")
 
+    @field_validator("observed_evidence", mode="before")
+    @classmethod
+    def _cap_evidence(cls, v):
+        # json-mode has no grammar cap, so a 3B over-enumerates. max_length=10 keeps 'maxItems: 10' in the
+        # schema-in-prompt (nudging compactness so the model leaves budget for the other fields), and this
+        # BEFORE-validator truncates to 10 so any finding that parses is KEPT, never dropped over the cap.
+        return v[:10] if isinstance(v, list) else v
+
     @field_validator("confidence")
     @classmethod
     def _clamp_confidence(cls, v: float) -> float:

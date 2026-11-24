@@ -60,7 +60,9 @@ class FieldExecutor:
     deliberate, separately-reviewed change to THIS shape, not a quiet edit the gate would miss.
     """
 
-    async def execute(self, run_id: str, plan: Plan, ranked_item: RankedItem, *, store) -> ExecutionResult:
+    async def execute(self, run_id: str, plan: Plan, ranked_item: RankedItem, *, store, **_) -> ExecutionResult:
+        # `**_` tolerates the ranked-plan wrapper's shared-budget hint (max_requests) without acting on
+        # it — the field stub never dials, so a budget is moot; it still just reports a terminal refusal.
         return ExecutionResult(
             run_id=run_id,
             cluster_id=getattr(ranked_item, "cluster_id", None) or getattr(plan, "cluster_id", "") or "",

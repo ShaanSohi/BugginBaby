@@ -56,7 +56,7 @@ class _FakeExecutor:
     def __init__(self, outcome):
         self.outcome, self.calls = outcome, []
 
-    async def execute(self, run_id, plan, ranked_item, *, store):
+    async def execute(self, run_id, plan, ranked_item, *, store, max_requests=40, **kw):
         self.calls.append((run_id, plan.cluster_id, ranked_item.cluster_id))
         return ExecutionResult(run_id=run_id, cluster_id=ranked_item.cluster_id, outcome=self.outcome,
                                impact_grade="HIGH", success_signal=plan.success_signal, evidence=[],
@@ -94,19 +94,20 @@ def test_planner_prompt_requests_a_checkable_signal():
 
 # --------------------------- the attack CLI exit codes -----------------------------
 
-@pytest.mark.parametrize("outcome, code", [
-    ("confirmed", 0),
-    ("refuted", 1),
-    ("inconclusive", 1),
-    ("refused", 1),
+@pytest.mark.parametrize("outcome, code, attacked", [
+    ("confirmed", 0, ["sqli"]),              # a confirmed on the top cluster STOPS the ranked walk
+    ("refuted", 1, ["sqli", "xss"]),         # not confirmed -> walk down the ranked, attack-worthy plans
+    ("inconclusive", 1, ["sqli", "xss"]),
+    ("refused", 1, ["sqli", "xss"]),
 ])
-def test_attack_cli_exit_codes(monkeypatch, outcome, code):
+def test_attack_cli_exit_codes(monkeypatch, outcome, code, attacked):
     executor = _FakeExecutor(outcome)
     _install(monkeypatch, events=[{"kind": "conference_finished"}], reports=[_conference_report()],
              executor=executor)
     assert cli.main(["attack", RUN]) == code
-    # the executor ran on the TOP-ranked cluster's plan (sqli outranks xss), via select_executor
-    assert executor.calls == [(RUN, "sqli", "sqli")]
+    # Task 3: attack the attack-worthy plans in ranked order (sqli outranks xss), stopping at the first
+    # confirmed; a non-confirmed top cluster no longer ends the attack.
+    assert [plan_cid for _, plan_cid, _ in executor.calls] == attacked
 
 
 def test_attack_unknown_run_exits_2(monkeypatch):

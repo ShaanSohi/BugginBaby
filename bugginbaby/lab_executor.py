@@ -72,23 +72,30 @@ class _ReviewVerdict(BaseModel):
 
 
 _DRIVER_SYSTEM = (
-    "You are the DRIVER of a bounded attack pair testing ONE web target in a sealed lab. Propose the "
-    "NEXT single HTTP request that best advances toward demonstrating the planned vulnerability's REAL "
-    "impact — the actual extent of access (reaching sensitive data, an admin function, or a genuinely "
-    "protected resource), not merely that a request returned 200. Give method, a path RELATIVE to the "
-    "target (e.g. /rest/admin), any headers and body, and a short rationale. You may reach ONLY this "
-    "one target; never propose another host or IP. Escalate within the target as needed (log in, tamper, "
-    "confirm), but do NOT ransack: set done=true once impact is demonstrated or no further progress is "
-    "possible.")
+    "You are the DRIVER of a bounded attack pair testing ONE web target in a sealed lab. You are given "
+    "RECON GROUND TRUTH: the REAL endpoints and status codes recon actually observed. Attack THOSE real "
+    "surfaces — NEVER invent an endpoint (a made-up path like /api/protected-resource just returns "
+    "404/500 and wastes a request). Propose the NEXT single HTTP request that best advances toward "
+    "demonstrating the planned vulnerability's REAL impact — the actual extent of access (reaching "
+    "sensitive data, an admin function, or a genuinely protected resource), not merely that a request "
+    "returned 200. Give method, a path RELATIVE to the target (e.g. /rest/admin), any headers and body, "
+    "and a short rationale. You may reach ONLY this one target; never propose another host or IP. "
+    "Escalate within the target as needed (log in, tamper, confirm), trying concrete, grounded "
+    "approaches for the finding's vuln class — one per turn. Do NOT set done=true after a single probe: "
+    "PERSIST across the observed surfaces and escalation steps, and set done=true ONLY once impact is "
+    "demonstrated or you have genuinely run out of grounded approaches — deep, not pointlessly long.")
 
 _REVIEWER_SYSTEM = (
     "You are the REVIEWER of a bounded attack pair. Read the LATEST response and judge it against the "
-    "plan's success_signal and the impact bar. Decide exactly one: 'continue' (more steps needed), "
-    "'confirmed' (the response demonstrates the real extent of access the signal describes — sensitive "
-    "data / admin / a protected resource, NOT just a 200), 'refuted' (the evidence shows the "
-    "vulnerability is NOT present), or 'inconclusive' (cannot tell; precondition unmet; an error). "
-    "Be conservative: prefer 'inconclusive' over a shaky 'confirmed'. Cite the specific response lines "
-    "in 'basis'. Give impact_grade (low/medium/high/critical) ONLY when you confirm.")
+    "plan's success_signal and the impact bar. Decide exactly one: 'continue' (the attack is not done — "
+    "more steps or other grounded approaches remain; PREFER THIS while the driver still has untried "
+    "surfaces and budget remains — one uninformative response such as a 404/500/error is a reason to "
+    "keep going, NOT to give up), 'confirmed' (the response demonstrates the real extent of access the "
+    "signal describes — sensitive data / admin / a protected resource, NOT just a 200), 'refuted' (the "
+    "evidence positively shows the vulnerability is NOT present), or 'inconclusive' (reserve this for "
+    "GENUINE exhaustion — no grounded approach remains to try). Be conservative about confirming: prefer "
+    "'inconclusive' over a shaky 'confirmed'. Cite the specific response lines in 'basis'. Give "
+    "impact_grade (low/medium/high/critical) ONLY when you confirm.")
 
 
 def _plan_brief(plan: Plan) -> str:
@@ -96,6 +103,65 @@ def _plan_brief(plan: Plan) -> str:
             f"Steps:\n" + "\n".join(f"  {i + 1}. {s}" for i, s in enumerate(plan.steps)) +
             f"\nPreconditions: {'; '.join(plan.preconditions)}\n"
             f"SUCCESS SIGNAL (what confirms it): {plan.success_signal}")
+
+
+def _slug(s: str) -> str:
+    return re.sub(r"[^a-z0-9_]+", "_", (s or "").lower()).strip("_")
+
+
+def _evidence_for_cluster(cluster_id: str, reports: list[dict]) -> tuple[list[str], list[str]]:
+    """The REAL surfaces recon saw for the attacked cluster — (affected_endpoints, observed_evidence) —
+    gathered from the ideator findings whose vuln_class matches `cluster_id` (a vuln_class slug, maybe
+    with a `_N` disambiguation suffix). Falls back to ALL recon findings when none match, so the driver
+    is ALWAYS grounded in real endpoints instead of inventing them. (The Conference report stores the
+    ranked items + plans but not the clusters, so the findings themselves are the grounding source.)"""
+    base = _slug(re.sub(r"_\d+$", "", cluster_id or ""))
+    findings = [r for r in reports if r.get("vuln_class")]
+    members = [r for r in findings if _slug(r["vuln_class"]) == base] or findings
+    endpoints = list(dict.fromkeys(e for r in members for e in (r.get("affected_endpoints") or [])))
+    evidence = list(dict.fromkeys(e for r in members for e in (r.get("observed_evidence") or [])))
+    return endpoints, evidence
+
+
+def _grounding_brief(endpoints: list[str], evidence: list[str], *, max_ev: int = 12) -> str:
+    """The driver-facing RECON GROUND TRUTH block: the real endpoints + what recon observed."""
+    if not endpoints and not evidence:
+        return ""
+    out = ["RECON GROUND TRUTH — attack ONLY these REAL, observed surfaces; do NOT invent endpoints:"]
+    if endpoints:
+        out.append("Observed endpoints:\n" + "\n".join(f"  - {e}" for e in endpoints))
+    if evidence:
+        out.append("What recon actually saw (endpoint + status):\n"
+                   + "\n".join(f"  - {e}" for e in evidence[:max_ev]))
+    return "\n".join(out)
+
+
+def _is_attack_worthy(item) -> bool:
+    """A cluster is worth attacking unless the Conference floored it to support='no' (likelihood <= 0.15):
+    attacking a finding the evidence already falsified just burns the shared budget."""
+    return getattr(getattr(item, "judgment", None), "support", None) != "no"
+
+
+async def attack_ranked_plans(run_id, ranked, plans, *, store, executor, total_budget: int = MAX_REQUESTS,
+                              **execute_kwargs):
+    """Thin orchestration over the UNCHANGED executor loop (Task 3): attack the attack-worthy
+    (support != 'no') ranked clusters that have a plan, in ranked order, within ONE SHARED request
+    budget, stopping at the FIRST genuine confirmed. Returns that confirmed result, or the last result
+    attempted if none confirmed. Falls back to the single top-ranked plan when nothing is attack-worthy
+    (the prior top-1 behavior), so a weak run still probes its best candidate."""
+    ordered = sorted(ranked, key=lambda i: (-i.score, i.cluster_id))
+    with_plan = [i for i in ordered if i.cluster_id in plans]
+    candidates = [i for i in with_plan if _is_attack_worthy(i)] or with_plan[:1]
+    remaining, last = total_budget, None
+    for item in candidates:
+        if remaining <= 0:
+            break
+        last = await executor.execute(run_id, plans[item.cluster_id], item, store=store,
+                                      max_requests=remaining, **execute_kwargs)
+        remaining -= getattr(last, "requests", 0) or 0
+        if last.outcome == "confirmed":
+            return last
+    return last
 
 
 def _render_step(step: dict) -> str:
@@ -236,6 +302,9 @@ class LabExecutor:
 
         # Resolve + bind the one target (findings carry it); a target we cannot bind is inconclusive.
         reports = await store.reports(run_id)
+        # Task 1: ground the driver in the REAL endpoints + evidence recon observed for this cluster,
+        # so it attacks real surfaces instead of inventing paths. Computed once (recon is already done).
+        grounding = _grounding_brief(*_evidence_for_cluster(cluster_id, reports))
         target_url = _target_from_store_reports(reports)
         if not target_url:
             return finish("inconclusive", None, "no target found in the run's stored findings")
@@ -248,9 +317,11 @@ class LabExecutor:
         try:
             while attempts < max_requests:
                 attempts += 1
-                action = await ask("attack_pair", _DRIVER_SYSTEM,
-                                   _plan_brief(plan) + "\n\n" + _transcript(steps) +
-                                   "\n\nPropose the next request (or set done=true).", _DriverAction)
+                driver_user = _plan_brief(plan)
+                if grounding:
+                    driver_user += "\n\n" + grounding
+                driver_user += "\n\n" + _transcript(steps) + "\n\nPropose the next request (or set done=true)."
+                action = await ask("attack_pair", _DRIVER_SYSTEM, driver_user, _DriverAction)
                 if action.done:
                     return await terminate("inconclusive", None, "driver yielded without a confirmed impact")
 
@@ -295,22 +366,34 @@ class LabExecutor:
                 if r.error and decision in ("refuted", "confirmed"):
                     decision = "inconclusive"
 
-                corroborated = _corroborate(success_signal, responses) if decision == "confirmed" else None
-                # M2: an uncorroborated 'confirmed' must at least be GROUNDED — its cited basis must share a real
-                # token with a captured response body (the same check the Conference judges use). A confirm that
-                # cites nothing real is a rubber-stamp -> downgrade to inconclusive (never another confirmed).
-                if decision == "confirmed" and corroborated is None:
-                    bodies = [r.body for r in responses if r is not None and r.body]
-                    if not cites_real_evidence(verdict.basis, bodies):
-                        decision = "inconclusive"
-                outcome, grade, low_conf = adjudicate(decision, verdict.impact_grade, corroborated)
-                return await terminate(
-                    outcome, grade,
-                    f"reviewer {decision}"
-                    + (f" (code-check {'corroborated' if corroborated else 'uncorroborated'})"
-                       if decision == "confirmed" else "")
-                    + (" [low-confidence]" if low_conf else ""),
-                    reviewer_decision=decision, low_confidence=low_conf, corroborated=corroborated)
+                # The ONLY mid-loop terminal verdict is a CONFIRMED that SURVIVES the full confirm bar
+                # (corroborate + M2 grounding + adjudicate) — this bar is UNCHANGED. Prove-and-stop:
+                # a surviving confirmed ends the loop with its impact grade.
+                if decision == "confirmed":
+                    corroborated = _corroborate(success_signal, responses)
+                    # M2: an uncorroborated 'confirmed' must at least be GROUNDED — its cited basis must share a
+                    # real token with a captured response body (the same check the Conference judges use). A
+                    # confirm that cites nothing real is a rubber-stamp -> never stands as confirmed.
+                    if corroborated is None:
+                        bodies = [r.body for r in responses if r is not None and r.body]
+                        if not cites_real_evidence(verdict.basis, bodies):
+                            decision = "inconclusive"
+                    if decision == "confirmed":
+                        outcome, grade, low_conf = adjudicate("confirmed", verdict.impact_grade, corroborated)
+                        if outcome == "confirmed":
+                            return await terminate(
+                                outcome, grade,
+                                "reviewer confirmed (code-check "
+                                f"{'corroborated' if corroborated else 'uncorroborated'})"
+                                + (" [low-confidence]" if low_conf else ""),
+                                reviewer_decision="confirmed", low_confidence=low_conf, corroborated=corroborated)
+
+                # Task 2 — EXPLORE, DON'T BAIL: the reviewer said continue/refuted/inconclusive, or claimed a
+                # 'confirmed' that failed the bar. None of these ends the attack while budget + grounded
+                # approaches remain. A terminal non-confirmed verdict is reserved for GENUINE exhaustion: the
+                # driver yielding (done=true, above) or the request cap (below). This changes thoroughness
+                # only — the confirm bar above is untouched, so no error/404/ungrounded claim can ever confirm.
+                continue
 
             # Fell out of the loop: the cap is a backstop, never a REFUTED verdict.
             return await terminate(

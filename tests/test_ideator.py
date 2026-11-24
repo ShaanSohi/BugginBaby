@@ -50,6 +50,15 @@ def test_ideator_confidence_in_range_unchanged():
     assert _hyp(0.55).confidence == 0.55
 
 
+def test_ideator_over_long_evidence_is_capped_not_dropped():
+    """json-mode removed the grammar's implicit cap, so a 3B over-enumerates observed_evidence (42 items).
+    Keep the finding, truncate the evidence to the cap — not reject the whole finding (was max_length=10)."""
+    h = Hypothesis(observed_evidence=[f"ev{i}" for i in range(42)], reasoning="r" * 80,
+                   hypothesis="h" * 20, affected_endpoints=["/x"],
+                   suggested_test="do the test now", confidence=0.5)
+    assert len(h.observed_evidence) == 10 and h.observed_evidence[0] == "ev0"
+
+
 def fake_llm(calls=None, fail=False):
     def llm(role, system, user, schema):
         if calls is not None:

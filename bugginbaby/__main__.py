@@ -156,12 +156,13 @@ def _attack(args) -> int:
                 return "noplan"
             ranked = [RankedItem.model_validate(d) for d in report["ranked"]]
             plans = {p["cluster_id"]: Plan.model_validate(p) for p in report["plans"]}
-            ranked.sort(key=lambda i: (-i.score, i.cluster_id))   # top-ranked first (score = likelihood x impact)
-            top = next((i for i in ranked if i.cluster_id in plans), None)
-            if top is None:
+            if not any(i.cluster_id in plans for i in ranked):
                 return "noplan"
             executor = select_executor(report.get("target") or "")
-            return await executor.execute(args.run_id, plans[top.cluster_id], top, store=store)
+            # Task 3: work the ranked plan — attack the attack-worthy clusters in order within one shared
+            # request budget, stopping at the first confirmed (not just the single hardest top finding).
+            from bugginbaby.lab_executor import attack_ranked_plans
+            return await attack_ranked_plans(args.run_id, ranked, plans, store=store, executor=executor)
 
     result = asyncio.run(run())
     if result is None:

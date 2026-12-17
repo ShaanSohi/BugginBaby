@@ -26,6 +26,29 @@ _COOKIE_NAME = re.compile(r"(?:^|,\s*)([^=;,\s]+)=")
 _INTERESTING = ("server", "x-powered-by", "content-security-policy", "access-control-allow-origin",
                 "x-frame-options", "x-content-type-options", "strict-transport-security", "feature-policy")
 
+# Content-discovery seed: commonly-exposed sensitive paths probed even when the SPA never references
+# them, so recon can FIND a genuine unauthenticated surface (e.g. the /ftp directory listing exposing
+# backups). Read-only GETs through LabClient, still bounded by the per-ideator request cap.
+SEED_PATHS = ["/ftp", "/ftp/legal.md", "/ftp/package.json.bak", "/.well-known/security.txt",
+              "/metrics", "/encryptionkeys", "/rest/admin/application-version", "/redirect"]
+
+
+def evidence_line(p: dict) -> str:
+    """One truthful, status-tagged line for a probed response: 'GET <path> -> <status> <tag> :: <snippet>'.
+    The single source of truth for how a probe reads, shared by the recon summary (what the ideator model
+    cites) and the honesty check (what it records) — so a status is never stripped to a bare path."""
+    ctype = (p.get("ctype") or "").split(";")[0].strip()
+    size = f"~{p['bytes']}B" if p.get("bytes") else ""
+    tag = " ".join(x for x in (ctype, size) if x)
+    snip = p.get("error") or (p.get("snippet") or "")
+    # Strip JSON/structured punctuation ({}, quotes, colons, commas) and collapse runs: that raw noise
+    # tripped the 3B prioritizer (which reads every evidence line) into a token-repeat loop. Keep a short,
+    # sanitized hint — the truthful status + content-type + size is the load-bearing part.
+    snip = re.sub(r"(.)\1{3,}", r"\1", re.sub(r"[^A-Za-z0-9/ _.\-]+", " ", snip))
+    snip = " ".join(snip.split())[:48]
+    head = f"GET {p['path']} -> {p['status']}"
+    return f"{head}{(' ' + tag) if tag else ''}{(' :: ' + snip) if snip else ''}"
+
 
 class Observation(BaseModel):
     target_url: str
@@ -46,8 +69,8 @@ class Observation(BaseModel):
                  "scripts:", *(f"  {s}" for s in self.scripts),
                  f"api paths referenced in scripts ({len(self.api_paths)}):", *(f"  {p}" for p in self.api_paths),
                  f"robots.txt: {self.robots!r}",
-                 "probed (GET, unauthenticated):",
-                 *(f"  {p['status']} {p['path']} :: {p.get('error') or repr(p['snippet'])}" for p in self.probed)]
+                 "observed responses (GET, unauthenticated — cite each as 'GET <path> -> <status>', never a bare path):",
+                 *(f"  {evidence_line(p)}" for p in self.probed)]
         text = "\n".join(lines)
         return text if len(text) <= max_chars else text[: max_chars - 15] + "\n[truncated]"
 
@@ -154,11 +177,12 @@ async def observe(target_url: str, client: LabClient, *, max_requests: int = 25,
             disallowed = [ln.split(":", 1)[1].strip() for ln in obs.robots.splitlines()
                           if ln.lower().startswith("disallow:") and ln.split(":", 1)[1].strip().startswith("/")]
 
-        for path in dict.fromkeys(disallowed + obs.api_paths):
+        for path in dict.fromkeys(disallowed + SEED_PATHS + obs.api_paths):
             if obs.requests >= max_requests:
                 break
             if r := await fetch(urljoin(target_url, path)):
-                entry = {"path": path, "status": r.status, "snippet": _snippet(r)}
+                entry = {"path": path, "status": r.status, "ctype": r.headers.get("content-type", ""),
+                         "bytes": len(r.body), "snippet": _snippet(r)}
                 obs.probed.append(entry | ({"error": r.error} if r.error else {}))
     except _Stop:
         pass

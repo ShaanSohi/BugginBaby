@@ -10,6 +10,7 @@ threads. `checkpoint` is awaited only at step BOUNDARIES (before observe, hypoth
 so the pool can hold an agent between steps but never interrupts one mid-step.
 """
 import asyncio
+import re
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable
@@ -25,7 +26,7 @@ from bugginbaby.governor import Mode, govern
 from bugginbaby.labclient import LabClient, Refused
 from bugginbaby.llm import CallStats, LLMError, complete
 from bugginbaby.pool import PoolConfig, Throughput, run_pool
-from bugginbaby.recon import Observation, observe
+from bugginbaby.recon import Observation, evidence_line, observe
 from bugginbaby.resources import ResourceSample, make_sampler
 from bugginbaby.store import Store
 
@@ -62,6 +63,51 @@ class Hypothesis(BaseModel):
         return max(0.0, min(1.0, v))
 
 
+# Affirmative assertions that a sensitive resource is reachable without proper auth. A plain negation
+# ("no unauthenticated access demonstrated ... auth is enforced") must NOT match — that is the demotion.
+_ACCESS_CLAIM = re.compile(
+    r"(unauthorized access|without authentication|without auth\b|no authentication\b|missing auth|"
+    r"lacks auth|broken access control|\bidor\b|enumerate\b|publicly (accessible|readable)|"
+    r"(exposed|readable|accessible) without|sensitive (data|files?|information) (is|are|exposed|leak)|"
+    r"\bleak(s|ed|ing)?\b)", re.I)
+# Paths whose 200 is legitimately public, so it is NOT evidence of broken access (root, catalog, assets).
+_PUBLIC_OK = re.compile(r"(^/$|/products|/api/Products|/rest/products|\.(js|css|png|jpe?g|svg|ico|woff2?|map)$)", re.I)
+
+
+def claims_unauth_access(text: str) -> bool:
+    """Does this text AFFIRMATIVELY claim a sensitive resource is reachable without proper auth?"""
+    return bool(_ACCESS_CLAIM.search(text or ""))
+
+
+def _norm(path: str) -> str:
+    return re.sub(r"\{[^}]*\}", "", (path or "").split("?")[0]).rstrip("/").lower()
+
+
+def honest_evidence(hyp: "Hypothesis", obs: Observation) -> "Hypothesis":
+    """Grounding check at the SOURCE (mirrors the confidence-clamp / evidence-truncate validators; touches
+    neither the conference nor the confirm bar). Rewrites observed_evidence to the REAL status-tagged
+    responses for the cited endpoints, and DEMOTES an unauthorized-access / exposure claim that rests only
+    on 401/403 (auth enforced) — a real finding needs a sensitive resource that returned 200 unauthenticated."""
+    by: dict[str, dict] = {}
+    for e in obs.probed:
+        by.setdefault(_norm(e["path"]), e)
+    cited, seen = [], set()
+    for p in hyp.affected_endpoints:
+        k = _norm(p)
+        if k in by and k not in seen:
+            seen.add(k)
+            cited.append(by[k])
+    ev = [evidence_line(e) for e in cited][:10] or list(hyp.observed_evidence)
+    has_unauth_200 = any(e["status"] == 200 and not _PUBLIC_OK.search(e["path"]) for e in cited)
+    hypothesis = hyp.hypothesis
+    if claims_unauth_access(hypothesis) and not has_unauth_200:
+        paths = ", ".join(e["path"] for e in cited) or ", ".join(hyp.affected_endpoints[:4]) or "the probed endpoints"
+        statuses = ", ".join(sorted({str(e["status"]) for e in cited})) or "no 200"
+        hypothesis = (f"No unauthenticated access demonstrated: probed {paths} returned {statuses} to "
+                      f"unauthenticated recon; authentication is enforced (not a broken-access finding).")
+    return hyp.model_copy(update={"observed_evidence": ev, "hypothesis": hypothesis})
+
+
 class State(TypedDict, total=False):
     run_id: str
     agent: str
@@ -96,7 +142,13 @@ suggested_test is a plan for a separate executor.
 Task: form ONE specific, testable hypothesis in your vulnerability class, as your persona would.
 Ground every claim in the observation: cite concrete evidence (paths, status codes, headers, response
 text). Do not invent endpoints or responses that are not in the observation. Register: fully technical,
-no simplification. Confidence reflects how strongly the observed evidence supports the hypothesis."""
+no simplification. Confidence reflects how strongly the observed evidence supports the hypothesis.
+
+Record each observed_evidence item as the REAL response recon saw: `GET <path> -> <status> <short tag>`,
+copied from the "observed responses" in the recon below — NEVER a bare path with the status stripped off.
+A 401 or 403 means authentication IS enforced on that path: that is NOT broken access. Claim unauthorized
+access / broken access control / sensitive data exposure ONLY for a resource that returned 200 to the
+unauthenticated recon (a real differential); if the evidence shows only 401/403, say auth is enforced."""
 
 
 async def _no_checkpoint() -> None:
@@ -133,7 +185,8 @@ def build_ideator(client: LabClient, store: Store, llm=complete, *,
 
     async def record_node(s: State) -> State:
         await checkpoint()
-        obs, hyp = s["observation"], s["hypothesis"]
+        obs = s["observation"]
+        hyp = honest_evidence(s["hypothesis"], obs)  # truthful status-tagged evidence; demote 401-only claims
         report = {"target": s["target_url"], "vuln_class": s["vuln_class"], "persona": s["persona"],
                   "model": s["stats"].model, **hyp.model_dump(),
                   "recon_summary": f"{obs.requests} GET requests via the loopback gateway; root status {obs.status}; "

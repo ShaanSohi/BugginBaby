@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from bugginbaby.labclient import LabClient, Refused
-from bugginbaby.recon import SEED_PATHS, evidence_line, observe
+from bugginbaby.recon import SEED_PATHS, evidence_line, is_spa_shell, observe
 from tests.fakes import FakeGovern, Recorder, refuse
 from tests.fakes import routes as gateway_routes
 
@@ -210,3 +210,24 @@ async def test_seed_paths_probed_before_disallow_on_a_tight_budget():
     probed = [p["path"] for p in obs.probed]
     assert SEED_PATHS[0] == "/ftp" and "/ftp" in probed            # the sensitive seed survived the tight budget
     assert not any(p.startswith("/noise") for p in probed)         # the disallow noise did not crowd it out
+
+
+# --- SPA-shell oracle: a 200 echoing the app shell is NOT a real resource -------------------------
+
+def test_is_spa_shell_classifies_echoed_shell_but_not_real_content():
+    """The oracle (clean unit test): an echoed app shell matches the root fingerprint; a real directory
+    listing (its own title, no app scripts) and a JSON body do not."""
+    assert is_spa_shell(INDEX, INDEX) is True
+    ftp_listing = "<html><head><title>listing directory /ftp</title></head><body><a>backup.bak</a></body></html>"
+    assert is_spa_shell(ftp_listing, INDEX) is False
+    assert is_spa_shell('{"status":"ok","data":[]}', INDEX) is False      # no fingerprint -> not a shell
+
+
+async def test_recon_flags_a_spa_shell_200_but_not_a_real_200():
+    """An unknown route that echoes the SPA shell (200 + index.html) is flagged shell=True, so a bare 200
+    is not mistaken for a real resource; the genuine /ftp listing is NOT flagged."""
+    client, _, _ = make({"/metrics": lambda: httpx.Response(200, text=INDEX)})   # unknown route echoes the shell
+    obs = await observe(TARGET, client)
+    by = {p["path"]: p for p in obs.probed}
+    assert by["/metrics"].get("shell") is True        # echoed app shell -> flagged not-real
+    assert not by["/ftp"].get("shell")                # the real /ftp directory listing is a genuine 200

@@ -117,3 +117,17 @@ async def test_summary_presents_status_tagged_evidence():
     summary = (await observe(TARGET, make()[0])).summary()
     assert "GET /ftp -> 200" in summary
     assert "GET /api/Users/ -> 401" in summary
+
+
+async def test_spa_shell_200_claim_is_demoted_even_though_it_returned_200():
+    """SPA-shell oracle tightens Lever A: a sensitive path that returns 200 but only ECHOES the app
+    shell (the same index.html served for any unknown route) is NOT a real unauthenticated exposure.
+    An access claim resting only on such a shell-200 is demoted, exactly like a 401-only claim."""
+    from tests.test_recon import INDEX
+    client, _, _ = make({"/metrics": lambda: httpx.Response(200, text=INDEX)})   # unknown route echoes the shell
+    obs = await observe(TARGET, client)
+    assert next(p for p in obs.probed if p["path"] == "/metrics").get("shell") is True
+    hyp = _hyp("The /metrics endpoint exposes sensitive data without authentication (unauthorized access).",
+               ["/metrics"], ["GET /metrics -> 200"])
+    out = honest_evidence(hyp, obs)
+    assert "No unauthenticated access demonstrated" in out.hypothesis

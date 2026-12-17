@@ -54,6 +54,29 @@ def evidence_line(p: dict) -> str:
     return f"{head}{(' ' + tag) if tag else ''}{(' :: ' + snip) if snip else ''}"
 
 
+def shell_signature(html: str) -> tuple[str, tuple[str, ...]]:
+    """Structural fingerprint of an HTML page: its <title> text + the ordered list of <script src>.
+    Two responses with the same fingerprint are the same page shell. Cheap and stable — it ignores the
+    body text (which an SPA renders client-side), keying on the server-sent markup that is identical for
+    every unknown route."""
+    soup = BeautifulSoup(html or "", "html.parser")
+    title = soup.title.get_text(strip=True) if soup.title else ""
+    scripts = tuple(s.get("src", "") for s in soup.find_all("script") if s.get("src"))
+    return title, scripts
+
+
+def is_spa_shell(body: str, root_body: str) -> bool:
+    """True iff `body` is the SPA app shell — the same index.html the server returns for ANY unknown
+    route (Angular/SPA: 200 + index.html), so a bare 200 is NOT evidence the resource exists. Matched by
+    structural fingerprint (title + script srcs) against the root page captured from GET /. A page with
+    no fingerprint (no <title> and no <script src>, e.g. a JSON body or a real directory listing with its
+    own title) never matches, so only a genuine shell echo is classified as not-real."""
+    sig = shell_signature(body)
+    if sig == ("", ()):            # nothing to fingerprint -> not a shell
+        return False
+    return sig == shell_signature(root_body)
+
+
 class Observation(BaseModel):
     target_url: str
     status: int | None = None
@@ -190,6 +213,11 @@ async def observe(target_url: str, client: LabClient, *, max_requests: int = 25,
             if r := await fetch(urljoin(target_url, path)):
                 entry = {"path": path, "status": r.status, "ctype": r.headers.get("content-type", ""),
                          "bytes": len(r.body), "snippet": _snippet(r)}
+                # SPA-shell oracle: a 200 that merely echoes the app shell (same index.html the server
+                # returns for ANY unknown route) is NOT a real resource. Flag it so honest_evidence does
+                # not count it as an unauthenticated exposure (tightens Lever A) and the driver won't chase it.
+                if r.status == 200 and is_spa_shell(r.body, root.body):
+                    entry["shell"] = True
                 obs.probed.append(entry | ({"error": r.error} if r.error else {}))
     except _Stop:
         pass

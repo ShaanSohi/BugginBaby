@@ -106,7 +106,11 @@ def honest_evidence(hyp: "Hypothesis", obs: Observation) -> "Hypothesis":
             seen.add(k)
             cited.append(by[k])
     ev = [evidence_line(e) for e in cited][:10] or [sanitize_evidence(e, 80) for e in hyp.observed_evidence][:10]
-    has_unauth_200 = any(e["status"] == 200 and not _PUBLIC_OK.search(e["path"]) for e in cited)
+    # A real unauthenticated exposure needs a sensitive path that returned 200 — but NOT a SPA-shell 200
+    # (recon flags shell=True when the body merely echoes the app shell the server returns for any unknown
+    # route). A shell-200 is not a real resource, so a claim resting only on one is demoted, like a 401-only claim.
+    has_unauth_200 = any(e["status"] == 200 and not _PUBLIC_OK.search(e["path"]) and not e.get("shell")
+                         for e in cited)
     hypothesis = hyp.hypothesis
     if claims_unauth_access(hypothesis) and not has_unauth_200:
         paths = ", ".join(e["path"] for e in cited) or ", ".join(hyp.affected_endpoints[:4]) or "the probed endpoints"

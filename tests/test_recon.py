@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from bugginbaby.labclient import LabClient, Refused
-from bugginbaby.recon import observe
+from bugginbaby.recon import SEED_PATHS, evidence_line, observe
 from tests.fakes import FakeGovern, Recorder, refuse
 from tests.fakes import routes as gateway_routes
 
@@ -66,7 +66,7 @@ async def test_recon_extracts_stack_and_paths():
     assert obs.robots == ROBOTS
     probed = {p["path"]: p["status"] for p in obs.probed}
     assert probed["/ftp"] == 200 and probed["/api/Users/"] == 401
-    assert list(probed)[0] == "/ftp"  # robots Disallow paths are probed first
+    assert list(probed)[0] == "/ftp"  # sensitive seed paths are probed first (/ftp is the first seed)
     ftp = next(p for p in obs.probed if p["path"] == "/ftp")
     assert "acquisitions.md" in ftp["snippet"] and "<" not in ftp["snippet"]  # text, not markup
 
@@ -184,3 +184,29 @@ async def test_three_consecutive_refusals_stop_recon():
     obs = await observe(TARGET, client)
     assert len(rec.requests) == 1 and len(gov.calls) == 5           # bind + root + 3 refused, then stop
     assert "stopping" in obs.refused[-1]["reason"]
+
+
+# --- D3: evidence_line is defensive about a probe entry missing a key (contract) -------------------
+
+@pytest.mark.parametrize("entry", [{}, {"status": 200}, {"path": "/x"}, {"path": "/x", "status": None}])
+def test_evidence_line_tolerates_missing_keys(entry):
+    """D3: evidence_line must not KeyError on a probe dict missing 'path'/'status'. Latent today
+    (observe always sets both), but the single source of truth for what reaches the judges should
+    never crash on a malformed entry — it degrades to a truthful, bounded line instead."""
+    line = evidence_line(entry)                      # no KeyError
+    assert line.startswith("GET ") and "->" in line
+
+
+# --- D4: sensitive seed paths are probed BEFORE robots-Disallow paths (no starvation) --------------
+
+async def test_seed_paths_probed_before_disallow_on_a_tight_budget():
+    """D4: a many-Disallow target on a tight --max-requests must not starve the sensitive-seed
+    discovery Lever A relies on. With the seeds probed first, /ftp (the first seed) is reached even
+    when the robots Disallow list would otherwise consume the whole probe budget."""
+    many = "User-agent: *\n" + "".join(f"Disallow: /noise{i}\n" for i in range(1, 9))  # 8 non-seed disallows
+    client, rec, _ = make({"/robots.txt": lambda: httpx.Response(200, text=many)})
+    # root + 2 scripts + robots = 4 fixed requests; budget 6 leaves exactly 2 probe slots.
+    obs = await observe(TARGET, client, max_requests=6)
+    probed = [p["path"] for p in obs.probed]
+    assert SEED_PATHS[0] == "/ftp" and "/ftp" in probed            # the sensitive seed survived the tight budget
+    assert not any(p.startswith("/noise") for p in probed)         # the disallow noise did not crowd it out

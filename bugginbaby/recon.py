@@ -50,7 +50,7 @@ def evidence_line(p: dict) -> str:
     size = f"~{p['bytes']}B" if p.get("bytes") else ""
     tag = " ".join(x for x in (ctype, size) if x)
     snip = sanitize_evidence(p.get("error") or (p.get("snippet") or ""))
-    head = f"GET {p['path']} -> {p['status']}"
+    head = f"GET {p.get('path', '')} -> {p.get('status')}"
     return f"{head}{(' ' + tag) if tag else ''}{(' :: ' + snip) if snip else ''}"
 
 
@@ -181,7 +181,10 @@ async def observe(target_url: str, client: LabClient, *, max_requests: int = 25,
             disallowed = [ln.split(":", 1)[1].strip() for ln in obs.robots.splitlines()
                           if ln.lower().startswith("disallow:") and ln.split(":", 1)[1].strip().startswith("/")]
 
-        for path in dict.fromkeys(disallowed + SEED_PATHS + obs.api_paths):
+        # Seeds FIRST (D4): a many-Disallow target on a tight budget must not starve the sensitive-seed
+        # discovery Lever A relies on. dict.fromkeys dedupes while preserving this order, so a seed that
+        # is also a robots-Disallow path (e.g. /ftp) keeps its seed position.
+        for path in dict.fromkeys(SEED_PATHS + disallowed + obs.api_paths):
             if obs.requests >= max_requests:
                 break
             if r := await fetch(urljoin(target_url, path)):

@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from bugginbaby.conference import Plan
+from bugginbaby.conference import Plan, cites_real_evidence
 from bugginbaby.labclient import LabResponse, Refused
 from bugginbaby.lab_executor import LabExecutor, _DriverAction, _ReviewVerdict
 from bugginbaby.llm import CallStats
@@ -234,3 +234,30 @@ async def test_grounded_confirmed_still_stands():
                attack_reviewer=[review("confirmed", impact_grade="high", basis=["SECRET admin token leaked"])])
     result, _ = await run(llm, [resp(200, "admin: SECRET token, user emails leaked")])
     assert result.outcome == "confirmed"
+
+
+# --- D5: what the confirm bar actually does with a SPA-shell 200 (characterization, bar byte-untouched) --
+
+# Juice Shop (and any Angular/SPA) returns 200 + the app shell (index.html) for ANY unknown route, so a
+# bare 200 is NOT evidence the resource exists. The shell's <app-root> Angular element carries the token
+# "root" — which incidentally collides with a /etc/passwd claim's "root:x:0:0".
+_SPA_SHELL = ("<!doctype html><html><head><title>OWASP Juice Shop</title>"
+              "<script src=\"main.js\"></script></head><body><app-root></app-root></body></html>")
+
+
+def test_spa_shell_200_is_a_citation_floor_not_an_entailment_check():
+    """D5 (TEST-ONLY, the bar is byte-untouched): make the SPA-shell guarantee AND its LIMIT explicit.
+    cites_real_evidence is a lexical FLOOR (see test_conference_cites_evidence), not an entailment check:
+
+      (a) it DOES reject a sensitive-file 'confirmed' when the claim shares no token with the shell body
+          (the common real case — a genuine /etc/passwd read cites content the app shell simply lacks);
+      (b) but an INCIDENTAL token collision ('root' in the claim vs the shell's <app-root>) still passes
+          the floor — so the bar does NOT mechanically reject every SPA-shell 200.
+
+    Finding (reported, not fixed here): the SPA-shell rejection seen in live runs came from the 3B
+    reviewer's judgment, not a mechanical guarantee. Closing residual (b) is Part 2's SPA-shell oracle
+    (held, confirm-adjacent) — NOT a change to this bar."""
+    no_collision = ["the /etc/passwd file was disclosed: daemon and sbin nologin entries present"]
+    assert cites_real_evidence(no_collision, [_SPA_SHELL]) is False        # (a) holds: no shared token
+    with_collision = ["/etc/passwd returned root:x:0:0 — full password file disclosed"]
+    assert cites_real_evidence(with_collision, [_SPA_SHELL]) is True        # (b) limit: collision passes the floor

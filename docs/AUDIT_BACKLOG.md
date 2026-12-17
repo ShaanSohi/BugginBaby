@@ -55,3 +55,46 @@ one `robustness-batch` branch that can land together after a single review.
   surface; it can land as one branch after a single review. Each item is test-first.
 - H1/L6/L8 are already implemented (test-first) on `chokepoint-hardening-2026-11-14`; review that branch's diff next and,
   if approved, merge it before opening the reviewed branches above.
+
+---
+
+## 2026-12-17 (NIGHT MODE pass — first-real-runs audit)
+
+Appended, not replacing the above. Suite is healthy: 42 test files, 650 passing on the held
+`judge-input-robustness` branch; no `assert True`, no assert-less tests, **zero mock-only assertions**
+(`assert_called`/`call_count`) — tests assert real behaviour. The three `is not None` asserts
+(conference.py:802, lab_executor.py:186, lab_live.py:44) are preconditions before stronger assertions, not
+vacuous. Findings below are latent/robustness surfaced by the first repeatability runs, not active test gaps.
+
+| ID | Sev | Subsystem | Safeguard/adjud-adjacent? | One-line proposed fix | Disposition |
+|---|---|---|---|---|---|
+| **D1** | MED | attack/driver | no (but confirm-adjacent) | No regression guard on driver exploration quality — the driver re-GETs identical URLs (6× /ftp, 8× /api/Challenges) and chases SPA-shell 200s (/etc/passwd, /legal.md) the bar correctly refuses. Add dedup + SPA-shell recognition + tests. | **triage — driver-playbook lever, decide together; do NOT auto-apply** |
+| **D2** | HIGH | lab_executor / llm (reviewer verdict parse) | yes (verdict path) | A malformed 3B reviewer enum (`decision='inconcise'`) raised a pydantic ValidationError that propagated uncaught and CRASHED the whole attack (run 6f0939). Fail-closed: retry once on invalid JSON (llm.py), then degrade a persistent reviewer error to INCONCLUSIVE (never confirmed) with a recorded event. | **REPORT-ONLY — reviewed branch / together-session; not fixed tonight** |
+| **D3** | LOW | recon `evidence_line` | no | Indexes `p['path']`/`p['status']` directly while other fields use `.get()`; a probed entry missing either key would KeyError. Latent (recon always sets both). Add `.get()` fallback or a contract test. | safe-to-batch-later |
+| **D4** | LOW | recon probe order | no | SEED_PATHS probed AFTER robots-Disallow, so a many-Disallow target / tight `--max-requests` could starve the sensitive-seed discovery Lever A relies on. Latent on Juice Shop (1 Disallow, itself a seed). Probe seeds first; add a tight-budget starvation test. | safe-to-batch-later |
+| **D5** | INFO | conference / adjudication | yes (safeguard) | The bar's rejection of "200-but-not-real-evidence" (SPA-shell) surfaces is verified only implicitly via live runs. A unit test (200 whose body is the app shell → NOT corroborated) would make the guarantee explicit. | triage — do not modify the bar |
+
+Grounded in run_ids d6fff5 / 03c70b / bef323 / 6f0939 (see `MORNING_REPORT_2026-12-17.md`). D2 is the
+highest-priority item — it's why one of the four runs produced no verdict at all.
+
+---
+
+## 2026-12-17 (together-session — SPA-shell bar fix + residual false-positive vectors)
+
+**CLOSED this session (bar-side fix, held on `attack-robustness-2026-12-17`):** the SPA-shell false-CONFIRMED class
+(D5/run-1 `/etc/passwd`). The confirm gate now excludes SPA-shell echo bodies from the grounding set
+(`lab_executor._real_grounding_bodies`), so a confirm resting only on shell-200s downgrades to INCONCLUSIVE. Bar
+primitives byte-untouched. See `LIMITATIONS.md` §5.
+
+**REPORT-ONLY — other potential false-positive vectors to weigh later (NOT fixed; do NOT touch the bar for these now).**
+The root cause is general: `cites_real_evidence` is a lexical FLOOR (token overlap), so any response whose body shares
+incidental tokens with a plausible-sounding basis can ground a reviewer confirm. Classes worth weighing:
+| vector | why it can false-ground | rough direction (later, reviewed) |
+|---|---|---|
+| **200 soft-error / "not found" pages** | an app that returns 200 with an HTML/JSON error body (not 404) looks like a hit; the error text can share tokens with a basis | treat a known soft-error signature like the shell echo (fingerprint/marker exclusion) |
+| **redirect landing pages** | a 3xx followed to a generic 200 (login/home) grounds against that page, not the intended resource | exclude bodies reached via an off-target or auth redirect |
+| **empty / generic bodies** | a tiny or boilerplate 200 (health check, placeholder) shares common tokens | require a minimum distinct-token body, or exclude known-generic bodies |
+| **lexical-floor token collision (general)** | the floor can be gamed by any single incidental shared token (e.g. `root` ↔ `<app-root>`) | a semantic/entailment check is the real fix, but it is a model-judgment change to a safeguard — design + review first |
+
+These are triage notes only. Each would touch the confirm path and needs a human-reviewed design before any change —
+exactly like this session's shell fix (which was explicitly authorized). Do not fix autonomously.

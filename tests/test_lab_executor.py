@@ -118,10 +118,10 @@ def run_item():
     return SimpleNamespace(cluster_id="c1")
 
 
-async def run(llm, responses, *, max_requests=40, store=None):
+async def run(llm, responses, *, max_requests=40, store=None, plan=None):
     factory, created = make_factory(responses)
     store = store or FakeStore()
-    result = await LabExecutor().execute("run1", a_plan(), run_item(), store=store,
+    result = await LabExecutor().execute("run1", plan or a_plan(), run_item(), store=store,
                                          client_factory=factory, llm=llm, max_requests=max_requests)
     return result, created[0] if created else None
 
@@ -221,6 +221,52 @@ async def test_persistent_reviewer_llmerror_degrades_to_inconclusive_not_crash()
     kinds = [k for (k, _agent, _p) in store.events]
     assert "inconclusive" in kinds                         # a terminal verdict event was recorded
     assert any(p.get("llm_error") for (_k, _a, p) in store.events)  # flagged as a model-output failure
+
+
+# --- TASK 1: the bar-side SPA-shell fix — shell bodies are dropped from the grounding set ----------
+
+# A success_signal with no status-transition / sentinel / differential marker, so _corroborate returns
+# None and the grounding check (cites_real_evidence) is the gate that decides — exactly the run-1 path.
+_PLAIN_SIGNAL = "the sensitive file contents are disclosed in the response body"
+
+
+async def test_confirm_grounded_only_on_spa_shell_is_downgraded_to_inconclusive():
+    """TASK 1 (the run-1 /etc/passwd false-confirm): a 'confirmed' whose only grounding is SPA-shell 200s
+    (the same index.html served at >=2 routes) has NO real body left once shells are excluded, so the
+    EXISTING ungrounded->INCONCLUSIVE downgrade fires. Bar primitives unchanged; only the gate's `bodies`
+    input drops shell echoes. (Both / and /etc/passwd are the shell, so the first occurrence counts too.)"""
+    llm = Fake(attack_pair=[drive(path="/"), drive(path="/etc/passwd")],
+               attack_reviewer=[review("inconclusive"),
+                                review("confirmed", impact_grade="critical",
+                                       basis=["GET /etc/passwd -> 200 OWASP Juice Shop disclosed"])])
+    result, _ = await run(llm, [resp(200, _SPA_SHELL)], max_requests=5,
+                          plan=a_plan(success_signal=_PLAIN_SIGNAL))
+    assert result.outcome == "inconclusive"
+    assert result.outcome != "confirmed"
+
+
+async def test_confirm_grounded_on_a_real_non_shell_200_stays_confirmed():
+    """Must NOT regress the /metrics case: a real (non-HTML, unique) 200 body is not a shell, stays in the
+    grounding set, so a basis citing its real content still CONFIRMS."""
+    body = "internal counters exposed: juiceshop_llm_input_tokens_total 1234 http_requests_total 42"
+    llm = Fake(attack_pair=[drive(path="/metrics")],
+               attack_reviewer=[review("confirmed", impact_grade="high",
+                                       basis=["metrics exposes internal counters tokens_total"])])
+    result, _ = await run(llm, [resp(200, body)],
+                          plan=a_plan(success_signal="internal metrics counters are exposed"))
+    assert result.outcome == "confirmed"
+
+
+async def test_confirm_on_mixed_shell_and_real_stays_confirmed_via_the_real_body():
+    """Mixed grounding: the shell echoes are dropped, the REAL body remains and grounds the confirm."""
+    real = "admin secret data: user emails and password hashes leaked"
+    llm = Fake(attack_pair=[drive(path="/x"), drive(path="/y"), drive(path="/rest/admin")],
+               attack_reviewer=[review("continue"), review("continue"),
+                                review("confirmed", impact_grade="high",
+                                       basis=["admin secret data user emails leaked"])])
+    result, _ = await run(llm, [resp(200, _SPA_SHELL), resp(200, _SPA_SHELL), resp(200, real)],
+                          plan=a_plan(success_signal="sensitive admin data is exposed"))
+    assert result.outcome == "confirmed"
 
 
 # --- driver exploration: dedup + SPA-shell steering ----------------------------------------------

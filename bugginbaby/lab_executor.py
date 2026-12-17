@@ -222,6 +222,25 @@ def _corroborate(success_signal: str, responses: list[LabResponse]) -> bool | No
     return None
 
 
+def _real_grounding_bodies(responses: list, sent_sigs: list[tuple[str, tuple]]) -> list[str]:
+    """The grounding set handed to cites_real_evidence at the confirm gate, with SPA-shell echoes REMOVED.
+    A shell is an HTML fingerprint (recon.shell_signature: <title> + <script src>) served at >=2 DISTINCT
+    paths this attack — an SPA returns the same index.html for any unknown route, so such a body is not real
+    evidence a resource exists (it caused the run-1 /etc/passwd false-confirm). Classified across ALL captured
+    sends, so the FIRST shell occurrence is excluded too, not only a later repeat.
+
+    This filters only the gate's INPUT; the bar primitives (_corroborate / cites_real_evidence / adjudicate)
+    are untouched. Stricter-only: it can only SHRINK the grounding set, so it can only ever turn a confirm
+    INTO an inconclusive, never the reverse."""
+    paths_by_sig: dict[tuple, set[str]] = {}
+    for url, sig in sent_sigs:
+        if sig != ("", ()):
+            paths_by_sig.setdefault(sig, set()).add(url)
+    shells = {sig for sig, urls in paths_by_sig.items() if len(urls) >= 2}
+    return [r.body for r, (url, sig) in zip(responses, sent_sigs)
+            if r is not None and r.body and sig not in shells]
+
+
 def _safe_cluster(cluster_id: str) -> str:
     """The agent name becomes a report id and a notebook filename, so it must match the store's
     `[a-z0-9_]+(\\.[a-z0-9_]+)*` rule. Fold the cluster_id down to one safe segment (lowercase,
@@ -273,6 +292,7 @@ class LabExecutor:
         success_signal = plan.success_signal
         steps: list[dict] = []           # the run transcript (for evidence + the agents' context)
         responses: list[LabResponse] = []  # captured LabResponses (non-refused), for the code-check
+        sent_sigs: list[tuple[str, tuple]] = []  # (url, shell_signature) per real send, aligned with `responses`
         requests = 0                     # actual network sends (incl. error responses)
         attempts = 0                     # loop iterations — the hard backstop (bounds refusals too)
         refused = 0
@@ -367,18 +387,18 @@ class LabExecutor:
                 requests += 1
                 total_ms += getattr(r, "elapsed_ms", 0.0) or 0.0
                 responses.append(r)
+                sig = shell_signature(r.body) if (r.status == 200 and r.body) else ("", ())
+                sent_sigs.append((url, sig))     # aligned with `responses`; feeds the gate's shell exclusion
                 step = {"method": method, "url": url, "status": r.status, "error": r.error,
                         "snippet": (r.body or "")[:_BODY_SNIPPET]}
-                # SPA-shell detect (exploration): an SPA serves the IDENTICAL app shell for any unknown
-                # route. If this 200's HTML fingerprint (title + script srcs) already appeared at a
-                # DIFFERENT path, this is a shell echo, not a real resource — flag it so the transcript
-                # steers the driver off it. (Non-HTML bodies have an empty fingerprint and are ignored.)
-                if r.status == 200 and r.body:
-                    sig = shell_signature(r.body)
-                    if sig != ("", ()):
-                        if shell_sigs.get(sig, url) != url:
-                            step["shell"] = True
-                        shell_sigs.setdefault(sig, url)
+                # SPA-shell detect (exploration steering): an SPA serves the IDENTICAL app shell for any
+                # unknown route. If this 200's HTML fingerprint (title + script srcs) already appeared at a
+                # DIFFERENT path, flag the step so the transcript steers the driver off it. (The confirm
+                # gate does its OWN, retroactive shell classification over all sends — see _real_grounding_bodies.)
+                if sig != ("", ()):
+                    if shell_sigs.get(sig, url) != url:
+                        step["shell"] = True
+                    shell_sigs.setdefault(sig, url)
                 steps.append(step)
                 await record("step_executed", method=method, url=url, status=r.status,
                              error=r.error, requests=requests)
@@ -407,7 +427,10 @@ class LabExecutor:
                     # real token with a captured response body (the same check the Conference judges use). A
                     # confirm that cites nothing real is a rubber-stamp -> never stands as confirmed.
                     if corroborated is None:
-                        bodies = [r.body for r in responses if r is not None and r.body]
+                        # SPA-shell fix: exclude shell-echo bodies from the grounding set BEFORE the
+                        # (unchanged) cites_real_evidence check, so a confirm resting only on SPA-shell 200s
+                        # grounds against nothing real -> the existing ungrounded->INCONCLUSIVE downgrade fires.
+                        bodies = _real_grounding_bodies(responses, sent_sigs)
                         if not cites_real_evidence(verdict.basis, bodies):
                             decision = "inconclusive"
                     if decision == "confirmed":

@@ -38,6 +38,7 @@ from bugginbaby.conference import Plan, RankedItem, cites_real_evidence
 from bugginbaby.executor import ExecutionResult
 from bugginbaby.labclient import LabClient, LabResponse, Refused
 from bugginbaby.llm import LLMError, complete
+from bugginbaby.recon import shell_signature
 from bugginbaby.verdict import adjudicate, contains_sentinel, responses_differ
 
 MAX_REQUESTS = 40          # runaway backstop (candidate for config/); a cap, not a budget
@@ -78,6 +79,11 @@ _DRIVER_SYSTEM = (
     "404/500 and wastes a request). Favor the surfaces recon saw return 200 WITHOUT auth (likely real "
     "exposure to read — e.g. a /ftp directory listing or a backup/config file); a recon 401/403 is an "
     "auth WALL, so do not keep re-hammering it unless you can first obtain a valid session. "
+    "This target is a single-page app: it returns 200 + the app shell (index.html) for ANY unknown "
+    "route, so a 200 is NOT proof a resource exists — a step the transcript marks [app shell] was a "
+    "shell echo, not a real hit; do not chase such paths. Do NOT re-request a path you already tried "
+    "(a step marked [skipped: already visited] was not sent) — spend each request on a NEW grounded "
+    "surface from the recon ground truth above. "
     "Propose the NEXT single HTTP request that best advances toward "
     "demonstrating the planned vulnerability's REAL impact — the actual extent of access (reaching "
     "sensitive data, an admin function, or a genuinely protected resource), not merely that a request "
@@ -170,8 +176,11 @@ async def attack_ranked_plans(run_id, ranked, plans, *, store, executor, total_b
 def _render_step(step: dict) -> str:
     if step.get("refused"):
         return f"  [refused] {step['method']} {step['url']} :: {step['refused']}"
+    if step.get("duplicate"):
+        return f"  [skipped: already visited this attack — try a NEW surface] {step['method']} {step['url']}"
     tail = step.get("error") or f"{step.get('status')} | {step.get('snippet', '')}"
-    return f"  {step['method']} {step['url']} -> {tail}"
+    shell = " [app shell — the SPA returns this for ANY unknown route; NOT a real resource]" if step.get("shell") else ""
+    return f"  {step['method']} {step['url']} -> {tail}{shell}"
 
 
 def _transcript(steps: list[dict]) -> str:
@@ -267,6 +276,8 @@ class LabExecutor:
         requests = 0                     # actual network sends (incl. error responses)
         attempts = 0                     # loop iterations — the hard backstop (bounds refusals too)
         refused = 0
+        visited: set[tuple[str, str]] = set()   # (method, url) already attempted — dedup, don't re-GET
+        shell_sigs: dict[tuple, str] = {}        # HTML fingerprint -> first path that served it (SPA-shell detect)
         total_ms = 0.0                   # sum of LabResponse.elapsed_ms over the real sends
         t0 = time.perf_counter()         # wall clock for time_to_verdict_ms
         telemetry: dict = {"llm_calls": 0, "llm_latency_ms": 0.0}
@@ -330,6 +341,14 @@ class LabExecutor:
 
                 method = (action.method or "GET").strip().upper()
                 url = urljoin(target_url, action.path)   # bound base + relative path (absolute stays absolute)
+                # Dedup (exploration): never re-GET a path already attempted this attack — spend each
+                # request on a NEW surface. The attempt still counts against the backstop, so a driver
+                # that only repeats itself terminates on the cap rather than looping forever.
+                if (method, url) in visited:
+                    steps.append({"method": method, "url": url, "duplicate": True})
+                    await record("request_deduped", method=method, url=url)
+                    continue
+                visited.add((method, url))
                 try:
                     if method == "GET":
                         r = await asyncio.to_thread(client.get, url)
@@ -350,6 +369,16 @@ class LabExecutor:
                 responses.append(r)
                 step = {"method": method, "url": url, "status": r.status, "error": r.error,
                         "snippet": (r.body or "")[:_BODY_SNIPPET]}
+                # SPA-shell detect (exploration): an SPA serves the IDENTICAL app shell for any unknown
+                # route. If this 200's HTML fingerprint (title + script srcs) already appeared at a
+                # DIFFERENT path, this is a shell echo, not a real resource — flag it so the transcript
+                # steers the driver off it. (Non-HTML bodies have an empty fingerprint and are ignored.)
+                if r.status == 200 and r.body:
+                    sig = shell_signature(r.body)
+                    if sig != ("", ()):
+                        if shell_sigs.get(sig, url) != url:
+                            step["shell"] = True
+                        shell_sigs.setdefault(sig, url)
                 steps.append(step)
                 await record("step_executed", method=method, url=url, status=r.status,
                              error=r.error, requests=requests)

@@ -139,10 +139,21 @@ async def test_executes_plan_and_confirms():
 
 
 async def test_request_cap_yields_inconclusive_not_refuted():
-    llm = Fake(attack_pair=[drive(path="/x")], attack_reviewer=[review("continue")])
+    # distinct paths so each proposal is a real send (dedup would collapse a repeating driver)
+    llm = Fake(attack_pair=[drive(path="/a"), drive(path="/b"), drive(path="/c"), drive(path="/d")],
+               attack_reviewer=[review("continue")])
     result, _ = await run(llm, [resp(200, "still nothing conclusive")], max_requests=3)
     assert result.outcome == "inconclusive"
     assert result.requests == 3
+
+
+async def test_repeating_driver_hits_the_cap_via_dedup_not_wasted_requests():
+    """A driver that only re-proposes the same path spends ONE request, then the dedup'd attempts hit
+    the backstop — terminating inconclusive without burning the budget on identical re-GETs."""
+    llm = Fake(attack_pair=[drive(path="/x")], attack_reviewer=[review("continue")])
+    result, client = await run(llm, [resp(200, "still nothing conclusive")], max_requests=3)
+    assert result.outcome == "inconclusive"
+    assert result.requests == 1 and len(client.sent) == 1
 
 
 async def test_crafted_non_lab_url_is_refused_not_crash():
@@ -210,6 +221,30 @@ async def test_persistent_reviewer_llmerror_degrades_to_inconclusive_not_crash()
     kinds = [k for (k, _agent, _p) in store.events]
     assert "inconclusive" in kinds                         # a terminal verdict event was recorded
     assert any(p.get("llm_error") for (_k, _a, p) in store.events)  # flagged as a model-output failure
+
+
+# --- driver exploration: dedup + SPA-shell steering ----------------------------------------------
+
+async def test_driver_does_not_re_get_a_visited_path():
+    """Dedup: a driver that re-proposes an already-visited (method,path) does not spend another request
+    on it — the budget goes to NEW surfaces. The duplicate is logged and the loop asks again."""
+    llm = Fake(attack_pair=[drive(path="/ftp"), drive(path="/ftp"), drive(path="/rest/admin")],
+               attack_reviewer=[review("continue")])
+    result, client = await run(llm, [resp(200, "a real directory listing")], max_requests=5)
+    sent_paths = [urlsplit(u).path for _, u in client.sent]
+    assert sent_paths.count("/ftp") == 1            # /ftp sent once despite being proposed twice
+    assert "/rest/admin" in sent_paths              # the freed budget reached a new surface
+    assert any(e.get("duplicate") for e in result.evidence)   # the repeat was logged, not sent
+
+
+async def test_driver_marks_a_repeated_app_shell_200_as_not_real():
+    """SPA-shell in the driver: when two different unknown routes return the IDENTICAL app shell (200),
+    the repeat is marked shell (not a real hit) so the driver is steered off chasing shell-200s."""
+    llm = Fake(attack_pair=[drive(path="/etc/passwd"), drive(path="/legal.md")],
+               attack_reviewer=[review("continue")])
+    result, _ = await run(llm, [resp(200, _SPA_SHELL)], max_requests=4)   # same shell body for every send
+    flagged = [s for s in result.evidence if s.get("shell")]
+    assert flagged and flagged[-1]["url"].endswith("/legal.md")   # the second identical-shell 200 was flagged
 
 
 # --- schema sanity ---------------------------------------------------------------

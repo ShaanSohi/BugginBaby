@@ -99,8 +99,10 @@ async def test_single_inconclusive_does_not_end_the_run_while_budget_remains():
 
 async def test_inconclusive_explores_to_the_cap_backstop():
     """Task 2: with the driver never yielding and the reviewer always 'inconclusive', the run no longer
-    bails at request 1 — it explores up to the request-cap backstop, then terminates inconclusive."""
-    llm = Fake(attack_pair=[drive(path="/x")], attack_reviewer=[review("inconclusive")])
+    bails at request 1 — it explores NEW surfaces up to the request-cap backstop, then terminates
+    inconclusive. (Distinct paths: dedup collapses a driver that only repeats one path.)"""
+    llm = Fake(attack_pair=[drive(path="/a"), drive(path="/b"), drive(path="/c"), drive(path="/d"), drive(path="/e")],
+               attack_reviewer=[review("inconclusive")])
     result, _ = await run(llm, [resp(500, "nope")], max_requests=4)
     assert result.requests == 4 and result.outcome == "inconclusive"
 

@@ -37,7 +37,7 @@ from pydantic import BaseModel
 from bugginbaby.conference import Plan, RankedItem, cites_real_evidence
 from bugginbaby.executor import ExecutionResult
 from bugginbaby.labclient import LabClient, LabResponse, Refused
-from bugginbaby.llm import complete
+from bugginbaby.llm import LLMError, complete
 from bugginbaby.verdict import adjudicate, contains_sentinel, responses_differ
 
 MAX_REQUESTS = 40          # runaway backstop (candidate for config/); a cap, not a budget
@@ -403,6 +403,16 @@ class LabExecutor:
                 "inconclusive", None,
                 f"request cap reached ({attempts} attempts, {requests} sent) without confirmation",
                 cap_reached=True, attempts=attempts)
+        except LLMError as e:
+            # D2(b): the driver/reviewer's output never validated, so complete() raised LLMError AFTER
+            # its one repair retry (llm.py). The attack path has no per-call catch (unlike run_swarm),
+            # so this used to propagate uncaught and crash the whole run. Fail-closed + verdict-NEUTRAL:
+            # end THIS attack as INCONCLUSIVE (NEVER confirmed) with a recorded event — mirroring the
+            # swarm's per-worker catch and "prefer inconclusive over a shaky confirmed". The confirm bar
+            # above (_corroborate / cites_real_evidence / adjudicate) is untouched: an LLMError can only
+            # ever yield inconclusive here, never a confirm.
+            return await terminate(
+                "inconclusive", None, f"model output unusable after retries: {e}", llm_error=True)
         finally:
             close = getattr(client, "close", None)
             if close is not None:

@@ -15,7 +15,7 @@ import pytest
 from bugginbaby.conference import Plan, cites_real_evidence
 from bugginbaby.labclient import LabResponse, Refused
 from bugginbaby.lab_executor import LabExecutor, _DriverAction, _ReviewVerdict
-from bugginbaby.llm import CallStats
+from bugginbaby.llm import CallStats, LLMError
 
 pytestmark = pytest.mark.anyio
 
@@ -184,6 +184,32 @@ async def test_impact_grade_on_confirmed():
     result, _ = await run(llm, [resp(200, "sensitive records")])
     assert result.outcome == "confirmed"
     assert result.impact_grade is not None
+
+
+# --- D2(b): a persistent reviewer LLMError degrades to INCONCLUSIVE, never crashes ---------------
+
+async def test_persistent_reviewer_llmerror_degrades_to_inconclusive_not_crash():
+    """D2(b): when the 3B reviewer's output never validates, complete() raises LLMError AFTER its
+    repair retry (llm.py — already covered by test_llm::test_retry_then_fail). That LLMError today
+    propagates uncaught out of the attack loop and crashes the whole run. It must instead end THIS
+    attack as INCONCLUSIVE (never confirmed), with a recorded event. Fail-closed + verdict-neutral;
+    the confirm bar (_corroborate / cites_real_evidence / adjudicate) is byte-untouched."""
+    calls = {"reviewer": 0}
+
+    def llm(role, system, user, schema):
+        if role == "attack_reviewer":
+            calls["reviewer"] += 1
+            raise LLMError("qwen2.5:3b output failed schema twice: decision 'inconcise'")
+        return schema(**drive(path="/rest/admin")), CallStats(role, "fake", "m", 1.0, 1, 1, 2, 1.0, 0.0)
+
+    store = FakeStore()
+    result, _ = await run(llm, [resp(200, "admin: SECRET token leaked")], store=store)
+    assert result.outcome == "inconclusive"               # degraded, not crashed
+    assert result.outcome != "confirmed"                  # NEVER a confirm out of a reviewer failure
+    assert calls["reviewer"] >= 1                          # the reviewer path was actually reached
+    kinds = [k for (k, _agent, _p) in store.events]
+    assert "inconclusive" in kinds                         # a terminal verdict event was recorded
+    assert any(p.get("llm_error") for (_k, _a, p) in store.events)  # flagged as a model-output failure
 
 
 # --- schema sanity ---------------------------------------------------------------

@@ -88,6 +88,19 @@ async def test_probed_entries_carry_content_type_and_size():
     assert ftp["ctype"] and ftp["bytes"] > 0          # content-type + size recorded, not just the path
 
 
+def test_evidence_line_is_short_and_sanitized_for_3b_judges():
+    """Raw JSON/brace fragments in evidence tripped the 3B prioritizer into a token-repeat loop
+    (the conference judges read every evidence line verbatim). The status-tagged line stays truthful
+    but short and free of structured-punctuation noise."""
+    from bugginbaby.recon import evidence_line
+    p = {"path": "/api/Challenges", "status": 200, "ctype": "application/json", "bytes": 67755,
+         "snippet": '{"status":"success","data":[{"id":1},{"id":2},{"id":3},{"id":4},{"id":5}]}'}
+    line = evidence_line(p)
+    assert line.startswith("GET /api/Challenges -> 200 application/json")   # truthful status + type kept
+    assert "{" not in line and '"' not in line                              # no JSON punctuation noise
+    assert len(line) <= 120                                                 # bounded
+
+
 def test_driver_prompt_prefers_200_surfaces_over_401_walls():
     """TASK 3: observed_evidence now carries status, so the driver is steered to attack the 200 surfaces
     (real exposure) rather than keep hammering a 401/403 auth wall. Driver prompt only — the confirm bar

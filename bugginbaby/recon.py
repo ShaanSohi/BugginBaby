@@ -41,8 +41,13 @@ def evidence_line(p: dict) -> str:
     size = f"~{p['bytes']}B" if p.get("bytes") else ""
     tag = " ".join(x for x in (ctype, size) if x)
     snip = p.get("error") or (p.get("snippet") or "")
+    # Strip JSON/structured punctuation ({}, quotes, colons, commas) and collapse runs: that raw noise
+    # tripped the 3B prioritizer (which reads every evidence line) into a token-repeat loop. Keep a short,
+    # sanitized hint — the truthful status + content-type + size is the load-bearing part.
+    snip = re.sub(r"(.)\1{3,}", r"\1", re.sub(r"[^A-Za-z0-9/ _.\-]+", " ", snip))
+    snip = " ".join(snip.split())[:48]
     head = f"GET {p['path']} -> {p['status']}"
-    return f"{head}{(' ' + tag) if tag else ''}{(' :: ' + snip[:80]) if snip else ''}"
+    return f"{head}{(' ' + tag) if tag else ''}{(' :: ' + snip) if snip else ''}"
 
 
 class Observation(BaseModel):

@@ -33,6 +33,15 @@ SEED_PATHS = ["/ftp", "/ftp/legal.md", "/ftp/package.json.bak", "/.well-known/se
               "/metrics", "/encryptionkeys", "/rest/admin/application-version", "/redirect"]
 
 
+def sanitize_evidence(s: str, cap: int = 48) -> str:
+    """Make response/model text safe for the 3B judges: strip JSON/structured punctuation ({}, quotes,
+    colons, commas), collapse degenerate character runs, and bound the length. That raw noise tripped the
+    prioritizer (which reads every evidence line) into a token-repeat loop. Single source of truth, shared
+    by evidence_line and the ideator's honest-evidence fallback so no path to the judge is left un-sanitized."""
+    s = re.sub(r"(.)\1{3,}", r"\1", re.sub(r"[^A-Za-z0-9/ _.\-]+", " ", s or ""))
+    return " ".join(s.split())[:cap]
+
+
 def evidence_line(p: dict) -> str:
     """One truthful, status-tagged line for a probed response: 'GET <path> -> <status> <tag> :: <snippet>'.
     The single source of truth for how a probe reads, shared by the recon summary (what the ideator model
@@ -40,12 +49,7 @@ def evidence_line(p: dict) -> str:
     ctype = (p.get("ctype") or "").split(";")[0].strip()
     size = f"~{p['bytes']}B" if p.get("bytes") else ""
     tag = " ".join(x for x in (ctype, size) if x)
-    snip = p.get("error") or (p.get("snippet") or "")
-    # Strip JSON/structured punctuation ({}, quotes, colons, commas) and collapse runs: that raw noise
-    # tripped the 3B prioritizer (which reads every evidence line) into a token-repeat loop. Keep a short,
-    # sanitized hint — the truthful status + content-type + size is the load-bearing part.
-    snip = re.sub(r"(.)\1{3,}", r"\1", re.sub(r"[^A-Za-z0-9/ _.\-]+", " ", snip))
-    snip = " ".join(snip.split())[:48]
+    snip = sanitize_evidence(p.get("error") or (p.get("snippet") or ""))
     head = f"GET {p['path']} -> {p['status']}"
     return f"{head}{(' ' + tag) if tag else ''}{(' :: ' + snip) if snip else ''}"
 

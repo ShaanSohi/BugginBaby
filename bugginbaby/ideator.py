@@ -26,7 +26,7 @@ from bugginbaby.governor import Mode, govern
 from bugginbaby.labclient import LabClient, Refused
 from bugginbaby.llm import CallStats, LLMError, complete
 from bugginbaby.pool import PoolConfig, Throughput, run_pool
-from bugginbaby.recon import Observation, evidence_line, observe
+from bugginbaby.recon import Observation, evidence_line, observe, sanitize_evidence
 from bugginbaby.resources import ResourceSample, make_sampler
 from bugginbaby.store import Store
 
@@ -83,6 +83,14 @@ def _norm(path: str) -> str:
     return re.sub(r"\{[^}]*\}", "", (path or "").split("?")[0]).rstrip("/").lower()
 
 
+def _bound_claim(s: str, cap: int = 400) -> str:
+    """Bound a model-authored claim for the 3B judges: collapse degenerate character runs and length so a
+    pathological hypothesis cannot drive the prioritizer into a token-repeat loop. Prose and punctuation
+    are preserved (unlike evidence sanitize) so the claim stays human-readable."""
+    s = re.sub(r"(.)\1{3,}", r"\1", s or "")
+    return " ".join(s.split())[:cap]
+
+
 def honest_evidence(hyp: "Hypothesis", obs: Observation) -> "Hypothesis":
     """Grounding check at the SOURCE (mirrors the confidence-clamp / evidence-truncate validators; touches
     neither the conference nor the confirm bar). Rewrites observed_evidence to the REAL status-tagged
@@ -97,7 +105,7 @@ def honest_evidence(hyp: "Hypothesis", obs: Observation) -> "Hypothesis":
         if k in by and k not in seen:
             seen.add(k)
             cited.append(by[k])
-    ev = [evidence_line(e) for e in cited][:10] or list(hyp.observed_evidence)
+    ev = [evidence_line(e) for e in cited][:10] or [sanitize_evidence(e, 80) for e in hyp.observed_evidence][:10]
     has_unauth_200 = any(e["status"] == 200 and not _PUBLIC_OK.search(e["path"]) for e in cited)
     hypothesis = hyp.hypothesis
     if claims_unauth_access(hypothesis) and not has_unauth_200:
@@ -105,7 +113,7 @@ def honest_evidence(hyp: "Hypothesis", obs: Observation) -> "Hypothesis":
         statuses = ", ".join(sorted({str(e["status"]) for e in cited})) or "no 200"
         hypothesis = (f"No unauthenticated access demonstrated: probed {paths} returned {statuses} to "
                       f"unauthenticated recon; authentication is enforced (not a broken-access finding).")
-    return hyp.model_copy(update={"observed_evidence": ev, "hypothesis": hypothesis})
+    return hyp.model_copy(update={"observed_evidence": ev, "hypothesis": _bound_claim(hypothesis)})
 
 
 class State(TypedDict, total=False):

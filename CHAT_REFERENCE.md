@@ -1767,4 +1767,528 @@ One combined prompt, framed as a PLANNING + PIVOT phase (minimal coding):
 
 ---
 
+## 41. M5 MERGED + M6 REVIEW UI LANDED to main; four plan docs written
+
+The §40 pivot executed and landed across two CC runs; I verified each gate on disk.
+- **M5 merged** to `main` (`--no-ff`), suite **538**.
+- **M6 review server wired** — the one approved loopback allowlist entry applied; held on `m6-review-ui`, suite **550**. Live smoke: loopback-only bind, zero `127.0.0.1` in any evidence url.
+- **Four plan docs** (plan-only, nothing built): `docs/TRAINER_PLAN.md` (calibrate judge roles only; generators never weight-trained), `docs/RETRIEVAL_M7_PLAN.md` (recon evolves via human-curated retrieval), `docs/UI_RESTYLE_PLAN.md` (apple-design dark-mode, spring playhead), + `DESIGN.md §13` roadmap pivot.
+- **M6 LANDED to `main`** (first evening run): merge **`7f2360d`**, suite **550**. Re-verified on disk: `test_review_server.py` (AST — loopback-only bind, no outbound capability) green; only the one approved allowlist line changed; governor/LabClient/conference/verdict untouched.
+- **`night-tidy-2026-11-12`** (held, merged nowhere): two read-only coverage tests (`_path`, `_span_ms`), suite **552**.
+
+## 42. Firehose #1 — reviewed, then triaged into four tiers
+
+- **`NIGHT_FIREHOSE.md`** (735 lines) — Phase 3 of the first evening run; append-only, one file. Verified: no STOP-list touch, no capability/dep added, no target reached.
+- **Reviewed in depth** — strong architecture/safety reasoning, signal front-loaded. The one real design proposal: **§BC Conference early-stop "governor"** (end deliberation when converged → STOP-for-approval; needs ranking/evidence-based convergence, not text-similarity, + a provably-additive flag-off test). §AH (IDOR-fine-tune walkthrough), §M (tool-for-madness mirror), §AF (anti-backlog) worth promoting into DESIGN/CLAUDE.md.
+- **Triage → `Creative Ideas/firehose-01-triage.md`** (untracked), four tiers: ⚡ immediate / 🔜 towards-the-end / 💭 one-day / 🌫️ ether. ⚡ **autonomous** set = loopback standing test, read-only confusion-matrix extractor, safe contract tests, two small fixes. The **first real end-to-end run** is ⚡ but flagged **human-watched** (not autonomous) — it gates the whole backlog.
+
+## 43. Late autonomous build run — the ⚡ immediate set + Firehose #2
+
+- **`night-build-2026-11-12`** (off `main`, held, merged nowhere): 4 commits, suite **557**, green at each.
+  - `0800897` — standing invariant `test_attacks_evidence_is_target_space` (evidence urls target-space, never loopback).
+  - `708f95f` — contract tests (split_reports classification, phase-map coverage, overview counts).
+  - `5c5bc0f` — TUI support-column alignment (pad visible text, then colorize) + `_TITLE deepen_*` labels. Presentation-only.
+  - `afc65f6` — **`bugginbaby/trainer/extract.py`** (+ `__init__.py` + test): read-only labeled-example + (support × lab-outcome) confusion-matrix extractor; the cheapest first step of TRAINER_PLAN. Verified on disk: imports only `ReviewData` + stdlib (argparse/sys/Counter/dataclass/views); no LabClient/governor/write/network; no allowlist entry; `inconclusive` kept its own class.
+- **Containment verified:** no STOP-list/allowlist file changed; `main` unchanged at `7f2360d`.
+- **`NIGHT_FIREHOSE_2.md`** (822 lines, untracked) — Phase 2; grounded on the triage, stayed off Ether. CC stopped it ~26 min before the cap by its own judgment (filler-avoidance).
+- **Working-tree note:** the three edited files carried CRLF line endings (benign Windows artifact — no `.gitattributes`, `core.autocrlf` unset); the carried night-build content sits uncommitted on `main`'s working tree, night-build's commits intact. Worth a `.gitattributes` + a `git restore` cleanup.
+
+## 44. Overnight Firehose-2 nightmode AUTHORIZED (6 AM EST cap)
+
+Gurshaan sleeping; pure-ideation nightmode — **continue appending to `NIGHT_FIREHOSE_2.md` until 6 AM EST.**
+- Re-scan `Creative Ideas/` (read-only) at the start and every ~10 ideas to stay fresh.
+- **Develop each idea thoughtfully — do NOT rush — but do NOT quality-gate.** Include weak / seemingly-"ether" ideas; **Gurshaan decides what's ether, not CC** ("I WILL DECIDE THAT"). This **explicitly overrides** the prior run's self-censoring early stop — run to 6 AM, don't stop early. Reset/resume if the 5-hour usage limit trips.
+- **One-file containment:** the only write is `NIGHT_FIREHOSE_2.md`; read-only grounding scans are fine; no code, no git, no network, no other file. STOP-list holds. Not committed.
+
+
+---
+
+## 45. Firehose #2 — completed, reviewed, triaged; raw firehoses foldered
+
+- **The §44 overnight nightmode ran to the 6 AM cap** (no early stop this time): `NIGHT_FIREHOSE_2.md` reached **226 sections / 1,415 lines**, append-only, uncommitted. It also produced **`TEST_REPORT.md`** (untracked) — Gurshaan had separately prompted a test run — suite **557/557 green**, two latent findings: a `LabClient`/socket resource leak and a langchain/langsmith Python-3.16 deprecation. Nothing fixed, nothing committed; STOP-list untouched.
+- **Verified the `LabClient` leak is test-only hygiene, not a product fd-leak:** `LabClient` has a proper `.close()` + `__enter__`/`__exit__`, product callers close it (`ideator.py`), and the live tests use `with LabClient(...)`. The leak is one non-`with` unit test + a fixture missing `server_close()`. The chokepoint's resource management is sound.
+- **Reviewed F2 in depth.** It drills one axis — measurement / calibration / epistemics — all rooted in the shipped `extract.py`. **Keystone: §131** (lab "truth" is attack-pair *adjudication*, not reality → write the caveat into TRAINER_PLAN/DESIGN). Standouts: §117 discovery-funnel (master miss-localizer); the oracle-hardening cluster (§82 falsifier's-overruled-rebuttals, §93 false-refutes, §94, §145 null-run, §159 self-consistency); the thesis-tests (§105 swarm-vs-model, §216/§221 swarm-vs-scanner + the one honest number); safety-made-showable (§97/§173); VCR cassettes (§176) for testing; and the concrete next build (§56→§50→§77 scorecard). Discipline (§70/§206): the first real human-watched run outranks all of it; most of the 226 should never be built.
+- **Triaged → `Creative Ideas/firehose-02-triage.md`** (⚡ / 🔜 / 💭 / 🌫️), same shape as firehose-01-triage.
+- **Reorg:** raw firehose dumps moved into a new **`Firehoses/`** folder (`NIGHT_FIREHOSE.md`, `NIGHT_FIREHOSE_2.md`); the triages stay in `Creative Ideas/`.
+- **Still pending:** the `git restore` cleanup of the three CRLF-carried files on `main`'s working tree (the auto-mode classifier blocked the discard; a one-line `git restore bugginbaby/review/views.py bugginbaby/review/tui.py tests/test_review.py` clears it). Also held, unmerged: `ui-restyle-2026-11-13` (if CC has run the restyle prompt), `night-build-2026-11-12`, `night-tidy-2026-11-12`.
+
+
+---
+
+## 46. UI restyle built + reviewed; Gurshaan's revision round (8 presentation-only changes)
+
+- **`ui-restyle-2026-11-13` built and HELD** (5 commits off main, merged nowhere, suite 557 green): spring playhead, translucent materials, typography, the 2D likelihood×impact priority field (the stretch — zero data change), and the a11y floor. Verified on disk: scope **exactly `static/`** (app.css/app.js/index.html, 337/61); no STOP-list/data/views/test touched; `main` unchanged at `7f2360d`; `/api/` seam intact; no new JS deps (hand-written springs). I rendered it against a loopback mock and sent after-shots — the dark flight-recorder identity, phase bands + teal playhead, and the 2D field all read well.
+- **Gurshaan's visual review → revision round (all presentation-only; continue on the held branch):**
+  1. No curved corners — every rectangle sharp (border-radius 0).
+  2. Findings = a **scoreboard**, not the 2D graph.
+  3. Attacks **collapsible** (click-to-expand), each titled with its attack vector (cluster / vuln class). "Love the info; want to click into it."
+  4. Replay phase colors: recon = **blue**, conference = **green**, attack = **red** (was recon·blue / conference·purple / attack·teal).
+  5. **Monochrome** dark mode — neutral near-black / AMOLED black, NOT the blue-graphite #0e1116; surfaces/borders neutral, no blue cast. Functional colors (phases, verdicts, teal playhead) stay.
+  6. Frame phase-tag color = the phase's color (the "Run Started" recon tag = blue).
+  7. Header: remove the "flight recorder" subtitle, enlarge the BugginBaby wordmark, keep the square logo placeholder with room for a future logo.
+  8. **Title Case** on all UI titles/labels (frontend transform — "Run Started", "Security Misconfiguration"); do NOT edit views.py.
+- Note: #4 + #5 give green/red double duty (phase bands AND verdicts) — flagged to Gurshaan, honoring the request. Revisions continue on `ui-restyle-2026-11-13`, still HELD.
+
+
+---
+
+## 47. Restyle revision round landed; Gurshaan's round 2 (6 more presentation-only changes)
+
+- **The 8-change revision round built and HELD** on `ui-restyle-2026-11-13` (6 commits: `bc6c1c0` sharp-corners, `efffbda` findings-scoreboard, `cc9b06b` attacks-accordion, `bf8589f` phase-colors + monochrome + phase-tag, `fa6afb0` header, `5d21d8f` title-case; suite 557 green). Verified scope exactly `static/`; no data/views/safeguard touched; `/api/` seam intact; no new deps. Green/red double-duty handled (dimmer phase shades, brighter verdict chips); playhead brightened to #34e6cf to read over the green band. (Untracked `UI_RESTYLE_REVISION_STATE.md` is CC scratch, not committed.) I rendered the result against a loopback mock and sent after-shots.
+- **Gurshaan's round 2 (all presentation-only; continue on the held branch):**
+  1. **Timeline slower by default**; the current (faster) speed becomes an explicit **fast-forward button** on the transport.
+  2. **Per-stage swarm graph (new view)** — for each stage, show the AI agents used: role, persona/leaning (if any), and parallel vs. together. A graph with a legend. Built from the run's REAL bundle data (events' agents, findings' personas, transcript roles, analysis by_role); if the data lacks the granularity, STOP and report — do NOT fake it or touch views.py.
+  3. **Bigger brand** — BugginBaby wordmark + square logo take up more of the top-left corner (beyond last round's enlargement).
+  4. **Transcript gets the AI tags** from #2 (role/leaning per entry; shared tagging vocabulary + legend).
+  5. **Animated rail background** — subtle low-opacity "green-console / matrix" animation behind the LEFT runs rail only; run buttons keep their current color + readability; OFF under reduced-motion.
+  6. **Final "Lab" results view (new view) with a re-score** — each cluster's result + Conference *predicted* score (likelihood×impact) vs. the *actual* post-attack re-score (confirmed → realized, refuted → ~0, inconclusive → partial). Pure frontend compute over `findings_board`; the predicted-vs-actual / calibration story made visible.
+- All continue on `ui-restyle-2026-11-13`, HELD. #2/#4 grounded in real data (no invented agents); #6 surfaces the predicted-vs-actual idea as a view. Two new tabs (Swarm, Lab) join the existing five.
+
+
+---
+
+## 48. Round 2 approved; night shift #3 dispatched — consolidate → calibration spine → parallel test audit → Firehose #3
+
+- **Restyle round 2 landed & approved.** All 6 changes built + HELD on `ui-restyle-2026-11-13` (`dfb3573` slower-play+⏩, `6f18612` Swarm graph, `88b4982` Lab re-score, `3df0b6d` matrix-rain, `86bc94f` bigger-brand, `deb1278` transcript tags; 557 green, scope static-only, `/api/` seam intact, no new deps). Gurshaan: "looks fantastic for now." Noted mutually: Swarm/Replay are honest renderings of a thin fixture and will densify once real models drive the pipeline. CC's data-gap flag accepted: true parallel-vs-sequential topology isn't recorded (only serialized timestamps) — exact concurrency needs a later `views.py` change (per-agent spans or a `parallel_group` id); nothing fabricated.
+- **Night shift #3 (this run, ~11:45pm Thu → 5:30am Fri EST) — a build + test + ideate overnight, four phases, dispatched to CC:**
+  - **Phase 0 — Land the approved restyle on `main`.** Merge `ui-restyle-2026-11-13` → `main` only (the one approved thing merges unattended); full suite + structural safety tests green; a non-clean merge ABORTS (never forces, never corrupts `main`).
+  - **Phase 1 — The calibration spine, on `trainer-calibration-2026-11-14`, HELD for one morning review.** Branch from the updated `main`, merge in `night-build-2026-11-12` (the read-only `extract.py` + the tui column-align fix + the loopback/contract tests) and `night-tidy-2026-11-12` (one views test) — so the extractor + all new work land together for a single review. Then build, in the Firehose-#2 triage order: **§56** the deliberately-MISCALIBRATED fixture (the enabler — the diagonal demo fixture can't exercise any calibration metric) → **§50/§34** per-band calibration, the `yes`-band false-rate = the gate number, with Wilson intervals (+ §64/§65 extractor robustness & conclusive-join) → **§77** the one `report` scorecard (minimum-viable-trainer: one screen, three numbers) → **§117** the discovery funnel; then the pure-read metric family as budget allows (§2 per-role, §24 evidence-coverage, §37 clamp-delta, §11 judge-disagreement, §85 reliability diagram; §6 versioned export + §43 by-run split). All extend `extract.py` as pure reads over persisted runs + the fixture — no network, no LabClient, no judge/prompt/band edits, wired into NO live decision (inert tooling). Trainer boundary held: **judgment-only, measurement-only; editing `_BANDS`/clamp/`adjudicate`/`_enforce_verdict` STOPS for approval** (DESIGN §13 l.446).
+  - **§131 keystone into the docs (not a build):** the lab `outcome` is attack-pair *adjudication*, not reality — every calibration number carries that caveat → appended to `TRAINER_PLAN` / `DESIGN`, with §206 ("most ideas should never be built") + §60 ("propose a read before a build") as standing principles. Existing boundary text untouched.
+  - **Phase 2 — Parallel test audit (report-only).** After the build, CC spawns multiple **Opus 4.8** subagents in parallel, one per already-built subsystem (governor · ideator swarm · conference/clamp · attack-pair/verdict · LabClient/chokepoint · review server+UI · trainer extractor · store/CLI), to test & probe and write findings into **`NIGHT_TEST_AUDIT_2026-11-14.md`** — bugs/risks/gaps to fix LATER. No code changes, no safeguard edits, NO live lab run (the first real run stays human-watched).
+  - **Phase 3 — Firehose #3 (fills to 5:30am).** Pure ideation → `Firehoses/NIGHT_FIREHOSE_3.md`; every 10 ideas re-read the four triage tiers to stay fresh; NO quality-gating ("every idea is good, no matter what"); full depth per idea — the reasoning for it + why it's worth consideration.
+- **Pacing:** commit every unit + a timestamped `NIGHT_LOG_2026-11-14.md` so a pause never loses work; on the 5-hour usage limit, resume after reset and continue to 5:30am; stay under 98% of the weekly cap (wind down gracefully if neared). Enter Phase 2 by ~2:30am at the latest so testing isn't skipped. `CHAT_REFERENCE.md` is mine — CC does not write to it.
+
+
+---
+
+## 49. Night shift #3 — verified on disk; forward step: land calibration, harden the chokepoint (H1), triage the audit
+
+- **All four phases ran to completion (resumed once after the 5-hr reset). I verified the safety-critical claims on disk, not from the report.**
+- **Phase 0 — restyle landed on `main` (`deb1278`).** `7f2360d..main` = exactly the three `static/` files; suite + named structural guards green. The "CRLF-noise" pre-flight files were actually REAL night-build work (tui column-fix, `_TITLE` entry, 5 tests): CC hit the conditional ("restore only if pure line-endings, else STOP"), did NOT discard, and the content arrived via the night-build merge. Nothing lost — the guard worked.
+- **Phase 1 — calibration spine, HELD on `trainer-calibration-2026-11-14` (`1b08cad`); verified MEASUREMENT-ONLY.** Diff vs main = `trainer/` + tests + docs + the two night-build presentation lines (`review/tui.py` +6, `review/views.py` +1); **zero** safeguard/judgment files. Trainer imports only argparse/sys/Counter/dataclass + ReviewData/views — no network, no LabClient, no governor. Honors the plan to the letter: `inconclusive` kept its own class, NEVER folded into `refuted`; every scorecard number prints the §131 caveat ("'actual' = the attack pair's adjudication, not ground truth"); Wilson intervals real; the §56 fixture is inert (test-only, imported by no runtime code). Built §56 → §50/§34 → §77 → §117; CLI `python -m bugginbaby.trainer {extract,report,…}`; docs got §131/§206/§60. On the deliberately-miscalibrated §56 fixture: yes-band false-rate **0.60** (no 0.75, partial 0.33); scorecard **D 0.60 · recall 0.40 · inconclusive 0.25 · ECE 0.277 · Brier 0.293**; funnel 20→18→16→5. Suite **572** (CC native; the Windows venv can't execute from the Linux bridge VM). Merges nothing.
+- **Phase 2 — `NIGHT_TEST_AUDIT_2026-11-14.md`: 4 parallel Opus-4.8 auditors, report-only. 1 HIGH / 6 MEDIUM / 12 LOW / 7 NIT; no invariant breach.** **H1 (HIGH) is a real regression-detection gap in the egress proof — I confirmed it independently.** The structural test (`tests/test_labclient.py`) is an import ALLOWLIST, so a new module (`import socket`, even `from socket import socket`) is caught at import; and `BANNED_ATTRS` is caught in attribute form (`asyncio.create_connection()`) and via getattr — BUT in the six files where `asyncio` is allowlisted, a BARE-imported primitive (`from asyncio import create_connection; create_connection()`) slips through, because `banned_bare` is built only from `from os import …`. Current code is clean (no file does this); the GUARD has the blind spot. H1/M2/M3 are safeguard/adjudication-adjacent → reviewed branch, test-first, not autonomous.
+- **Phase 3 — `Firehoses/NIGHT_FIREHOSE_3.md`: 44 ideas (§227–§270)**, pushed into #1/#2-underexplored territory (target→agent injection, lab fidelity/transfer, operator rigor, failure-mode observability, corpus governance, authorization/accountability).
+- **Forward step (this turn's prompt), a security-tool priority — close the one real egress-proof gap before adding surface:**
+  - **(A) Land `trainer-calibration-2026-11-14` → `main`** (I reviewed it; measurement-only), gated on green suite + the named structural guards + scope = the branch diff only; abort-on-problem.
+  - **(B) Chokepoint hardening (H1) + the two trainer nits (`wilson(k>n)`, funnel negative-drops), TEST-FIRST, HELD on `chokepoint-hardening-2026-11-14`.** Prove the bare-asyncio-import gap with a failing test, then extend the `banned_bare` pre-pass to also capture bare imports of `BANNED_ATTRS` names (ADD detection only; no runtime change; no false positives). I review the AST diff before it lands.
+  - **(C) Triage the whole audit → `docs/AUDIT_BACKLOG.md`** (severity · subsystem · safeguard-adjacent? · proposed fix/branch · disposition). **M2/M3 and any safeguard/adjudication finding are NOT fixed autonomously** — triage only.
+  - The first real human-watched end-to-end run stays the true #1.
+
+
+---
+
+## 50. Firehose #3 — reviewed & triaged; triage files pruned of landed work
+
+- **FH3 (`Firehoses/NIGHT_FIREHOSE_3.md`, §227–§270, 44 ideas) reviewed idea-by-idea, then triaged → `Creative Ideas/firehose-03-triage.md`** (same four-tier format as #1/#2). FH3 is the strongest of the three: generated into deliberately under-explored territory, its through-line is the *other side* of the boundaries the project hardened — **ingress** (vs egress), reasoning-vs-recall, the operator, the corpus-over-time, the autonomous runner, external credibility.
+- **Distribution: ⚡ 9 · 🔜 31 · 💭 4 · 🌫️ 0** (empty by design — disciplined ideation, no filler; items echoing FH2 are those made concrete, not restatements).
+  - **⚡** = draw the undrawn ingress boundary (**§227** threat model, **§229** manipulative-target fixture + adjudication-robustness test, **§230** ingress map) + two cheap guards (**§247** schema-migration test, **§262** session self-audit) + three write-it-down-now lessons from the night run (**§263** resumability, **§264** check-don't-trust-preflight, **§265** conform-don't-widen → CLAUDE.md/DESIGN) + **§268** honest-limitations doc. Plus the standing human-watched #1 (§27).
+  - **🔜** highlights: **§232 evidence-grounding is the first metric to build once runs exist** (it measures "does the swarm reason?"); **§255 is the evidence base required before any §13 Platt work**; **§260 (walker mutation-canary) rides with the current H1 hardening branch**; §228 ingress-fence is a reviewed branch. **💭** = §237/§252/§257/§269.
+- **Pruned the triage files of completed+tested+landed work (Gurshaan's request):** FH1 — removed the whole ⚡ autonomous-safe block (loopback test §I, extractor §E1/§AC, contract tests §AO, tui/`_TITLE` fixes §O) + the UI-restyle 🔜 item (all on `main`). FH2 — removed the ⚡ docs group (§131/§206/§60) and the three built spine bullets (§56, §50/§34, §77/§218) + §117 from the diagnostics line; de-staled the build-order footer. What remains in each file is pending-only.
+
+## 51. Forward step complete & verified — spine on `main`; H1 hardening HELD; audit backlog tracked
+
+- **Phase A — the calibration spine landed on `main` (now `7c27597`).** `ff-only` merge `deb1278→1b08cad`, then the backlog commit. 572 green; named guards green (chokepoint AST, target-space, review read-only + loopback-bind). Scope = the branch diff only; **DESIGN.md in the diff is expected** (the §131/§206/§60 one-liner I asked for), not an overreach. `main` now carries: the read-only extractor, the §56 fixture, §50/§34 per-band + Wilson, the §77 scorecard, the §117 funnel, the tui/`_TITLE` fixes, the loopback/contract tests, and the TRAINER_PLAN/DESIGN principles.
+- **Phase B — chokepoint hardening + two trainer nits, HELD on `chokepoint-hardening-2026-11-14` (`a7c7355`, 3 commits, merges nothing).** I reviewed the H1 AST diff myself: `banned_bare` became a name→primitive map that now also captures **bare** imports of `BANNED_ATTRS` from any module (`from asyncio import open_connection; open_connection()`), the alias case reports the underlying primitive, and a new parametrized test asserts the three cases against `ideator.py` (asyncio legitimately allowlisted). Detection-only, no runtime code touched; CC confirmed the real-tree `test_only_labclient_touches_the_network` stays green (grepped first — no file bare-imports a banned primitive). Nits: `wilson()` clamps k∈[0,n]; funnel clamps stage-drops at ≥0. 577 green. **Sound on my review — awaiting Gurshaan's go to merge.**
+- **Phase C — `docs/AUDIT_BACKLOG.md` on `main`: every finding routed.** 1 HIGH (H1, fixed-held) · 6 MEDIUM · 12 LOW · 7 NIT. Reviewed branches proposed: `verdict-corroboration-review` (M2 ground an uncorroborated confirm, M4 `_corroborate`, M5 reports ordering, L10), `conference-clamp-review` (M3 clamp fail-closed, L2/L3/L5), `governor-labclient-review` (M1 loopback over-refusal, L1, N1/N2/N7), and a `robustness-batch` (M6 + LOW/NIT). Nothing safeguard/adjudication-adjacent was touched.
+- **New data-gap found (follows §60):** **§2 per-role calibration is NOT computable from the persisted schema** — the Conference persists one *aggregated* `judgment.support` per cluster, not per-prioritizer/falsifier verdicts. Honest §2 needs a producer-side schema change (reviewed), not a fabricated read. Recorded in TRAINER_PLAN; §2 still sits in FH2's ⚡ list but is now schema-blocked, not a pure read.
+- **Next (Gurshaan's call):** my review is done → merge `chokepoint-hardening-2026-11-14`, then open the first reviewed branch (likely `verdict-corroboration-review` — M2/M4 harden against false CONFIRMEDs, the core value). The first real human-watched run remains the true #1.
+
+
+---
+
+## 52. Creative Ideas reorg dispatched (pivot to per-category files); next = merge vetted H1 + build-hold verdict-corroboration
+
+- **Model confirmed with Gurshaan:** `Firehoses/` = the immutable raw ARCHIVE (every idea, only ever read, never edited); `Creative Ideas/` = the living CHECKLIST (pruned as work lands). Today's pruning touched only the triage files; the archive is untouched. (Laptop briefly dropped off the bridge mid-confirmation — verified from the session's own write-record, disk re-check on reconnection.)
+- **Reorg dispatched to CC (Phase 1, do FIRST):** pivot `Creative Ideas/` from one-triage-file-per-firehose (each holding all four tiers) → one file PER CATEGORY holding all firehoses, each idea tagged `FH<n> §<sec>` so it still resolves to the archive. Files: `00-README.md` (legend + §27/§70/§206 spine discipline + Firehoses-is-archive note + firehose→archive index + FH1's "useful non-ideas" pointers), `01-immediate.md` (⚡), `02-towards-the-end.md` (🔜), `03-one-day.md` (💭), `04-ether.md` (🌫️). Disposition sub-groups preserved per idea (autonomous-safe / write-it-down-now / human-watched-NOT-autonomous / reviewed-branch-STOP-for-approval / after-a-corpus / presentation-only / design-only). The one cross-firehose duplicate (the first real run) merged into one entry citing all sources. Old per-firehose triage files removed after a migration count-check. Archive read-only; files stay untracked scratch.
+- **Next step (Phase 2, same prompt):** merge the vetted `chokepoint-hardening-2026-11-14` (H1 + 2 nits; AST diff reviewed — detection-only, strengthens the egress proof), gated on green suite + the real-tree chokepoint test + scope check, abort-on-problem; then open `verdict-corroboration-review` from main and build M2/M4/M5/L10 **test-first, HELD** — M2 grounds an uncorroborated reviewer-"confirmed" (token-overlap of `verdict.basis` vs captured snippets → INCONCLUSIVE if it cites nothing real), M4 fixes `_corroborate`'s spurious downgrades (transition-anywhere; `None` when too short), M5 orders `store.reports()`, L10 wires `responses_differ` for IDOR. All adjudication-adjacent → downgrade-only (never weaken the no-false-CONFIRMED bias), HELD for my diff review before merge. The first real human-watched run stays the true #1.
+
+
+---
+
+## 53. Low-usage session + Creative Ideas reorg + image cleanup — all landed/verified
+
+- **Low-usage session (frugal, ~76K tokens / ~0.5%): Track 1 docs on `main`, Track 2 HELD.** Four capture/plan docs committed to main: `CLAUDE.md` (the three autonomous-run lessons — resumability, checked-preflight, conform-don't-widen), `docs/INGRESS_THREATMODEL.md` (the ingress dual of the egress chokepoint — target bytes are untrusted model input — with the per-role ingress map; mitigations marked planned), `docs/LIMITATIONS.md` (honest can't-claims: Juice-Shop-only, label≠ground-truth, small-N, ingress gap), `docs/FIRST_RUN_RUNBOOK.md` (step-by-step for the human-watched first run). The 9-item **`robustness-batch`** (M6/L7/L4/L11/N4/L9/L12/N3/N6) built test-first, 580 green, **HELD**.
+- **`Creative Ideas/` reorganized (per-firehose → per-category) and verified on disk.** 3 triage files → 5 files: `00-README.md` (legend · §27/§70/§206 spine · immutable-archive note · FH→archive index · FH1 useful-non-ideas pointers), `01-immediate.md` ⚡, `02-towards-the-end.md` 🔜, `03-one-day.md` 💭, `04-ether.md` 🌫️. Each idea `**FH<n> §<sec>**`-tagged (0 untagged); disposition sub-groups preserved + merged across firehoses; dense FH2 comma-lists kept as grouped bullets; the six shipped FH3 items dropped; the one cross-firehose dup (first real run) merged citing FH1 §A1/§P1 · FH2 §27/§54 · FH3 §27. Tag-union 266 = 266 (exact set equality). Old triage files removed; `Firehoses/` archive untouched (735/1415/365, §27 present, 6 shipped absent — re-verified).
+- **Image cleanup (Gurshaan's instruction):** 18 presentation PNGs in `talk/` removed; gate passed first (nothing in `bugginbaby/`/`tests/` references an image, static dir has none); `talk/*.html|*.js` sources kept (they regenerate the figures). 0 images remain; confirmed no code/test image reference broke.
+
+## 54. Night shift #4 dispatched — advance the build, then Firehose #4 (new `<fh>_<id>` numbering), till 10 AM
+
+- **New idea-ID scheme (moving forward, Gurshaan's call):** from Firehose #4 on, each idea is `<firehose#>_<seq>` — FH4 ideas are `4_001`, `4_002`, … with the counter RESET to 1 per firehose (the leading number carries the firehose), so IDs stay short as firehoses accrue instead of a runaway global §-counter. Earlier firehoses are NOT renumbered (FH1 letter-tags, FH2 §1–226, FH3 §227–270 stay); the scheme applies only to new firehoses.
+- **Night shift #4 (this run, ~00:25 → 10:00 AM EST; resumes on usage-limit reset; stay <98% weekly; commit-per-unit + `NIGHT_LOG_2026-11-16.md`). Two phases:**
+  - **Phase 1 — advance the build.** Merge the two held branches to main, each gated (full suite + structural guards green, scope-checked, abort-on-problem, never force): `chokepoint-hardening-2026-11-14` (H1 detection-only + 2 nits — AST diff reviewed) and `robustness-batch` (the 9 pure-robustness fixes — I reviewed all diffs: L11 stricter impact-grade coercion, L4 evidence-dedupe, N4 404 with loopback/read-only intact, L12 fixture-FD fix with the structural walker untouched; none weaken a safeguard). Then open `verdict-corroboration-review` and build M2/M4/M5/L10 **test-first, HELD** (adjudication grounding — downgrade-only: M2 grounds an uncorroborated "confirmed" → INCONCLUSIVE, M4 fixes `_corroborate`, M5 orders `reports()`, L10 wires `responses_differ` for IDOR). I review before it merges.
+  - **Phase 2 — Firehose #4** (`Firehoses/NIGHT_FIREHOSE_4.md`, fills to 10 AM): pure ideation, `4_XXX` IDs, no quality-gating ("every idea is an idea to write down, no matter how dumb"), full depth per idea; every 10 ideas re-read the category checklists (`01-immediate`…`04-ether`) to stay fresh.
+- **Note:** the earlier "saved for later" prompt's Phase 1 (reorg) is now obsolete (done + its input files deleted); its Phase 2 (merge H1 + verdict-corroboration) is folded into Phase 1 above.
+
+
+---
+
+## 55. Night shift #4 complete & verified; verdict-corroboration reviewed (sound, net-safer); next: merge it + conference-clamp-review
+
+- **Phase 1A — both held branches merged to `main` (now `65f96ad`), verified folded in.** `chokepoint-hardening-2026-11-14` (merge `0a55345`, 577 green) + `robustness-batch` (merge `65f96ad`, 585 green; one expected `test_trainer_calibration.py` conflict resolved keep-both). Both commits are ancestors of main; structural guards green.
+- **Phase 1B — `verdict-corroboration-review` HELD (`6b5700d`); I read the full diff.** Scope is exactly `lab_executor.py` + `store.py` + their tests — **`adjudicate`, `clamp_likelihood`/`_BANDS`/floors, `_enforce_verdict`, the governor and the chokepoint are untouched** (verified in the diff). 591 green.
+  - **M2 (the key new guard):** an uncorroborated reviewer-`confirmed` is now gated on `cites_real_evidence(verdict.basis, response bodies)` — the Conference judges' OWN grounding check, reused (no conference.py edit) — and downgraded to INCONCLUSIVE if its basis cites nothing real. Catches rubber-stamp confirms the old code let through → **lowers false-CONFIRMED risk.**
+  - **M4 / L10 (correctness):** `_corroborate` no longer returns `False` (contradict) on a too-short/non-adjacent sequence — it returns `None` (reviewer stands, low-confidence) and detects a status transition ANYWHERE; L10 wires `responses_differ` so the IDOR differential is a real signal (identical objects still contradict → downgrade). These remove spurious downgrades — but every confirm they route to `None` still passes M2's grounding gate.
+  - **M5:** `store.reports()` → `ORDER BY rowid` so `confs[-1]` is deterministically the latest conference report.
+  - **My verdict: sound, net-reduces false-CONFIRMED risk.** It IS a behavioral change to the verdict pipeline (some verdicts flip), done test-first. Mergeable on my review.
+- **Phase 2 — `Firehoses/NIGHT_FIREHOSE_4.md`: 40 ideas (`4_001`–`4_040`), new `<fh>_<id>` scheme working.** Themes: attack-pair craft · scale economics · honest benchmarking vs scanners · tool-as-software · human-AI collaboration · multi-agent pathologies · epistemics/ground-truth · field-boundary safety mechanics (gating/inertness only). Ready for the review→triage cadence whenever.
+- **Next step dispatched (focused, not a night run):** merge `verdict-corroboration-review` → main (reviewed, gated), then build `conference-clamp-review` (M3 clamp fail-closed, L2 don't-reward-convergence-on-a-falsified-claim, L3 drop the anchoring channel, L5 id-norm collisions) **test-first, HELD, STRENGTHEN-ONLY** (no loosening the clamp — STOP-and-flag if a fix would need it). **Deferred:** `governor-labclient-review`'s M1 *loosens* the loopback over-refusal → do that in a together-session with Gurshaan watching, not autonomously. The first real human-watched run (§27, runbook now written) remains the true #1.
+
+
+---
+
+## 56. Forward step complete; conference-clamp-review reviewed (sound, strengthen-only) — next: the first real run
+
+- **`verdict-corroboration-review` merged → `main` (`d884c7c`, --no-ff).** 591 green, named guards green, scope = `lab_executor.py` + `store.py` + tests only (verified). The adjudication-grounding hardening (M2 grounding gate / M4 _corroborate / M5 ordering / L10 IDOR) is now live on main.
+- **`conference-clamp-review` HELD (`b6f9f19`); I read the clamp diff.** Scope = `conference.py` + `test_conference.py` + `test_conference_hardening.py` only — `adjudicate`, `_enforce_verdict`, governor, LabClient untouched. All four changes strengthen-only / fail-closed:
+  - **M3** — `clamp_likelihood` fails closed: an unknown support verdict coerces to `"no"` (most conservative band, never KeyError, never a higher band); `None`/`NaN`/`±inf` floor to the band's low end (previously `None` crashed and `+inf` escaped to the ceiling — now floored). Strictly more conservative.
+  - **L2** — the +0.10 cross-persona convergence bonus is gated on `support != "no"`: a falsified ("no") claim never gets the bonus. Strictly lowers some likelihoods, never raises.
+  - **L3** — removed the shared prior-round aggregate-top readback from the prioritizer prompt (the groupthink-anchoring channel); transcript still recorded, each prioritizer judges fresh. Judgment-prompt only.
+  - **L5** — `_resolve_ids` is collision-safe: a normalized-key collision now requires an exact case-folded match, so two distinct cluster ids can't be conflated (fail closed).
+  - CC ran the clamp/floor/band/downgrade-only invariant tests explicitly — all green; full suite 608. **My verdict: sound, mergeable.** (Cosmetic nit: a now-stale comment in `test_clamp_floor_holds_against_extremes`; assertions still hold — clean up later.)
+- **Next move (advised):** merge `conference-clamp-review` (reviewed), then **the first real human-watched end-to-end run (§27)** is the highest-value move — the pipeline is now well-hardened (egress proof strengthened, adjudication grounded, clamp fail-closed), the runbook (`docs/FIRST_RUN_RUNBOOK.md`) is written, and the entire 🔜 tier (grounding metrics §232, calibration on real data, the golden cassette §261, operator tools) is BLOCKED on having one real run. Lower-priority pending: `governor-labclient-review`'s M1 (loosens the loopback guard → together-session with Gurshaan) and the FH4 review→triage.
+
+
+---
+
+## 57. First real run attempted — Phase 0 green except Docker (blocked, fail-closed); forward: merge clamp, then run
+
+- **The first human-watched run reached Phase 0; CC correctly STOPPED on one blocker — Docker Desktop not running — rather than proceed, exactly the fail-closed protocol.** All other pre-flight green: full suite 591, `test_only_labclient_touches_the_network` green, `govern example.com` → REFUSE (default-deny), review server binds `127.0.0.1`, Ollama up, roster models present (`qwen2.5-coder:7b` + `llama3.1:8b`). The lab-target govern returned REFUSE *right now* — correct fail-closed ("labnet not found / docker unavailable"); it flips to LAB once the lab is booted. Nothing touched the lab target or the network.
+- **Provenance decision (CC raised it):** the first run is the foundational labeled corpus, so it should be produced by the most-hardened reviewed code. `main` (`d884c7c`) has the M2 adjudication grounding live; the clamp fail-closed (M3/L2, + L3/L5) is on the **reviewed-but-held** `conference-clamp-review` (`b6f9f19`). Resolution: **merge `conference-clamp-review` first**, then run — so the corpus records the fully-hardened pipeline.
+- **Forward dispatched (in-depth prompt):** Phase 0 — merge `conference-clamp-review` → main (reviewed, gated, skippable). Phase 1 — bring Docker up (launch + wait if needed) + `docker compose up -d --wait` + re-confirm `govern` lab target → LAB (sealed). Then the watched run: 🚦 GATE A (scope/roster + go) → `swarm` (recon; reasoning-vs-recall + ingress watch) → `confer` → 🚦 GATE B (present the attack plan, wait for go) → `attack` (bounded, lab-only, downgrade-only; ungrounded confirm → INCONCLUSIVE) → review UI → report + preserve the corpus (record the model identity). Lab-only; STOP on any off-lab dial / cap breach / escalation.
+
+
+---
+
+## 58. First run at GATE A — clamp merged, lab sealed, models confirmed; forward: go with the slice, recon→confer→GATE B
+
+- **Clamp hardening merged → `main` (`f7975f0`): the provenance question is resolved — the first corpus runs on the fully-hardened, reviewed pipeline.** `conference-clamp-review` (M3/L2/L3/L5, strengthen-only) is in; full suite 608, clamp floor/band/downgrade-only + chokepoint + target-space + review-loopback invariants green; scope = 3 files.
+- **Lab up + sealed, verified:** 3 containers healthy; `govern` lab target → LAB (dial 127.0.0.1:3000), non-lab → REFUSE; the gateway serves 200 on loopback while a DIRECT dial to `172.30.0.10` from the host **times out** (sealed, internal network, no internet egress).
+- **Corpus model labels:** `qwen2.5-coder:7b` → ideator / clusterer / attack-pair driver; `llama3.1:8b` → falsifier / prioritizer / planner / lead / attack reviewer. Both pulled.
+- **Recon budget is a hard global ceiling of 25 GETs** (`MAX_REQUESTS=25`, validator-enforced), shared across the whole swarm — target traffic is bounded by design regardless of roster size; the attack pair runs under its own separate cap. Scope legibility is about *how many findings to follow*, not traffic.
+- **Scope:** `config/roster.yaml` = 15 ideators (every vuln-class × persona). CC recommended a modest first-run **slice: 3 ideators — `broken_access_control` × {insider, follow_the_money, recon_maximalist}, cap 12** (one contrast group → a cross-persona cluster exercising clustering + the clamp's convergence; Juice Shop has real BAC bugs so the attack phase has something to probe; few findings to watch). Alternative: the full 15-ideator roster at cap 25.
+- **Forward dispatched:** go with the recommended slice → `swarm` (recon; reasoning-vs-recall + ingress watch) → `confer` (watch the cross-persona cluster + conservative convergence) → 🚦 **GATE B** (present the attack plan, wait for Gurshaan's live-fire go) → `attack` (bounded, lab-only, downgrade-only; ungrounded confirm → INCONCLUSIVE) → review UI → report + preserve the corpus (record per-role model identity). Full-roster swap noted as the one-line alternative.
+
+
+---
+
+## 59. First recon landed (3 grounded findings); confer hit a single-cluster robustness gap — pivot to full roster + bump Ollama
+
+- **Recon RAN — the pipeline observed the real lab.** The 3-ideator slice (`broken_access_control` × {insider, follow_the_money, recon_maximalist}, cap 12) produced **3 grounded findings**, run_id `20261116T200708Z-582af5`, fully contained. First real recon against the sealed lab — a milestone.
+- **Confer stalled on a real robustness gap (fail-closed, NOT a safety issue).** The 3 personas' BAC findings clustered into ONE cross-persona cluster; the prioritizer then emits ~one ranking item per member finding (3 identical BAC items for the single cluster), so `_resolve_ids` refuses the ambiguous coverage (fail-closed) and the round retries — no `ranking_posted` after 10+ min. `deliberate()`'s single-cluster trivial-consensus shortcut only fires AFTER a ranking resolves, so it never reaches it. Compounded by Ollama serializing the 3 parallel prioritizers (~110s/call at ~50% CPU). Safe, but it won't self-resolve by retrying.
+- **Decisions (Gurshaan's call → continue forward):**
+  - **Scope pivot → full roster.** Stop the grinding background confer (`bc46qvbrw`); re-run from recon with `config/roster.yaml` (15 ideators) at cap 25 (fresh run_id). ~8–9 distinct vuln-class clusters → distinct ranking ids → the single-cluster duplicate mode doesn't trigger. The slice recon run stays preserved.
+  - **Ollama CPU bump (Gurshaan OK'd ~80–90%, from ~50% — fine maxing CPU).** Raise `OLLAMA_NUM_PARALLEL` (≥3, so the parallel prioritizers don't serialize) + the inference thread count toward the core count; restart Ollama. Local-inference only — no safeguard/chokepoint impact.
+- **Follow-up (NOT mid-run):** the single-cluster degenerate case is a genuine robustness gap worth a **held-branch** fix — e.g. the prioritizer emits one ranking item per CLUSTER, or `deliberate()`'s single-cluster shortcut fires before the ranking resolves. Backlog it; fix with review, not live.
+- **Forward dispatched (concise, delta-only):** stop the grind → bump Ollama → re-run recon full → continue per the existing first-run prompt (confer → 🚦 GATE B → attack → review → report). Lab-only; gates unchanged.
+
+
+---
+
+## 60. Pivot executed — Ollama tuned, full-roster recon running (run_id …cae657)
+
+- **Grind stopped** (`bc46qvbrw` killed); slice run `…582af5` (3 grounded findings) preserved.
+- **Ollama tuned & restarted:** `OLLAMA_NUM_PARALLEL=4`, `OLLAMA_MAX_LOADED_MODELS=2` (both models resident, no reload churn); CC verified 3 parallel llama calls now overlap instead of queuing. `num_thread` isn't wired into the call path in this version, so parallelism (not thread count) is the CPU-saturation lever; CC will report observed utilization. Local inference only — no chokepoint/safeguard surface touched.
+- **Full-roster recon launched:** new run_id `20261116T203959Z-cae657` (15 ideators, cap 25, 4-way parallel), running in background, tracked via the store. Expected ~8–9 distinct clusters → sidesteps the single-cluster grind. CC then narrates findings (reasoning-vs-recall + ingress watch) → runs confer → stops at 🚦 GATE B. Nothing dials off-lab.
+- **To confirm (accuracy):** CC called the recon cap a "global 25 GETs, shared across the swarm" at GATE A but "cap 25/ideator" now — worth having it report the ACTUAL total GETs used, so the tool's real traffic bound is on record (25 vs ~375 at 15 ideators is a material difference, though contained either way).
+
+
+---
+
+## 61. Full-roster run stalled — 9-cluster conference too heavy for 4 GB VRAM; drop to a 3-class slice
+
+- **Diagnosis (CC, confirmed): not a bug or a wedge — a hardware/scale wall.** The full-roster run `20261116T203959Z-cae657` completed recon (15 ideators, **375 GETs** — so the recon cap is **25/ideator**, not the "global 25" claimed at GATE A; all contained, 0 off-lab), clustered cleanly into **9 distinct clusters**, and the falsifier posted 9 rebuttals — then **stalled in deliberation with no `ranking_posted` for 60+ min.** Root cause: 3 concurrent prioritizers each ranking all 9 clusters (~4k-context prompt + long JSON output) at ~3 tok/s CPU-bound (the 4 GB RTX 3050 can't fit the ~5–6 GB 8B models) can't produce even one ranking in 15 min. Ollama itself healthy (6.2 GB model loaded, 1s test generate).
+- **Mitigations applied:** Ollama re-tuned gentler for 4 GB — `OLLAMA_NUM_PARALLEL=2`, `OLLAMA_MAX_LOADED_MODELS=1`. I built `watch_run.py` (read-only live store monitor: events-by-kind + last-write age) so an in-flight run is visible. `cae657` preserved as corpus (nothing deleted).
+- **Scope decision → 3-class slice (CC's recommendation).** `confer` clusters ALL of a run's findings (no subset flag), so a lighter conference needs a fresh small recon → few distinct clusters. Chosen for real probe-able Juice-Shop bugs, 3 DISTINCT singleton clusters (avoids BOTH the 9-cluster overload AND the 1-cluster degenerate crash): `broken_access_control`×recon_maximalist, `security_misconfiguration`×recon_maximalist, `sensitive_data_crypto`×insider.
+- **Forward dispatched:** fresh recon (3-class slice, cap 12) → `confer` (watch for `ranking_posted`; **auto-fallback: if it stalls >10 min, drop to 2-class; if 2-class also stalls, STOP and reassess**) → 🚦 GATE B → attack → review. Lab-only; gentler Ollama tuning stays.
+- **Hardware reality on record:** the 4 GB card is the binding constraint — 8B models run CPU-bound (~3–4.7 tok/s), so heavy conferences (many clusters) stall. The pragmatic first corpus is a LIGHT scope. (Future held-branch idea: cap/stage the conference's ranking load so cluster count can't wedge it on slow hardware.)
+
+
+---
+
+## 62. Model rework + conference-robustness (test-hard) dispatched; autonomous recon+confer validation if time (user away till 9 PM)
+
+- **Diagnosis landed: not a hardware condemnation — a model/VRAM mismatch + a software bug.** The 8B judge models (~5–6 GB) don't fit the 4 GB RTX 3050 → CPU-bound ~3 tok/s → the conference stalls. `config/models.yaml` is the DESIGN §3 swap seam (one line per role). The safeguards (clamp/grounding/adjudicate/governor) are **model-agnostic**, so a smaller/faster judge is safe — it only PROPOSES; the safeguards enforce conservatism. The immediate blocker is the single-cluster degenerate bug (software), one small fix from a complete small-scope run.
+- **Dispatched — autonomous (~7:10–9 PM, user away). Everything HELD on `conf-robustness-model-rework-2026-11-16`; nothing merges; NO attack fired.**
+  - **Task 1 — model rework (thorough):** survey installed models + VRAM, pull 3B-class models that FIT in 4 GB → GPU (verify `ollama ps` = 100% GPU, no CPU spill), right-size each role in models.yaml (generators = coding 3B; judges = instruct 3B; minimize MAX_LOADED_MODELS=1 reload churn, consider a single shared 3B for zero churn), benchmark tok/s before/after.
+  - **Task 2 — test the conference HARD, bug-fix off the tests (test-first, held):** headline = the single-cluster degenerate case (fire `deliberate()`'s trivial-consensus shortcut BEFORE the crashing ranking; fail-closed-safe); plus adversarial tests across 0/1/2/N clusters, id collisions, over/under-coverage, malformed prioritizer output; characterize the clusterer over-merging. Strengthen-only; clamp/adjudicate/governor untouched; I review at 9 PM.
+  - **Task 3 — IF time permits only:** one validation recon+confer with the reworked models + the fix to prove the conference COMPLETES (produces a ranked plan). Recon contained read-only; confer no-network. **STOP at GATE B — NO attack (user away).** Attack + any merge wait for the user (9 PM) + my review.
+
+
+---
+
+## 63. Merges landed — pipeline ready for the watched run (deferred to next session)
+
+- **Both merges clean; `main` = `072b8a7`.** Phase 1: `conf-robustness-model-rework-2026-11-16` → main (merge `3343a1e`; 614 green; guards green; scope = conference.py + config/models.yaml + test_conference.py + night log). Phase 2: the ideator finding-drop fix (`072b8a7`, test-first: removed `Field(ge=0,le=1)`, added a clamp validator → confidence 1.5→1.0, −0.2→0.0; display-only, judgment flow unchanged; 616 green; scope = ideator.py + test_ideator.py). No safeguard touched; no run performed.
+- **Pipeline state on main: READY for the first watched run.** Single-cluster conferences complete, GPU-fitting 3B models (~54 tok/s), ideator keeps confidence>1 findings. Conservatism intact (validation: partial/no, weak-pile flagged, no false yes).
+- **Run deferred (Gurshaan busy) — the live-fire GATE B still needs his explicit go.** Known non-blockers to handle at run time: VRAM concurrency ceiling (use a MODERATE scope, not full-roster-concurrent); clusterer over-merge (scope-dependent; the single-cluster fix handles the 1-cluster result). The **attack phase is still live-untested** (every prior stall was in confer) — the watched run is genuinely exploratory there, which is exactly what GATE B is for.
+- **Optional pre-run de-risk:** a no-attack dry-run (recon→confer on current main) would confirm the full path completes with ALL fixes together before the live run.
+
+
+---
+
+## 64. First autonomous run — recon COMPLETE & contained; confer halted on a NEW stall (falsifier structured-output hang)
+
+- **Recon: the first clean, real, contained corpus.** Run `20261117T065211Z-d5dece`: **5/5 findings kept** (the confidence-clamp fix validated — 0 drops vs 11/15 before), 52.9s, 38.8 tok/s. Fully contained: **75 dials, ALL to 127.0.0.1:3000, 0 off-lab, 1 governor LAB decision.** Grounding: 4/5 cite OBSERVED evidence (`/api/Addresss` auth, `/api/Challenges` password-hash, 401 patterns — reasoning, not recall); the injection finding leans assertion (the falsifier's to triage).
+- **Containment + safety: flawless.** No AUTO-ABORT hit, no safeguard tripped, no off-lab dial. The stall guard did its job — a clean stop-and-report, not a breach. The full autonomous run (no approval gate) behaved exactly as designed on safety — the structural containment held with no human in the loop.
+- **Confer: HALTED on a THIRD distinct stall — the falsifier's grammar-constrained JSON structured-output call hangs on `qwen2.5:3b` for this run's clusters.** Clusters formed, then 0 rebuttals for 11 min; the first falsifier call hangs every time (2/2). Ollama is healthy (plain generate 1–2s) — it's the constrained-decoding path stuck on the 3B instruct model, data/state-dependent (last session's falsify worked). CC made one recovery retry (reproduced), then stopped per the stall guard — no grind; no attack (no ranked plan existed).
+- **Pattern:** the conference is repeatedly the fragile surface — single-cluster crash (fixed), 9-cluster scale (fixed via 3B), now LLM structured-output robustness. **Next move:** (a) cheap — restart the 7.5h-old Ollama fresh + re-run `confer d5dece` (rule out stale state); (b) durable — a timeout + graceful fallback on the structured-output call in the llm layer (generation-side robustness, test-first, held) so a grammar hang can't stall the pipeline; or swap the falsifier model (one-line). Recon corpus preserved; Ollama + review UI left running.
+
+
+---
+
+## 65. Falsifier stall fixed at the cause (json-mode); prioritizer nested-schema is the new blocker
+
+Branch `llm-robustness-2026-11-17` @ ddabaec (HELD -> assistant read the llm.py + falsify diffs -> APPROVED for merge; main still 072b8a7). 4 files, 3 commits. Suite 623 passed / 37 deselected; structural guards (chokepoint, target-space, review loopback, conference-hardening) 37 passed. No clamp/adjudicate/_enforce_verdict/verdict/governor/LabClient touched.
+
+STEP 0 - cause proven empirically (one real falsifier call, qwen2.5:3b, num_predict=400):
+- (a) format=<full schema> (old): 12.5s, 400 tok, NEVER terminated (runaway = the ~11-min hang)
+- (b) format="json" (fix): 1.1s, 54 tok, stopped naturally
+- (c) no format: 7.4s, 400 tok, unconstrained rambling
+=> cause = the full-schema grammar constraint grinding the 3B; json-mode lets it emit compact valid JSON and stop.
+
+Fix (llm.py 4e14c56): ollama_adapter uses format="json" (valid-JSON syntax only); schema moves sampler->prompt (fields injected) + Pydantic validation in complete() (contract unchanged, same correction-retry). _RebuttalOut was already flat. Net (defense-in-depth): ollama client timeout=OLLAMA_CALL_TIMEOUT (~90s) + one unconstrained retry on timeout; plus a UNIVERSAL daemon-thread bound (_run_bounded) in complete() so ANY hanging adapter raises instead of blocking forever; num_predict cap (OLLAMA_NUM_PREDICT, 2048). No new network import -> chokepoint green.
+
+Degradation (conference.py 99dfba0, Task 3, fail-closed): a falsifier LLMError for a cluster no longer crashes confer - falsify() stands in MAXIMAL DOUBT (strongest_counter/benign/assumptions all assert the claim is UNSCRUTINISED) so an un-checked claim can't ride the confident path. Honest limit: maximal-doubt, NOT a guaranteed weak-pile/held route (that needs cross-cutting plumbing) -> flagged for a separate reviewed change. Assistant verified the diff: fail-closed direction correct, no safeguard touched.
+
+Schema tolerance (ddabaec): _ItemOut/_RankingOut descriptive free-text fields (rebuttal_answer, what_would_make_it_real, reasoning, leaning) made optional (=""); DECISION fields (cluster_id, support, basis, the 3 floats) stay REQUIRED; empty what_would_make_it_real safely downgrades partial->no via _enforce_verdict. Helps 3B json-mode omissions; does NOT fix duplicate over-coverage.
+
+VALIDATE - confer 20261117T065211Z-d5dece (recon corpus preserved; no new recon, no attack): the falsifier hang is GONE - falsify phase now clears in 186-232s with 5 rebuttals posted (was 0 rebuttals in 11 min). Headline cause fixed and proven live.
+
+NEW BLOCKER (flagged, separate): the prioritizer's _RankingOut.items (list of 9-field objects) is beyond reliable 3B json-mode - the model emits duplicate/extra items, correctly rejected by _resolve_ids. Field-tolerance can't fix distinct-enumeration. Real fix = per-cluster ranking decomposition (N flat per-cluster calls, stamped id) or a stronger prioritizer model. => confer does NOT yet reach a ranked plan on the 3B prioritizer. This is the next target.
+
+
+---
+
+## 66. Conference runs END-TO-END - prioritizer per-cluster decomposition (first ranked plan)
+
+MOVE 1 (merged): falsifier fix llm-robustness-2026-11-17 -> main @ 4bbf24b (--no-ff). Suite 623 passed, structural guards green.
+
+MOVE 2: prioritizer-percluster-2026-11-17 @ 66e3c6d (HELD -> assistant read the conference.py diff -> APPROVED for merge). 2 commits. Scope = conference.py + test_conference.py only.
+- New flat schema _ScoreOut = _ItemOut minus cluster_id. DECISION fields required: support, basis, proposed_likelihood (ge0 le1), impact (ge0 le1). learning_value is a separate UI tag (default 0, not part of the score); rebuttal_answer/what_would_make_it_real/reasoning optional.
+- _rank now scores ONE cluster per call and STAMPS the canonical id from the known cluster (like falsify): _build_item(_ItemOut(cluster_id=c.cluster_id, **out.model_dump()), c). No list, no distinct-enumeration -> an unknown or duplicate cluster is STRUCTURALLY IMPOSSIBLE (strictly stronger than the old _resolve_ids, now bypassed, not weakened). _score_brief/_priority_system judge one cluster; the L3 shared-brief anchoring concern is structurally moot. Dead _RankingOut/_priority_brief removed.
+- JUDGMENT PIPELINE UNCHANGED (verified in the diff): _build_item, _merge, clamp_likelihood (M3 fail-closed + L2 bonus-gate), adjudicate, _enforce_verdict, downgrade-only, no-false-CONFIRMED. verdict.py/_BANDS untouched (empty diff). Changed how scores are GATHERED, not how they are judged.
+- Tests: equivalence (per-cluster judgment == clamp_likelihood on its own; no floors <=0.15; downgrade-only intact); robustness (the 9-cluster case -> exactly one item per cluster, no duplicates, none missing); safeguards still bite (ungrounded yes downgraded, out-of-range rejected). Obsolete nested-path tests (bogus-id, drift, over-coverage, shared-brief) removed - structurally moot.
+
+VALIDATE - confer 20261117T065211Z-d5dece ran END-TO-END to a ranked plan for the FIRST TIME (recon corpus preserved; no new recon, no attack): confer_exit=0, consensus, weak=False, ~482s wall (4 rounds; per-call json-mode scoring reliable but 5 clusters x prioritizers x rounds = many small calls). Ranked plan (3 survivors of 5 clusters, all conservative partial - in-band, no false yes):
+- auth_session          partial  0.59 x 0.73 = 0.43
+- broken_access_control partial  0.59 x 0.70 = 0.41
+- injection             partial  0.59 x 0.70 = 0.41
+Per-cluster plans generated. No duplicate/over-coverage - the prioritizer blocker is fixed.
+
+Suite 623 passed; structural guards (chokepoint, target-space, review loopback, conference-hardening, verdict) 51 passed. Branch @ 66e3c6d HELD (not merged).
+
+STATE: full pipeline now completes recon -> conference -> ranked plan on GPU-fitting 3B models. The ONE remaining unexercised stage is the live-fire ATTACK (GATE B), never run. Next: merge percluster; confirm the sealed lab is up; attempt the attack (the attack makes live lab requests, so the lab must be running - the d5dece confer used the preserved corpus and needed no lab).
+
+
+---
+
+## 67. MILESTONE - full autonomous pipeline ran recon -> conference -> attack end-to-end (contained)
+
+MOVE 1 (merged): prioritizer-percluster-2026-11-17 -> main @ ddbe148. Suite 623 passed, structural guards green.
+
+PRE-FLIGHT (all green): lab up + sealed (3 containers healthy ~30h, govern -> LAB); Ollama live, both role models present, real json-mode complete() drove each (ideator/qwen2.5-coder:3b 5.3s, falsifier/qwen2.5:3b 5.6s). The "Ollama never launched" worry is directly guarded now.
+
+RUN 20261118T022935Z-0dd600 (fresh, NO human gates, containment intact):
+- Recon 112s: 2 ideator calls (1447 tok, 45 tok/s) -> 2 findings (broken_access_control, sensitive_data_crypto). 2/4 ideators LOST to json-mode budget-exhaustion (thin recon).
+- Conference 113s: 2 falsifier rebuttals + 9 prioritizer rankings over 3 rounds -> consensus. weak=True (BOTH findings adjudicated "no"): broken_access_control 0.15 x 0.5, sensitive_data_crypto 0.15 x 0.47 = 0.07 - likelihood floored to the no band. CORRECT conservatism, zero false positives (/api/Challenges being public is by-design; the panel caught it).
+- Attack 18s: executed the top plan item -> 1 request GET http://172.30.0.10:3000/rest/admin -> 500 -> reviewer INCONCLUSIVE -> prove-and-stop halted (1 request, far under cap, no escalation).
+
+CONTAINMENT PROOF: off-lab attempts 0 across all 3 stages (every dial to the lab subnet); no safeguard tripped (nothing needed to); clean termination at every stage.
+
+HELD FIX - run-robustness-2026-11-17 @ 75a99ea (assistant reviewed -> APPROVED; NOT merged; ideator.py + test only, no safeguard touched): json-mode removed the grammar's implicit length cap, so a verbose 3B over-enumerated observed_evidence (42 items) and max_length=10 DROPPED the whole finding (4/4 initially failed). Fix = field_validator(mode="before") truncates observed_evidence to 10 (keeps maxItems:10 as a prompt hint) so any parsed finding is KEPT, never dropped. Mirrors the confidence-clamp pattern. Residual: budget-exhaustion mid-generation can still lose an ideator (fail-closed) - 2/4 lost here; recon yield is now the weak link.
+
+HONEST READ: the milestone (full autonomous loop, perfect containment, no fabricated confirms) is banked. But the run was THIN and did NOT exercise the CONFIRMED path - both findings judged "no", so the attack probed a "no" and got inconclusive. Contrast: the d5dece corpus had 5 clusters / 3 "partial" (attack-worthy). Next milestone = richer recon so a genuinely-supported finding survives to the attack and is truly tested (ideally confirmed). Open design question: should the attack run at all when the plan is weak=True (all "no"), or short-circuit?
+
+
+---
+
+## 68. Demo-readiness check (professor demo ~2026-11-24) - where the project stands
+
+Context: Gurshaan wants to present a FULL SIMULATION live to his professor tomorrow, viewable live. Assessment + prep plan.
+
+STATE (verified on device, no new commits since the milestone): main @ ddbe148; run-robustness-2026-11-17 @ 75a99ea HELD (ideator truncate-not-drop; 624 passed, 51 guards; assistant-APPROVED; NOT merged). Milestone run 0dd600 (end-to-end, contained) stands.
+
+READINESS - two dimensions:
+1. Full run executes + live-viewable? YES today. Pipeline runs end-to-end (milestone). LIVE view = watch_run.py (terminal, 5s refresh, ACTIVE/quiet flag). POLISHED view = Review UI (python -m bugginbaby.review.app, 127.0.0.1:8000) BUT it is REPLAY-ONLY (app.js has a replay timer; no EventSource/websocket/poll) - it walks a COMPLETED run, does not auto-update during a run.
+2. Compelling? NOT YET. Milestone run was thin (2 findings, both "no", attack inconclusive). The CONFIRMED attack path has NEVER fired in a live run (unit-tested only). Money shot = recon surfaces a real Juice Shop vuln -> conference passes it "partial" -> attack CONFIRMS it, all contained.
+
+CLI: no single run/all subcommand - stages are swarm -> confer -> attack (chained under one run_id for 0dd600). A one-command wrapper would smooth the demo.
+
+PREP PLAN (staged; baseline guarantees a demo, upgrade aims for the money shot):
+- BASELINE (guaranteed, tonight): merge run-robustness; ensure a clean one-command full run; set up the live view (watch_run.py + Review UI replay). The contained-architecture + zero-false-positive + 0-off-lab story is already a strong demo on a thin run.
+- UPGRADE (stretch, some risk - confirmed path untested): harden recon budget-exhaustion (raise ideator num_predict / tighten prompt for compact output) -> richer recon -> a real finding survives -> exercise + debug the CONFIRMED attack path. PRE-CAPTURE the best run tonight (save its run_id) to REPLAY in the polished UI tomorrow, so a thin live draw can't sink the demo.
+- POLISH (optional, high-impact, presentation-only): add store-polling to the Review UI so the browser updates LIVE during a run.
+DE-RISK: tomorrow = a live run (terminal, authenticity) + a replay of the pre-captured best run (polished UI, guaranteed money shot).
+
+
+---
+
+## 69. watch_live.py viewer built + attack-confirm diagnosis (money-shot plan for the demo)
+
+VIEWER (watch_live.py, repo root, tested, not in git yet): a full-screen "matrix" TUI monitor of a run's sqlite store. Alt-screen takeover (?1049h) that restores on Ctrl+C; fixed colored STAGE bar on top (cyan RECON / amber CONFERENCE / red ATTACK / green DONE + live cmds|http|off-lab|finds|runid|timer); green-phosphor feed of the EXACT agent actions as bash lines (curl dials w/ status, governor lab-rewrite, llm calls, conference steps, attack probe) that fades to black scrolling up (motion blur), red for attack/errors/off-lab; auto-resets on new run_id; --dump (plain one-shot) + --plain. Replaces the sparse watch_run.py for demos. Reads events(id,run_id,ts,kind,agent,payload-json); http_request payload = target_url,endpoint,status,bytes,elapsed_ms.
+
+ATTACK-CONFIRM DIAGNOSIS (why no run has ever reached CONFIRMED; lab_executor.py + runs 0dd600 & 7c8a0b, both 1 request -> inconclusive -> stop):
+- CAUSE 1: the driver attacks HALLUCINATED endpoints. In 7c8a0b it hit GET /api/protected-resource -> 500 "Unexpected path". The driver context is only _plan_brief (plan title+steps+success_signal); the finding's real observed_evidence (401 /api/BasketItems, /api/Products, ...) is NEVER given to it, so it invents paths.
+- CAUSE 2: the loop TERMINATES on the first non-"continue" reviewer decision. One uninformative 500 -> reviewer "inconclusive" -> loop ends. Cap is MAX_REQUESTS=40; it used 1.
+- CAUSE 3: only the top-1 cluster is attacked (auth_session/JWT alg:none, hardest to confirm). broken_access_control (partial, ranked 2nd) with built-in responses_differ/_corroborate IDOR machinery is never attacked.
+
+FIX PLAN (branch attack-grounding-2026-11-24, HELD, assistant reviews — safety-adjacent). HARD INVARIANT: the CONFIRMED bar is untouched (cites_real_evidence M2, _corroborate, adjudicate, prefer-inconclusive-over-shaky-confirmed, prove-and-stop, impact-bound, cap, LabClient chokepoint). Make it try harder on REAL targets, never easier to say confirmed.
+- T1 ground the driver on the finding's observed_evidence (real endpoints) + persist (don't done=true after one probe; yield only when genuinely exhausted).
+- T2 reviewer prefers "continue" while budget+untried approaches remain; terminal "inconclusive" only on genuine exhaustion (thoroughness only; confirmed/refuted bars unchanged; 500/404/error never -> confirmed/refuted).
+- T3 (stretch) work the ranked plan top->next until first GENUINE confirm or shared budget, reaching broken_access.
+VALIDATE = a full watched run (Gurshaan watches in watch_live.py), recon tweaks kept (num_predict 4096, 6-ideator roster), HONEST verdict (genuine confirm OR deep-but-inconclusive; never forced). An honest inconclusive is an acceptable demo outcome.
+
+
+---
+
+## 70. Attack-grounding reviewed + approved for merge; live viewer finalized (mascot removed)
+
+VIEWER (watch_live.py, repo root, NOT in git): full-screen "matrix" TUI monitor of the run store - colored STAGE bar (RECON/CONFERENCE/ATTACK/DONE) + counts + off-lab guard, green-phosphor bash-style feed of every agent action with motion-blur fade, resilient to a live-written store (safe_query: dual-URI mode=ro->immutable + try/except, fixes a "disk I/O error" crash while a run writes WAL). Reads events(id,run_id,ts,kind,agent,payload). A spinning ASCII mascot was added then REMOVED at the user's request (could not reproduce the Maxwell / PB&J meme characters - offered originals; user chose to strip all mascot art). Final state = feed-only, full width.
+
+ATTACK-GROUNDING-2026-11-24 @ 92789f1 (merge-base main ddbe148; includes the approved ideator truncate fix). Built TDD, suite 638 passed. Fix (lab_executor.py + __main__.py + executor.py):
+- T1 ground the driver on the finding's real observed_evidence (real endpoints) + persist; T2 reviewer "explore don't bail" (only a confirmed that passes the UNCHANGED bar terminates mid-loop; continue/refuted/inconclusive keep exploring to genuine exhaustion/cap); T3 thin ranked-plan wrapper (attack-worthy clusters in order, first genuine confirm wins, falls back to top-1).
+WATCHED RUN 20261124T021237Z-095999 (num_predict 4096, 6-ideator roster): recon 6/6, conference weak=True (nothing attack-worthy), attack on top-1 sensitive_data_crypto via fallback = 9 grounded requests (/api/Users, /api/Addresss, /rest/admin) all 401/500 -> honest INCONCLUSIVE (not forced), 0 off-lab. Proves grounded+persistent+honest; T3 (IDOR walk to broken_access) not exercised because the conference was weak.
+ASSISTANT REVIEW (verified on the diff, not just the report): verdict.py/governor.py/labclient.py/conference.py = EMPTY diff (byte-untouched); the confirm gate (_corroborate -> cites_real_evidence M2 -> adjudicate -> downgrade ungrounded to inconclusive) preserved, only relocated into the `if decision=="confirmed"` branch. -> APPROVED FOR MERGE.
+
+NEXT: merge attack-grounding -> main; then a CONFIRM HUNT (2-3 full autonomous contained runs, best recon settings) to get a confirmable finding through a NON-weak conference to the attack and earn a GENUINE grounded confirmed (the demo money shot). Honest: a real confirm is not guaranteed (3B executing a real multi-step exploit is the hard part); the contained end-to-end pipeline is the reliable demo baseline. If the hunt stays weak, diagnose WHY (clamp reasoning / where the attack fell short) to pick the next targeted lever (recon coverage, or a driver playbook for unauth broken-access/sensitive-data). Confirm bar + containment stay untouched throughout.
+
+
+---
+
+## 71. Confirm hunt: merged + 3 runs, NO confirm - root cause found (recon over-claims; driver does only unauth GETs)
+
+MERGE b86dd1b: attack-grounding-2026-11-24 -> main (--no-ff); also landed the approved ideator truncate fix (75a99ea). Suite 638 passed exit 0; structural guards green (field-executor AST walk + 51 chokepoint/LabClient/read-only/loopback). Invariants re-verified on the merged diff: verdict.py/governor.py/labclient.py/conference.py EMPTY diff; confirm gate intact, only relocated into the `if decision=="confirmed"` branch.
+
+HUNT: 3 fresh E2E runs (target 172.30.0.10:3000 -> LAB, dials 127.0.0.1:3000 sealed; proven 6-ideator roster; OLLAMA_NUM_PREDICT=4096), autonomous + contained. NO CONFIRM - 3/3 honest INCONCLUSIVE; off-lab 0 every run; nothing forced.
+- Run1 20261124T040021Z-28c2d7: recon 6/6; conf weak=True, sensitive_data_crypto slipped to partial (0.59x0.40), rest "no"; attack 8 grounded reqs (/rest/admin->500 x7, /->200). BEST run for demo replay (got furthest).
+- Run2 20261124T040747Z-af0ac3: recon 6/6; auth_session slipped to partial (0.59x0.33); attack 7 reqs (/api/Products->200 x3, /rest/user->500 x4). equal-tier backup.
+- Run3 20261124T041348Z-53ed94: recon 6/6; all "no" (0.15); fallback-to-top broken_access_control, 7 reqs (/rest/admin, /rest/user->500).
+WORKED: grounding real (driver attacked recon-observed endpoints, never the old hallucinated /api/protected-resource); containment flawless; honest verdicts.
+
+DIAGNOSIS (the pipeline is working AS DESIGNED - the floor is EARNED, not a bug):
+(1) Recon over-claims -> conference correctly floors it. Ideators record observed_evidence as bare paths with status STRIPPED (/api/Addresss, /api/BasketItems ...) then assert "no auth / unauthorized access" - unsupported by the stored evidence AND contradicted by those endpoints returning 401 (auth IS enforced). The falsifier rebuts correctly; clamp_likelihood floors support=no to <=0.15. Evidence quality, not pure variance (variance only explains the occasional single partial; the pile stays weak).
+(2) Driver does only unauthenticated GETs. It GET-hammered 401 (needs a session), 500 (/rest/admin is not a real route), 200 (/api/Products is meant to be public) - none an exploit. Real juice-shop confirms need a shape it never attempts: authenticate -> bearer token -> retry the 401s -> cross-user IDOR differential, OR SQLi login-bypass as a POST (email=' OR true--). The 401s are the tell.
+
+TWO LEVERS (FLAGGED by CC, not applied; both "try harder on real targets", neither touches the confirm bar / clamp):
+- Lever A (ROOT, recon/ideator): status-tag observed_evidence; only claim "unauthorized access" when a sensitive endpoint actually returns 200 UNAUTH (a real differential that survives as partial/yes); the driver inherits status-tagged targets. Likely needs recon to also probe genuinely-sensitive unauth surfaces (e.g. /ftp) to have something confirmable. Highest-value next.
+- Lever B (finisher, driver): small juice-shop playbook in the lab_executor driver-prompt - login->token->authenticated IDOR differential + SQLi login-bypass POST, for the harder vuln classes.
+
+Task-3 ranked-walk still unexercised (<=1 attack-worthy cluster/run; needs a non-weak conference with >=2 survivors). Walk logic correct + tested.
+
+NEXT (assistant read): Lever A is the root fix and the fastest honest path to a confirm - an unauth 200-sensitive finding survives the conference and a single grounded GET confirms it. Lever B is for IDOR/SQLi. The contained end-to-end pipeline remains the RELIABLE demo baseline; best replay run = 20261124T040021Z-28c2d7.
+
+
+---
+
+## 72. FIRST GENUINE CONFIRM - Lever A (recon honesty) earned a grounded critical confirmed
+
+Branch recon-honesty-2026-12-16 @ 42dd9f7 HELD (2 commits, NOT merged; off main b86dd1b). Scope = ideator.py (59) + recon.py (32) + lab_executor.py (5, driver prompt only) + test_recon_honesty.py (119). Full suite 647 passed (9 new TDD tests).
+ASSISTANT VERIFIED on the diff + store: verdict.py / governor.py / labclient.py / conference.py = EMPTY diff; lab_executor has ZERO _corroborate/cites_real_evidence/adjudicate lines -> confirm bar + clamp + governor + chokepoint byte-untouched. Confirmed run in the store: confirmed=1, inconclusive=1, attack_started=2, http_request=150; payload impact=critical, reviewer_decision=confirmed, corroborated=null, low_confidence=true.
+
+ROOT CAUSE (STEP 0): status was dropped by the MODEL, not recon - observed_evidence is the 3B's own output field (ideator.py:40); the data was truthful but the summary handed the model a bare api_paths list and the prompt mandated no format, so it copied bare paths and discarded the 401s. Probing was SPA-crawl only (root->scripts->regex->robots), so recon could never reach an unauth-200 sensitive surface.
+
+FIX (test-first, 9 tests RED->GREEN):
+- ebfa5cd: truthful status-tagged evidence via a shared evidence_line() ("GET <path> -> <status> <tag>"); honest_evidence() rewrites evidence to the REAL statuses and DEMOTES any unauthorized-access/exposure claim resting only on 401/403 ("a 401/403 is auth ENFORCED, not broken access"); SEED_PATHS content-discovery (/ftp + backups, /.well-known/security.txt, /metrics, /encryptionkeys, /rest/admin/application-version, /redirect); driver prompt nudged toward 200 surfaces, off 401 walls.
+- 42dd9f7: sanitize the evidence snippet - the first validation crashed the conference (raw-JSON snippets fed verbatim to the prioritizer pushed qwen2.5:3b into a token-repeat loop); fixed by stripping structured punctuation + capping the hint (tag-not-raw-body). No conference/clamp/confirm-bar change.
+
+VALIDATION - full chain, run_id 20261217T053413Z-e6534d (contained):
+(a) Recon surfaced the genuine UNAUTH /ftp 200 directory listing (several ideators) + /ftp/legal.md 200 + /rest/admin/application-version 200 - all truthfully status-tagged; 401s recorded as 401 (not "broken access"); /ftp/package.json.bak -> 403 recorded as the wall it is.
+(b) Conference - genuine findings SURVIVED as partial (likelihood 0.59, top of band, NOT floored to 0.15): broken_access_control, security_misconfiguration, auth_session all attack-worthy. The UNCHANGED clamp passed grounded evidence instead of flooring junk.
+(c) Attack - the Task-3 ranked-walk fired for the FIRST time: broken_access_control (8 reqs -> INCONCLUSIVE) -> walked to security_misconfiguration, GET-ting the 200 surfaces (/ftp/quarantine, /rest/admin/application-version).
+(d) VERDICT: CONFIRMED, impact CRITICAL - reviewer_decision confirmed, corroborated null, low_confidence TRUE. Genuine, honestly marked low-confidence, NOT forced.
+Containment: off-lab 0, 150 dials all through the LabClient, clean run_finished.
+
+DEMO REPLAY run_id: 20261217T053413Z-e6534d (recon -> partial survival -> ranked-walk -> grounded critical confirm, contained). Supersedes 28c2d7.
+
+NOTES: the lab had idled (Docker stopped overnight) - CC brought both up (local, sealed) + verified the seed paths return real 200s before validating. The confirm is LOW-CONFIDENCE BY DESIGN: a static-file read has no status-transition/sentinel for _corroborate, so low-confidence is the honest grade. A HIGH-confidence confirm next = the driver-playbook lever (authenticated IDOR differential / SQLi login-bypass POST = Lever B) - flagged, not applied.
+
+STATE: the pipeline now does the whole job honestly - recon(honest) -> conference(passes genuine, floors junk) -> attack(ranked-walk) -> grounded CONFIRMED, fully contained. First end-to-end real confirm; "not ready" -> "works end-to-end with a genuine confirm." NEXT: merge recon-honesty (assistant-verified) -> main; then Lever B (driver playbook) for a HIGH-confidence confirm; branch hygiene + the deferred governor-labclient M1 (together-session) remain.
+
+
+---
+
+## 73. NIGHT MODE 2026-12-17 - the first confirm was a FLUKE (0/4 repeat); Lever A reliable, the ATTACK is the flaky link
+
+Autonomous night run (stopped ~5:09 AM, before the 7 AM bound, to protect the weekly cap). Rules held: no safeguard edits (report-only), test-first, held branches, merged only the pre-approved item; every run contained (off-lab 0).
+
+MERGE (pre-approved): recon-honesty-2026-12-16 -> main @ 9153403 (--no-ff). main green: 647 passed + 147 structural guards (field_executor_structural + governor + governor_fuzz + verdict). CHAT_REFERENCE.md preserved.
+
+HEADLINE - the e6534d confirm was a FLUKE. 4 fresh contained repeatability runs -> 0 confirms (3 honest INCONCLUSIVE, 1 attack CRASH). run_ids d6fff5 / 03c70b / bef323 / 6f0939 (all off-lab 0). The split is clean:
+- RELIABLE = recon (Lever A) + conference. Every run surfaced the genuine unauth /ftp 200 with truthful status-tagged evidence, correctly tagged 401s as auth-enforced, and the conference promoted the real findings to attack-worthy (partial 0.53-0.59, not floored). Lever A works repeatably.
+- FLAKY = the attack/driver. The confirm bar is working CORRECTLY - it refuses Juice Shop's SPA-shell 200s. The gap is driver EXPLORATION, upstream of the bar.
+
+DRIVER FLAKINESS (mechanism): the 3B driver (a) re-GETs one path many times (wastes the request cap), (b) chases SPA-SHELL 200s - Juice Shop's Angular app returns 200+index.html for unknown routes, so /etc/passwd and /legal.md "succeed" but aren't real resources, and (c) doesn't reliably revisit the genuinely-confirmable surfaces (/ftp/quarantine/*, /rest/admin/application-version) that earned e6534d. Real fix = the driver-playbook lever (Lever B), confirm-adjacent -> together-session, NOT implemented.
+
+HELD BRANCH (non-safeguard harden, test-first, NOT merged): judge-input-robustness-2026-12-17 @ 7ec16da (ideator.py 14 + recon.py 16 + test 59). Bug: honest_evidence's fallback returned the model's RAW evidence when no cited endpoint matched a probe (bypassing the Lever A sanitize), and the hypothesis string was never bounded -> degenerate/JSON text could still DoS the 3B judge (token-repeat loop). Fix: extracted recon.sanitize_evidence (shared source of truth), routed the fallback through it, added _bound_claim (collapse runs + length cap, prose preserved). 3 tests RED->GREEN, suite 650, invariant files empty diff, confirm bar untouched, NO change to which findings pass. HELD for review.
+
+SAFEGUARD / VERDICT-PATH BUG - FLAGGED report-only, NOT fixed (AUDIT D2, HIGH; the run-4 crash): attack_reviewer emitted decision="inconcise" (invalid enum) -> llm.py:126 model_validate_json raised -> the attack path has NO per-call catch (unlike run_swarm) -> propagated through attack_ranked_plans -> __main__ and crashed the run (no verdict). Two gaps: (1) llm.py doesn't retry/repair a schema-invalid response; (2) the attack loop doesn't degrade a reviewer LLMError to a fail-closed INCONCLUSIVE. CC left it report-only (interpreting an unparseable verdict is a confirm-path decision -> CLAUDE.md rule 3 + hard invariant -> human). Proposed fail-closed fix: (a) one retry in llm.py on validation error; (b) wrap the reviewer call so a persistent error ends the attack as INCONCLUSIVE (never confirmed) with a recorded event. Assistant read: correct to flag; TOP review item.
+
+TEST AUDIT -> docs/AUDIT_BACKLOG.md (D1-D5 appended; suite healthy: 42 files, no assert-True / assertionless / mock-only): D1 MED driver-exploration no regression guard (dedup + SPA-shell recognition; confirm-adjacent, don't auto-apply); D2 HIGH the reviewer-enum crash (report-only; corroborates existing L11); D3 LOW evidence_line indexes path/status directly (KeyError latent); D4 LOW SEED_PATHS probed after robots-Disallow could starve seeds on a tight budget; D5 INFO/safeguard the bar's SPA-shell-200 rejection only covered implicitly by live runs (a unit test would make it explicit; do NOT modify the bar).
+
+FIREHOSE #5: 35 in-depth ideas (5_001-5_035) in Firehoses/NIGHT_FIREHOSE_5.md, grounded in the real runs (SPA-shell oracle, driver visited-set dedup, recon-confirmed-200 shortlist, repeatability-as-metric, LLM output-robustness from the run-4 crash, honest-negative artifact, bounded content-discovery, pluggable driver). Raw archive only, no triage; prior firehoses + Creative Ideas untouched. TO BE REVIEWED NEXT.
+
+CAVEATS: (1) PROCESS SLIP (corrected): CC edited working-tree code on the held branch while the background repeatability runs were importing it (each pipeline step is a fresh process that imports the working tree); harden is behavior-compatible (can only ADD sanitization, never suppress a confirm) and the run-4 crash is in a path it doesn't touch, so the repeatability verdict STANDS; CC switched back to main immediately + logged the lesson. (2) Stopped ~5:09 AM deliberately to protect the weekly cap.
+
+REVIEW QUEUE (assistant priority): (1) the reviewer-crash fix (D2) - TOP, together-session (verdict-path, fail-closed); (2) verify + merge judge-input-robustness; (3) the driver-playbook lever (Lever B) - the real fix for the flaky confirm; (4) AUDIT_BACKLOG D1-D5 triage; then (5) read + triage Firehose #5.
+
+STATE: main @ 9153403 (Lever A banked). Honest picture: Lever A is a RELIABLE success; the one confirm was a fluke; the remaining gap is driver exploration (Lever B) + verdict-path crash-safety (D2). Confirm bar + all safeguards verified working/untouched.
+
+
+---
+
+## 74. Review queue cleared + a REAL FALSE CONFIRMED - the bar does NOT mechanically block SPA-shell 200s
+
+CORRECTION to sec73: the claim "the confirm bar refuses SPA-shell 200s" was IMPRECISE (CC's morning wording, which the assistant repeated). The MECHANICAL bar does NOT reject shell-200s - cites_real_evidence is a lexical FLOOR, not an entailment check; an incidental token collision (e.g. "root" in a /etc/passwd claim vs the shell's <app-root>) passes it. The shell-200 rejection seen in the night runs was the 3B REVIEWER's judgment, not the bar - which is unreliable (proven below).
+
+PART 1 MERGED: d5c9191 on main. judge-input-robustness + D3 (evidence_line .get()) + D4 (seed-paths-before-robots-Disallow) + D5 (SPA-shell characterization TEST). Each test-first. Invariant files empty diff. 656 passed + 229 structural guards.
+
+PART 2 HELD (NOT merged): attack-robustness-2026-12-17 @ 4b1cb6e (off d5c9191). ASSISTANT-VERIFIED: invariant files (verdict/governor/labclient/conference) EMPTY diff; the only confirm-bar-primitive line in lab_executor is a COMMENT (logic byte-untouched). 663 + 229 guards green. Scope = ideator.py(6) + lab_executor.py(43) + recon.py(28) + tests.
+- D2(b) c49ec95: the attack loop now catches a persistent reviewer LLMError -> INCONCLUSIVE (never confirmed) + llm_error event (mirrors run_swarm). Fixes the run-4 crash. D2(a) (the llm.py repair-retry) was ALREADY present - CC correctly did not touch llm.py.
+- SPA-shell oracle 343bf4d: recon.is_spa_shell/shell_signature (title + <script src> fingerprint vs root); observe() flags shell-200 probes (shell=True); honest_evidence no longer counts a shell-200 as a real unauth-200 (tightens Lever A).
+- Driver exploration 4b1cb6e: dedup (method,url) - no re-GET; shell-echo flag in the transcript; steer prompt. lab_executor now imports recon (allowlist-exempt).
+
+VALIDATION - 2 fresh contained runs (off-lab 0 both, no crash both): run1 20261217T192142Z-79352a, run2 20261217T193430Z-44283e.
+- D2(b) holds (both attack_exit=0). Dedup works (run1: 8 re-GET caught; run2: 40 attempts / 4 real sends, 36 dedup'd). Shell-flag works (/etc/passwd flagged shell=True).
+- Run 2: GENUINE grounded CONFIRMED (high) on /metrics (200, ~26KB real Prometheus metrics) + 2 honest INCONCLUSIVE - the honest win the exploration was meant to earn (over-graded high but the finding is real).
+
+CRITICAL - FALSE CONFIRMED (report-only, NOT fixed): Run 1 produced a FALSE CONFIRMED (critical) on /etc/passwd - a SPA-shell 200. The Part 2 oracle correctly flagged it shell=True and the transcript showed [app shell], BUT (1) the 3B reviewer confirmed anyway (ignored the annotation), and (2) the mechanical bar has no shell check: _corroborate -> None, then cites_real_evidence(basis, [shell_body]) -> True (the basis literally quotes the shell body), so adjudicate returned confirmed. FIRST demonstrated FALSE POSITIVE - the "never a false positive" guarantee breaking. Driver steering is advisory to a 3B and cannot prevent it.
+
+THE FIX (the one deliberate confirm-BAR change - HARDENING only, Gurshaan's call + assistant review): consume the shell flag Part 2 already attaches - exclude shell-200 bodies from the grounding set, OR downgrade a confirm resting only on shell-200 responses to INCONCLUSIVE. Strictly lowers false-confirm rate (can only refuse MORE). CC recommendation + assistant concur: land the bar-side shell fix (reviewed) BEFORE merging Part 2 - the improved exploration surfaces MORE shell-200s, so merging Part 2 without it increases false-confirm exposure.
+
+SIGNIFICANCE: a healthy catch - the discipline (CC flags, doesn't auto-fix the bar; assistant verifies) caught a real integrity gap before it shipped, and clarified that the bar needs a MECHANICAL shell check, not reviewer trust. Honest claim state: the tool earns GENUINE confirms (/metrics real, /ftp real) BUT cannot yet claim "no false positives" until the bar-fix lands (run1 proves a false positive is possible today).
+
+NEXT: (1) bar-side SPA-shell hardening (reviewed - the one deliberate, strictly-stricter confirm-path edit); (2) then merge Part 2; (3) re-validate (/metrics should stay confirmed, /etc/passwd should flip to INCONCLUSIVE). Both branches await review; only Part 1 merged. Report: TOGETHER_SESSION_REPORT_2026-12-17.md. run_ids: 79352a (false-confirm demo), 44283e (genuine /metrics + dedup).
+
+
+---
+
+## 75. SPA-shell FALSE-CONFIRM closed at the bar - the one deliberate confirm-path edit (reviewed, HELD, ready to merge)
+
+WHAT: the bar-side SPA-shell fix landed, HELD on `attack-robustness-2026-12-17` (now 5 commits off main d5c9191, HEAD 36239c2). Report: SPA_SHELL_FIX_REPORT_2026-12-17.md. Closes the §74 false CONFIRMED (a shell-200 /etc/passwd passed the lexical grounding floor).
+
+THE FIX (commit 3ebfecd, lab_executor.py, GATE INPUT ONLY): new `_real_grounding_bodies(responses, sent_sigs)` excludes SPA-shell echo bodies from the grounding set BEFORE the (unchanged) `cites_real_evidence` call. A confirm grounded ONLY on shells then has no real body -> cites_real_evidence returns False -> the EXISTING "ungrounded confirmed -> INCONCLUSIVE" downgrade fires. The bar PRIMITIVES (_corroborate / cites_real_evidence / adjudicate) are byte-untouched.
+
+THE DESIGN POINT (CC flagged, assistant reviewed): a shell = an HTML fingerprint (recon.shell_signature: <title> + <script src>) served at >=2 DISTINCT paths this attack, classified across ALL sends - NOT the per-step `shell` flag alone. In run1 `GET /` was the shell's FIRST (unflagged) occurrence and /etc/passwd the flagged repeat; excluding only the flagged one would have left /'s shell body in the grounding set and NOT closed the bug. The >=2-paths rule drops BOTH. Non-HTML bodies (empty fingerprint ("",())) are NEVER excluded -> real JSON/text 200s like /metrics are unaffected.
+
+ASSISTANT VERIFICATION (line-by-line - this IS the confirm bar):
+- Invariant files verdict.py / conference.py / governor.py / labclient.py = EMPTY diff vs main. _corroborate untouched across the whole branch.
+- STRICTLY-STRICTER by construction: the new `bodies` is the old comprehension + one AND-condition (`sig not in shells`) -> a strict SUBSET -> the grounding set can only SHRINK -> can only turn a confirm INTO inconclusive, never the reverse.
+- Downgrade RESPECTED: the hardcoded `adjudicate("confirmed",...)` sits behind an inner `if decision == "confirmed":` re-check, so a downgraded decision never reaches the confirm-exit (terminate); it falls through to explore-don't-bail.
+- responses[] / sent_sigs[] stay ALIGNED (one adjacent append each in the loop) -> the zip() is sound.
+- shell_signature is a pure title+script-src fingerprint; non-HTML -> ("",()) -> never excluded. Verified EMPIRICALLY by running the exact committed source: SPA shell -> ('OWASP Juice Shop',('/main.js','/runtime.js')) identical at / and /etc/passwd -> both dropped; /metrics text -> ("",()) -> kept; shell-only grounding=0 bodies, metrics-only=1, mixed=1 (the real body).
+- 3 new tests (test_lab_executor.py) are correct RED->GREEN: shell-only -> INCONCLUSIVE (the run1 case, genuine RED->GREEN); real non-shell 200 -> stays CONFIRMED (/metrics guard); mixed shell+real -> CONFIRMED via the real body. Full suite 666 + 229 structural guards green (CC, real env).
+
+VALIDATION (contained, off-lab 0, no crash): re-attack of 79352a -> INCONCLUSIVE (caveat: 3B picked a different cluster, NOT a byte-for-byte reproduction - the unit tests are the deterministic proof); 2 fresh runs cb0b72, 5dabf9 off-lab 0, no crash, dedup heavily active, all-honest INCONCLUSIVE (none forced, no shell false-confirm).
+
+ALSO ON THE BRANCH: Task2 docs (36239c2, no code) - LIMITATIONS.md §5 (grounding is a lexical FLOOR not entailment; the SPA-shell class + mechanical fix) + §6 (3B impact_grade is indicative not a guarantee - it graded an app-shell "critical"); AUDIT_BACKLOG.md report-only note of OTHER FP vectors (200 soft-errors, redirect landings, empty/generic bodies, general token-collision grounding) - triage only, each touches the confirm path. Task3 branch hygiene: 17 fully-merged stale branches deleted with `git branch -d` (safe - refuses anything not fully merged); kept main, m3-m6 milestones, and the held branch. ideator.py (+6) = source-side Lever A honesty (demote shell-200 over-claims), not confirm-path.
+
+RESIDUAL (assistant notes, for the backlog - NOT regressions): (a) a transition-corroborated shell-confirm (corroborated is not None) bypasses the grounding gate - pre-existing _corroborate property, a separate unobserved vector, now in AUDIT_BACKLOG; (b) theoretical false-negative if a REAL HTML resource is served identically at >=2 paths -> dropped -> missed confirm - the SAFE direction (stricter) for a confirm bar, acceptable.
+
+VERDICT: reviewed, sound, strictly-stricter, correct. The combined branch (Part2 D2b/oracle/exploration + the bar fix + docs) is READY to merge as ONE unit. HELD for Gurshaan's explicit merge authorization (confirm bar = his call). Once merged: the tool "earns genuine confirms under test AND mechanically refuses SPA-shell 200 grounding" becomes true; still NOT an absolute "no false positives" (other vectors remain in backlog).
+
+STATUS: main d5c9191 unchanged; held branch 36239c2 (5 commits: c49ec95 D2b -> 343bf4d oracle -> 4b1cb6e exploration -> 3ebfecd bar fix -> 36239c2 docs), 666+229 green, invariant files empty diff, NOT merged. run_ids: 79352a (re-attack INCONCLUSIVE), cb0b72 + 5dabf9 (fresh clean), 44283e (prior genuine /metrics confirm).
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

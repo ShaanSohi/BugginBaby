@@ -126,7 +126,9 @@ def complete(role: str, system: str, user: str, schema: type[T], *,
             out = schema.model_validate_json(content)
         except ValidationError as e:
             if attempt == 2:
-                raise LLMError(f"{spec.model} output failed schema twice: {e}") from e
+                # record a truncated raw output for diagnosis (Fix B, 2026-12-18): the pydantic message
+                # heavily truncates input_value; this surfaces the actual head of the model's reply.
+                raise LLMError(f"{spec.model} output failed schema twice: {e} | raw={(content or '')[:200]!r}") from e
             messages = [*messages, {"role": "assistant", "content": content},
                         {"role": "user", "content": f"Your JSON did not match the schema:\n{e}\nReturn corrected JSON only."}]
             continue

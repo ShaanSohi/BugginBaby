@@ -269,6 +269,37 @@ async def test_confirm_on_mixed_shell_and_real_stays_confirmed_via_the_real_body
     assert result.outcome == "confirmed"
 
 
+# --- Fix B (night 2026-12-18): reviewer decision-enum normalization ------------------------------
+
+@pytest.mark.parametrize("raw,want", [
+    ("Confirmed.", "confirmed"), (" CONFIRMED ", "confirmed"), ('"confirmed"', "confirmed"),
+    ("Refuted", "refuted"), ("inconclusive", "inconclusive"), ("continue", "continue"),
+    ("confirm", "continue"), ("partially_confirmed", "continue"), ("maybe", "continue"),
+    ("likely", "continue"), ("inconcile", "continue"), ("yes", "continue"), ("", "continue"),
+    ("confirmed!!extra", "continue"), ("likely confirmed", "continue"),
+])
+def test_review_verdict_decision_is_normalized(raw, want):
+    """Fix B: a 3B reviewer emits noisy decision tokens. Case/quotes/trailing-punct normalize to the four
+    canonical tokens; anything that does NOT match exactly becomes 'continue' (re-judge) — never 'confirmed'."""
+    assert _ReviewVerdict(decision=raw, basis=[], rationale="r").decision == want
+
+
+def test_no_malformed_decision_ever_becomes_confirmed():
+    """The load-bearing safety property of Fix B: no stem/synonym/typo/junk can produce 'confirmed'."""
+    for junk in ["confirm", "partially confirmed", "confirmed-ish", "conf", "approve", "success",
+                 "maybe", "inconcile", "likely confirmed", "CONFIRM?", "", "none", "123"]:
+        assert _ReviewVerdict(decision=junk).decision != "confirmed"
+
+
+async def test_reviewer_noise_decision_continues_to_cap_not_crash():
+    """Integration: a reviewer emitting a near-miss ('inconcile', 05bf82's value) normalizes to 'continue',
+    so the loop explores to the cap and ends INCONCLUSIVE — no crash, no confirm."""
+    llm = Fake(attack_pair=[drive(path="/a"), drive(path="/b"), drive(path="/c"), drive(path="/d")],
+               attack_reviewer=[review("inconcile")])
+    result, _ = await run(llm, [resp(200, "nothing conclusive")], max_requests=3)
+    assert result.outcome == "inconclusive"
+
+
 # --- Fix A (night 2026-12-18): 401/403 denial bodies are excluded from the grounding set ----------
 
 async def test_confirm_grounded_only_on_a_403_denial_is_downgraded():

@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urljoin
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from bugginbaby.conference import Plan, RankedItem, cites_real_evidence
 from bugginbaby.executor import ExecutionResult
@@ -70,6 +70,21 @@ class _ReviewVerdict(BaseModel):
     impact_grade: str | None = None
     basis: list[str] = []
     rationale: str = ""
+
+    @field_validator("decision", mode="before")
+    @classmethod
+    def _normalize_decision(cls, v):
+        """Fix B (2026-12-18): a 3B reviewer emits noisy decision tokens ('Confirmed.', ' CONFIRMED ',
+        'inconcile', 'partially_confirmed') that used to fail the Literal -> LLMError -> D2(b) INCONCLUSIVE,
+        crashing/aborting the attack over a formatting miss. Normalize case/surrounding-quotes/trailing-punct
+        to the four canonical tokens; anything that does NOT match EXACTLY becomes 'continue' (re-judge on the
+        next step) — NEVER 'confirmed'. Unparseable JSON still fails upstream in complete() -> LLMError -> D2(b).
+        NOTE (verdict-path-adjacent): an exactly-canonical 'Confirmed' now reaches the bar instead of ending
+        INCONCLUSIVE — reviewed line-by-line before merge. The bar (grounding + corroboration) is unchanged."""
+        if not isinstance(v, str):
+            return "continue"
+        s = v.strip().strip('\'" \t\r\n.!,;:').lower()
+        return s if s in {"continue", "confirmed", "refuted", "inconclusive"} else "continue"
 
 
 _DRIVER_SYSTEM = (

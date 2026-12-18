@@ -269,6 +269,39 @@ async def test_confirm_on_mixed_shell_and_real_stays_confirmed_via_the_real_body
     assert result.outcome == "confirmed"
 
 
+# --- Q1 (Lever-B spike): _corroborate scoping gap — STRICT-XFAIL characterization (NO behavior change) ---
+# Each asserts the DESIRED (scoped) behavior and is xfail(strict=True): it fails today (the gap is real),
+# and will xpass -> FAIL loudly once a reviewed scoping fix lands, forcing the xfail to be removed. The
+# corroborated path is HIGH-confidence (skips the grounding gate), so these gaps are latent-but-dangerous.
+from bugginbaby.lab_executor import _corroborate as _corr
+
+
+@pytest.mark.xfail(strict=True, reason="known: _corroborate transition is UNSCOPED — matches a from-status "
+                   "and a to-status on DIFFERENT endpoints; reviewed together-session fix (Lever B)")
+def test_corroborate_transition_must_be_same_resource():
+    """'401 -> 200' should mean the SAME resource flipped after auth — not 'some endpoint 401, another 200'.
+    _corroborate sees only a flat status list (no per-response path), so it corroborates unrelated responses."""
+    assert _corr("401 -> 200", [resp(401, "auth required on /api/Users"),
+                                resp(200, "unrelated prometheus metrics on /metrics")]) is not True
+
+
+@pytest.mark.xfail(strict=True, reason="known: _corroborate differential is UNSCOPED — any two differing "
+                   "responses match, not a designated same-route object pair; reviewed together-session fix")
+def test_corroborate_differential_must_be_a_designated_object_pair():
+    """An IDOR needs the SAME route template with two object ids (A's object vs B's). Two UNRELATED endpoints
+    that merely differ are not an IDOR — the loose differential corroborates them anyway."""
+    assert _corr("another user's record differs", [resp(200, "metrics counters"),
+                                                    resp(200, "legal markdown text")]) is not True
+
+
+@pytest.mark.xfail(strict=True, reason="known: _corroborate sentinel substring-matches ALL bodies incl. the "
+                   "SPA shell; a sentinel only in the shell is not real reach; reviewed together-session fix")
+def test_corroborate_sentinel_must_not_match_a_shell_body():
+    """A sentinel appearing only in the SPA app-shell body is not proof of reaching a real resource."""
+    shell = _SPA_SHELL.replace("</body>", "<!-- ADMIN_TOKEN=abc123 --></body>")
+    assert _corr('sentinel="ADMIN_TOKEN"', [resp(200, shell)]) is not True
+
+
 # --- Fix B (night 2026-12-18): reviewer decision-enum normalization ------------------------------
 
 @pytest.mark.parametrize("raw,want", [

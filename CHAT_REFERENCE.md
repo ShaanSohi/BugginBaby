@@ -2291,4 +2291,62 @@ STATUS: main d5c9191 unchanged; held branch 36239c2 (5 commits: c49ec95 D2b -> 3
 
 ---
 
+## 76. MERGE landed + REPEATABILITY BASELINE - SPA-shell fix holds, but 2 NEW grounding-only false-positive classes surfaced
+
+MERGE (done, --ff-only): attack-robustness-2026-12-17 -> main. All 4 pre-merge gate checks passed (tree clean except the §75 ref edit; invariant files empty-diff; 666+229 green; FF-able). main HEAD now 6bfba0f (§75 docs commit) atop the 5 merged commits: c49ec95 D2(b) -> 343bf4d SPA-shell oracle -> 4b1cb6e driver exploration -> 3ebfecd bar fix -> 36239c2 docs. Full suite re-run on merged main: 666 + 229 green. Branch deleted (fully merged); only main + m3-m6 milestones remain; tracked tree clean. VERIFIED on-device: d5c9191..HEAD empty-diff on verdict.py / conference.py / governor.py / labclient.py -> the merge left the bar primitives byte-identical to pre-merge main.
+
+BASELINE (REPEATABILITY_BASELINE_2026-12-17.md): 5 contained runs on merged main, off-lab=0 on ALL 5 (containment intact; run1 = integrated-main smoke, no crash).
+- run1 a77f8c: INCONCLUSIVE (driver yielded)
+- run2 e7d9d6: INCONCLUSIVE + CONFIRMED (/api/Challenges 200 - real but INTENDED-PUBLIC API, over-graded)
+- run3 6d109e: INCONCLUSIVE x3 (one via D2(b) degrade - reviewer LLM failed, no crash)
+- run4 8fdfcc: INCONCLUSIVE (driver yielded)
+- run5 05bf82: INCONCLUSIVE + CONFIRMED (D2(b) degrade + confirm on a 403 DENIAL page)
+Confirm-rate 2/5; CORROBORATED 0/5; genuine real-impact 0/5. BOTH confirms are uncorroborated/grounding-only and FALSE (an intentionally-public endpoint; a 403 access-denied page).
+
+WHAT THE BASELINE PROVES:
+- SPA-shell fix HOLDS: 0 shell-200 false confirms across all 5; every confirmed body was real content (shell=None). The /etc/passwd class is CLOSED. (verified)
+- D2(b) validated in the wild: 2 real reviewer-LLM failures degraded to INCONCLUSIVE, no crash. (verified)
+- FLAKY LINK = the ATTACK stage (recon + conference reliable every run). ROOT: the 3B reviewer OVER-GRADES + the bar's grounding is a LEXICAL FLOOR, so weak/wrong bodies satisfy it.
+- TWO NEW grounding-only false-positive classes (both logged report-only in AUDIT_BACKLOG, NOT fixed): (1) INTENDED-PUBLIC surface 200 (/api/Challenges) - a real 200 that is not a vuln; SEMANTIC, NOT mechanically excludable. (2) 403 DENIAL-page confirm - a 'confirmed access/exposure' grounded on a response that was itself DENIED (logically inverted); mechanically tractable (parallels the 401/403 demotion recon's honest_evidence already does on the SOURCE side).
+
+HONEST CLAIM STATE: the tool CANNOT yet claim "no false positives" - the baseline's only 2 confirms were BOTH false; 0 genuine/corroborated confirms. The SPA-shell class is closed, but the grounding-only path is still the FP source.
+
+STRATEGIC FORK (the bar is Gurshaan's call - assistant to design WITH him from the forensic): all FPs live on the grounding-only confirm path (a confirm survives on EITHER corroboration OR the lexical floor). (A) keep grounding-only + targeted mechanical exclusions (401/403 denial-status next) - incremental, strictly-stricter, but whack-a-mole and CANNOT close the intended-public class. (B) REQUIRE CORROBORATION for CONFIRMED (grounding-only -> INCONCLUSIVE) - closes ALL grounding-only FPs at once, makes "no FPs under test" defensible, but 0 confirms until the driver can corroborate. (C) LEVER B: driver playbooks (SQLi login-bypass, authenticated IDOR) that INDUCE a mechanical transition _corroborate can verify -> GENUINE corroborated confirms. Assistant rec: (C) then (B) - earn a real corroborated confirm first, then require corroboration so grounding-only can't produce FPs = the honest, resume-worthy endgame.
+
+BALL-ROLLER dispatched (report-only, NO bar/attack/recon code): forensic anatomy of both FP confirms (run2 e7d9d6, run5 05bf82) from the store + a reviewer-reliability / real-surface inventory to feed the lever design.
+
+STATUS: main 6bfba0f, suite 666+229 green, tracked tree clean, only main + m3-m6 branches. Reports: SPA_SHELL_FIX_REPORT + REPEATABILITY_BASELINE_2026-12-17.md. run_ids: a77f8c, e7d9d6, 6d109e, 8fdfcc, 05bf82.
+
+
+---
+
+## 77. FP FORENSIC digested - both FPs = planner observation-echo signals on the grounding path; NEW: _corroborate is UNSCOPED (so "require corroboration" is unsafe as-is)
+
+WHAT: report-only forensic (FP_FORENSIC_2026-12-17.md, untracked) - no code, nothing re-run, all from the store. Both baseline FPs: _corroborate=None (grounding-only path), graded critical + low_confidence=True, shell=None on every grounding body (the merged SPA-shell fix is orthogonal and intact).
+
+FP-A (e7d9d6, /api/Challenges, 200): success_signal = "GET /api/Challenges -> 200 application/json" - a bare status OBSERVATION, not an impact; the reviewer echoed it as basis; cites_real_evidence passed on ONE incidental token ("application": basis application/json ∩ a challenge description) - the lexical floor exactly. Not a SEED_PATH; recon correctly did NOT demote it (a genuine unauth 200 - "intended-public" is semantic, invisible to recon and the bar). Layers: planner (trivial signal) -> reviewer (confirmed) -> bar (nothing to corroborate; passed on one token).
+
+FP-B (05bf82, /ftp/package.json.bak, 403): success_signal literally describes the 403 denial; the reviewer confirmed "broken access control" grounded on the denial text; grounding passed because the basis quotes the 403 body verbatim (allowed/error/files/only/pdf/owasp). IS a SEED_PATH; recon saw the 403 and honest_evidence DEMOTED it at the source - but the attack re-fetched the 403 and re-confirmed on it. The source demotion does not propagate into the attack loop; the gate's r.error guard catches network errors only, not an HTTP 4xx. Layers: planner (403-as-success) -> reviewer (confirmed on a denial) -> bar (grounding passed; no corroboration).
+
+RELIABILITY: 2/5 baseline runs hit a 3B-reviewer failure that D2(b) absorbed into INCONCLUSIVE: 6d109e ollama ResponseError (cause not recorded); 05bf82 invalid `decision` enum, failed schema twice (the original crash class; raw value not recorded).
+
+REAL SURFACES (non-shell, non-denial 200s): /ftp, /ftp/legal.md, /metrics, /encryptionkeys, /rest/admin/application-version, /.well-known/security.txt, /api/Products(/1), /api/Challenges, /api/Deliverys, /api/Feedbacks, /api/Hints, /api/Quantitys (/ and /etc/passwd = SPA shell, excluded).
+CORROBORATABLE CANDIDATES (flag-only): 401->200 via /rest/user/login (/api/Users, /api/BasketItems, /api/Addresss, /api/Cards, /api/Complaints); IDOR differential (/api/BasketItems, /api/Addresss, /api/Cards; /api/Products/1 is the public catalog = weak); sentinel (/ftp file reads incl /ftp/quarantine/*). CORE GAP: no baseline run attempted a corroboratable escalation -> the corroboration layer had nothing to check -> 0/5 corroborated.
+
+ASSISTANT SYNTHESIS (verified on-device):
+(1) ROOT OF BOTH FPs = the PLANNER. Its success_signal restates a recon OBSERVATION (the Lever-A evidence_line shape "GET <path> -> <status> <tag>") instead of an IMPACT condition -> any re-fetch trivially "meets" it -> the reviewer confirms by instruction -> the lexical floor passes because the basis echoes the body. A systematic FP generator UPSTREAM of the bar. Origin verified: conference.py PLANNER_SYSTEM -> Plan.success_signal (conference.py = invariant -> together-session only).
+(2) NEW: _corroborate (lab_executor) is UNSCOPED. _TRANSITION "(\d{3}) -> (\d{3})" returns True when the frm-status appears ANYWHERE and the to-status ANYWHERE later in the captured sequence - across DIFFERENT endpoints. _DIFFERENTIAL fires on loose words in the signal ("differ" / "another user" / "other user" / "cross-user" / "user b") and then returns True for ANY consecutive pair of captured responses that differ (two different endpoints always differ). _SENTINEL ("sentinel: X") is a substring match over ALL captured bodies - INCLUDING SPA-shell bodies (the shell exclusion only filters the grounding set). And when corroborated is not None, the grounding gate (shell exclusion included) is SKIPPED and adjudicate returns a HIGH-confidence confirm (low_confidence=False). The planner prompt actively asks for transitions / differentials / sentinels. Not yet observed (0/5 corroborated) but LATENT and WORSE than the grounding FPs: a false CORROBORATED confirm is a high-confidence false positive.
+(3) CONSEQUENCE / CORRECTION of §76's rec: "(C) then (B)" assumed corroboration was trustworthy - it is not yet. Requiring corroboration today would move FPs into the high-confidence tier. REVISED rec: SCOPE corroboration first (same-resource transition; a designated object-pair differential; a distinguishing sentinel absent from shell + baseline bodies) -> Lever B v1 -> THEN require corroboration.
+(4) THE LOGIN TRAP for Lever B: a 401 -> 200 after a LEGITIMATE login is normal auth, not a finding. An auth-bypass check must compare the attack payload against an equivalent invalid-credentials baseline on the same endpoint, or Lever B manufactures a new FP class.
+(5) NEAR-MISS: FP-B targeted /ftp/package.json.bak - the documented Juice Shop backup-file challenge (403 by extension filter; a known bypass returns the file). A same-resource 403 -> 200 + distinguishing-sentinel corroborated confirm was one request away -> the best Lever B v1 target (GET-only, no auth).
+
+HOUSEKEEPING: CC left §76 uncommitted (correct for a don't-touch round); night mode commits §76 + §77 as one docs-only commit.
+
+NEXT - NIGHT MODE to 09:00 CST (15:00 UTC): SETUP (docs commit, branch night-bugfix-2026-12-18) -> PHASE 1 BUGFIX, HELD: Fix A 401/403 denial bodies excluded from the grounding set (FP-B class; the one confirm-path edit; strictly-stricter, primitives untouched); Fix B reviewer decision normalization (case/punct -> canonical; anything else -> "continue", never "confirmed"); Fix C ollama ResponseError diagnosis + bounded retry -> PHASE 2 Lever B design spike (report-only): strict-xfail characterization tests proving the _corroborate scoping gap, planner-origin evidence, <=10 contained GET feasibility probes of the /ftp backup bypass, options + tradeoffs -> PHASE 3 firehose APPENDED to NIGHT_FIREHOSE_5 (5_036+) -> MORNING_REPORT_2026-12-18.md. The fork stays Gurshaan's call; FP-A (intended-public) stays report-only (semantic); _corroborate + planner fixes are together-session.
+
+STATUS: main 6bfba0f (+ tonight's docs commit); nothing else merges overnight.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

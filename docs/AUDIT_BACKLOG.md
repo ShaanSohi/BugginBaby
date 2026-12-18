@@ -98,3 +98,21 @@ incidental tokens with a plausible-sounding basis can ground a reviewer confirm.
 
 These are triage notes only. Each would touch the confirm path and needs a human-reviewed design before any change —
 exactly like this session's shell fix (which was explicitly authorized). Do not fix autonomously.
+
+---
+
+## 2026-12-18 (night bugfix + Lever-B spike — report-only findings)
+
+Context: baseline FPs closed/investigated on `night-bugfix-2026-12-18` (HELD). Fix A (401/403 denial exclusion),
+Fix B (reviewer decision normalization), Fix C (5xx retry) landed test-first; the deeper causes below are REPORT-ONLY.
+
+| ID | Sev | Subsystem | Safeguard-adjacent? | Finding | Disposition |
+|---|---|---|---|---|---|
+| **E1** | HIGH | lab_executor `_corroborate` | yes (bar primitive) | **UNSCOPED corroboration.** Transition matches a from-status and to-status on DIFFERENT endpoints; the differential matches ANY two differing responses (not a same-route object pair); the sentinel substring-matches ALL bodies incl. the SPA shell. AND a non-None corroboration SKIPS the grounding gate → HIGH-confidence. Latent (0/5 corroborated so far) but means "require corroboration" is unsafe until scoped. Proven by 3 strict-xfail tests (`66437f3`). | **REPORT-ONLY — reviewed together-session (Lever B Q4-i). Scope first; see LEVER_B_SPIKE_2026-12-18.md §Q1.** |
+| **E2** | HIGH | conference `PLANNER_SYSTEM` / `success_signal` | yes (judgment-adjacent) | **Observation-echo success_signals.** 5/14 baseline plans' success_signals are verbatim recon evidence-lines (`GET <path> -> <status>`), several restate a bare status, and some define a **401/403 denial as the success condition** — so any re-fetch "meets" the signal. Upstream origin of FP-A and FP-B. | **REPORT-ONLY — reviewed together-session (Lever B Q4-ii/§Q2). Do NOT change conference.py now.** |
+| **E3** | MED | lab_executor confirm gate / conference | yes (semantic) | **FP-A intended-public.** `/api/Challenges` returns a real unauthenticated 200, so recon (correctly) does not demote and Fix A does not exclude it; "critical broken access control" is a semantic over-claim the lexical bar cannot catch (grounded on one incidental token "application"). | **REPORT-ONLY — semantic; needs a per-target intended-public allowlist or a stronger (entailment) grounding. Not fixed.** |
+| **E4** | MED | future auth-bypass corroboration | yes (bar) | **The login trap.** A 401→200 after a LEGITIMATE login is normal auth, not a finding. Any auth-bypass check must compare the attack payload against an equivalent INVALID-credentials baseline on the same endpoint. | **REPORT-ONLY — design requirement for Lever B auth playbooks (Q4 §login trap). Not built.** |
+| **N1** | INFO | validation methodology | no | **Re-attacking a stored run_id APPENDS events to it**, so `analyze.py` mixes old+new (observed re-attacking 05bf82/e7d9d6). Prefer an offline replay (FH5 5_063) or fresh run_ids for bar-change validation. | note only |
+
+Fix B is verdict-path-adjacent (an exactly-canonical "Confirmed" now reaches the bar instead of ending INCONCLUSIVE) —
+HELD for line-by-line review. Fixes A/B/C + the Q1 xfail suite are on `night-bugfix-2026-12-18`; nothing merged to main.

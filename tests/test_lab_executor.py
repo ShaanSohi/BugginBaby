@@ -269,6 +269,61 @@ async def test_confirm_on_mixed_shell_and_real_stays_confirmed_via_the_real_body
     assert result.outcome == "confirmed"
 
 
+# --- Fix A (night 2026-12-18): 401/403 denial bodies are excluded from the grounding set ----------
+
+async def test_confirm_grounded_only_on_a_403_denial_is_downgraded():
+    """Fix A (FP-B 05bf82): a 'confirmed' grounded only on a 403 denial body ("Only .md and .pdf files
+    are allowed") is self-contradictory — a denial is not evidence of access. Excluding 403 from the
+    grounding set leaves nothing real -> existing ungrounded->INCONCLUSIVE downgrade fires."""
+    llm = Fake(attack_pair=[drive(path="/ftp/package.json.bak")],
+               attack_reviewer=[review("confirmed", impact_grade="critical",
+                                       basis=["Error: Only .md and .pdf files are allowed"])])
+    result, _ = await run(llm, [resp(403, "Error: Only .md and .pdf files are allowed")],
+                          max_requests=3, plan=a_plan(success_signal=_PLAIN_SIGNAL))
+    assert result.outcome == "inconclusive"
+
+
+async def test_confirm_grounded_only_on_a_401_denial_is_downgraded():
+    """Fix A: a 401 (auth enforced) is likewise a denial, not exposure — excluded from grounding."""
+    llm = Fake(attack_pair=[drive(path="/api/Users")],
+               attack_reviewer=[review("confirmed", impact_grade="critical",
+                                       basis=["UnauthorizedError No Authorization header was found"])])
+    result, _ = await run(llm, [resp(401, "UnauthorizedError No Authorization header was found")],
+                          max_requests=3, plan=a_plan(success_signal=_PLAIN_SIGNAL))
+    assert result.outcome == "inconclusive"
+
+
+async def test_real_200_still_confirms_after_denial_exclusion():
+    """Fix A must not regress a genuine 200: a real body still grounds a confirm."""
+    llm = Fake(attack_pair=[drive(path="/rest/admin")],
+               attack_reviewer=[review("confirmed", impact_grade="high", basis=["admin secret data leaked"])])
+    result, _ = await run(llm, [resp(200, "admin secret data leaked to anyone unauthenticated")],
+                          plan=a_plan(success_signal=_PLAIN_SIGNAL))
+    assert result.outcome == "confirmed"
+
+
+async def test_403_plus_real_200_confirms_via_the_real_body():
+    """Fix A: the 403 is dropped, the real 200 remains and grounds the confirm."""
+    llm = Fake(attack_pair=[drive(path="/ftp/x.bak"), drive(path="/rest/admin")],
+               attack_reviewer=[review("continue"),
+                                review("confirmed", impact_grade="high", basis=["admin secret data leaked"])])
+    result, _ = await run(llm, [resp(403, "Only .md and .pdf files are allowed"),
+                                resp(200, "admin secret data leaked to anyone")],
+                          plan=a_plan(success_signal=_PLAIN_SIGNAL))
+    assert result.outcome == "confirmed"
+
+
+async def test_500_error_body_still_grounds_a_confirm():
+    """Fix A excludes DENIALS (401/403) only — a 5xx body can be genuine disclosure (stack trace / SQL
+    error) and must STILL be able to ground a confirm. Do not over-exclude."""
+    trace = "SequelizeDatabaseError: SELECT * FROM Users WHERE id=1 — sqlite stack trace at models/user line 42"
+    llm = Fake(attack_pair=[drive(path="/api/x")],
+               attack_reviewer=[review("confirmed", impact_grade="high",
+                                       basis=["SequelizeDatabaseError SELECT Users sqlite stack trace"])])
+    result, _ = await run(llm, [resp(500, trace)], plan=a_plan(success_signal=_PLAIN_SIGNAL))
+    assert result.outcome == "confirmed"
+
+
 # --- driver exploration: dedup + SPA-shell steering ----------------------------------------------
 
 async def test_driver_does_not_re_get_a_visited_path():

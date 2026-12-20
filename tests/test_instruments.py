@@ -47,6 +47,19 @@ def db(tmp_path):
     for _ in range(3):
         event("A", "http_request", {"endpoint": "http://127.0.0.1:3000/"})
 
+    # RUN A extras for 2C reads: llm calls/errors, a confirmed attack report, a conference plan set
+    for _ in range(4):
+        c.execute("INSERT INTO events(run_id,ts,kind,agent,payload) VALUES('A','t','llm_call','attack_reviewer','{}')")
+    for _ in range(2):
+        c.execute("INSERT INTO events(run_id,ts,kind,agent,payload) VALUES('A','t','llm_call','attack_pair','{}')")
+    c.execute("INSERT INTO events(run_id,ts,kind,agent,payload) VALUES('A','t','llm_error','attack_reviewer','{}')")
+    report("A", "attack.bac", {"outcome": "confirmed",
+            "evidence": [{"url": "http://172.30.0.10:3000/ftp", "status": 200, "reviewer_decision": "confirmed",
+                          "basis": ["listing"]}]})
+    report("A", "conf.1", {"vuln_class": None, "plans": [
+        {"cluster_id": "bac", "success_signal": "GET /ftp/x.bak -> 403 Only .md allowed"},      # none (observation)
+        {"cluster_id": "auth", "success_signal": "a 401 -> 200 transition after login"}]})      # transition
+
     # RUN B: all inconclusive, off-lab clean
     run("B")
     report("B", "ideator.y", {"vuln_class": "bac", "observed_evidence": ["GET /ftp -> 200 text/html listing"]})
@@ -83,6 +96,43 @@ def test_confirm_postmortem_contrast(db):
     # A reached /api/Challenges which B never did
     assert any("/api/challenges" in s for s in pm["surfaces_only_the_confirm_reached"])
     assert pm["confirm_reason"] and "confirmed" in pm["confirm_reason"]
+
+
+def test_2c_inconclusive_reasons(db):
+    c = ins._con(db)
+    assert ins.inconclusive_reasons(c, "A")["gave_up_early"] == 1   # "driver yielded", not all-walls
+    assert ins.inconclusive_reasons(c, "B")["looped_to_cap"] == 1   # "request cap reached"
+
+
+def test_2c_requests_to_first_real_200(db):
+    c = ins._con(db)
+    assert ins.requests_to_first_real_200(c, "A")["requests_to_first_real_200"] == 1   # /ftp 200 is step 1
+
+
+def test_2c_malformed_output_rate(db):
+    c = ins._con(db)
+    m = ins.malformed_output_rate(c, "A")
+    assert m["total_calls"] == 6 and m["total_errors"] == 1
+    assert m["by_role"]["attack_reviewer"] == {"calls": 4, "errors": 1}
+
+
+def test_2c_recon_stability_jaccard(db):
+    c = ins._con(db)
+    # A real-200s = {/ftp, /metrics}; B = {/ftp} -> Jaccard 1/2
+    assert ins.recon_stability(c, ["A", "B"])["mean_pairwise_jaccard"] == 0.5
+
+
+def test_2c_confirmable_surface_catalog(db):
+    c = ins._con(db)
+    cat = ins.confirmable_surface_catalog(c, ["A", "B"])["confirmable_surfaces"]
+    assert cat.get("/ftp") == 1   # /ftp confirmed in run A
+
+
+def test_2c_signal_contract(db):
+    c = ins._con(db)
+    sc = ins.signal_contract(c, ["A"])
+    assert sc["by_primitive"]["transition"] == 1 and sc["by_primitive"]["none"] == 1
+    assert sc["grounding_only_fraction"] == 0.5
 
 
 def test_dry_run_reproduces_current_bar(db):

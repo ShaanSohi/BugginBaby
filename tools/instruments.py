@@ -219,27 +219,148 @@ def confirm_postmortem(c, confirm_run_id: str, miss_run_ids: list[str]) -> dict:
     }
 
 
+# ---------------------------------------------------------------------------------------------------
+# 2C — pure-read diagnostics (grounded in the baseline; no safeguard surface)
+# ---------------------------------------------------------------------------------------------------
+
+_TRANSITION = re.compile(r"\d{3}\s*(?:->|→|to)\s*\d{3}")
+_SENTINEL = re.compile(r"sentinel\s*[=:]", re.I)
+_DIFFERENTIAL = re.compile(r"differ|another user|other user|cross-user|user\s+b\b", re.I)
+
+
+def inconclusive_reasons(c, run_id: str) -> dict:
+    """5_006: classify a run's inconclusive verdicts by cause — gave_up_early (driver yielded),
+    looped_to_cap (request cap), only_walls (every send a 401/403), or other."""
+    steps = [_jl(r["payload"]) for r in c.execute(
+        "SELECT payload FROM events WHERE run_id=? AND kind='step_executed' ORDER BY id", (run_id,))]
+    only_walls = bool(steps) and all(s.get("status") in (401, 403) for s in steps)
+    out = {"gave_up_early": 0, "looped_to_cap": 0, "only_walls": 0, "other": 0}
+    for t in _terminals(c, run_id):
+        if t["kind"] != "inconclusive":
+            continue
+        reason = (t.get("reason") or "").lower()
+        if only_walls:
+            out["only_walls"] += 1
+        elif "yielded" in reason:
+            out["gave_up_early"] += 1
+        elif "cap reached" in reason or "cap" in reason:
+            out["looped_to_cap"] += 1
+        else:
+            out["other"] += 1
+    return {"run_id": run_id, **out}
+
+
+def requests_to_first_real_200(c, run_id: str) -> dict:
+    """5_020: how many attack requests until the driver first hit a real (recon-confirmed, non-public) 200 —
+    a bar-independent measure of exploration efficiency. None if it never reached one."""
+    real = recon_real_200s(c, run_id)
+    steps = [_jl(r["payload"]) for r in c.execute(
+        "SELECT payload FROM events WHERE run_id=? AND kind='step_executed' ORDER BY id", (run_id,))]
+    for i, s in enumerate(steps, 1):
+        if s.get("status") == 200 and _norm_path(s.get("url", "")) in real:
+            return {"run_id": run_id, "requests_to_first_real_200": i, "path": _norm_path(s.get("url", ""))}
+    return {"run_id": run_id, "requests_to_first_real_200": None, "total_requests": len(steps)}
+
+
+def malformed_output_rate(c, run_id: str) -> dict:
+    """5_023: per-role rate of malformed-model-output (llm_error) vs total llm calls — a 3B reliability signal."""
+    calls: dict[str, int] = {}
+    errs: dict[str, int] = {}
+    for r in c.execute("SELECT agent FROM events WHERE run_id=? AND kind='llm_call'", (run_id,)):
+        calls[r["agent"]] = calls.get(r["agent"], 0) + 1
+    for r in c.execute("SELECT agent FROM events WHERE run_id=? AND kind='llm_error'", (run_id,)):
+        errs[r["agent"]] = errs.get(r["agent"], 0) + 1
+    roles = sorted(set(calls) | set(errs))
+    return {"run_id": run_id, "total_calls": sum(calls.values()), "total_errors": sum(errs.values()),
+            "by_role": {a: {"calls": calls.get(a, 0), "errors": errs.get(a, 0)} for a in roles}}
+
+
+def recon_stability(c, run_ids: list[str]) -> dict:
+    """5_005: cross-run stability of recon's real-200 surface set (mean pairwise Jaccard). 1.0 = recon is
+    deterministic across runs; lower = run-to-run drift (e.g. the /metrics api_path flakiness)."""
+    sets = [recon_real_200s(c, r) for r in run_ids]
+    pairs = [(i, j) for i in range(len(sets)) for j in range(i + 1, len(sets))]
+    jac = []
+    for i, j in pairs:
+        u = sets[i] | sets[j]
+        jac.append((len(sets[i] & sets[j]) / len(u)) if u else 1.0)
+    return {"n_runs": len(sets), "mean_pairwise_jaccard": round(sum(jac) / len(jac), 3) if jac else None,
+            "union": sorted(set().union(*sets)) if sets else []}
+
+
+def confirmable_surface_catalog(c, run_ids: list[str]) -> dict:
+    """5_007: surfaces that EVER produced a confirmed verdict across the corpus, and how many runs reached each
+    (a self-bootstrapped recall proxy). Reads the confirmed attack reports' confirming step."""
+    catalog: dict[str, int] = {}
+    for rid in run_ids:
+        for r in c.execute("SELECT body FROM reports WHERE run_id=? AND agent LIKE 'attack.%'", (rid,)):
+            b = _jl(r["body"])
+            if b.get("outcome") != "confirmed":
+                continue
+            for s in b.get("evidence", []):
+                if s.get("reviewer_decision") == "confirmed":
+                    p = _norm_path(s.get("url", ""))
+                    catalog[p] = catalog.get(p, 0) + 1
+    return {"n_runs": len(run_ids), "confirmable_surfaces": catalog}
+
+
+def signal_contract(c, run_ids: list[str]) -> dict:
+    """5_065: static-classify each plan's success_signal by which corroboration primitive could ever verify it
+    (transition|differential|sentinel|none). 'none' = a grounding-only, low-ceiling signal that can never earn
+    a corroborated confirm — flagged up front, read/lint only."""
+    counts = {"transition": 0, "differential": 0, "sentinel": 0, "none": 0}
+    examples = {"none": []}
+    for rid in run_ids:
+        for r in c.execute("SELECT body FROM reports WHERE run_id=?", (rid,)):
+            b = _jl(r["body"])
+            if b.get("vuln_class") is not None or "plans" not in b:
+                continue
+            for p in (b.get("plans") or []):
+                sig = p.get("success_signal") or ""
+                if _TRANSITION.search(sig):
+                    counts["transition"] += 1
+                elif _SENTINEL.search(sig):
+                    counts["sentinel"] += 1
+                elif _DIFFERENTIAL.search(sig):
+                    counts["differential"] += 1
+                else:
+                    counts["none"] += 1
+                    if len(examples["none"]) < 6:
+                        examples["none"].append(sig[:90])
+    total = sum(counts.values())
+    return {"n_plans": total, "by_primitive": counts,
+            "grounding_only_fraction": round(counts["none"] / total, 3) if total else None,
+            "none_examples": examples["none"]}
+
+
 def _print(obj):
     print(json.dumps(obj, indent=2, default=str))
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="tools.instruments")
-    ap.add_argument("cmd", choices=["aggregate", "ratio", "dryrun", "utilization", "postmortem"])
+    ap.add_argument("cmd", choices=["aggregate", "ratio", "dryrun", "utilization", "postmortem",
+                                    "inconclusive", "first200", "malformed", "stability", "catalog", "contract"])
     ap.add_argument("run_ids", nargs="*")
     ap.add_argument("--db", default=DB)
     a = ap.parse_args(argv)
     c = _con(a.db)
+    per_run = {"dryrun": lambda r: {"run_id": r, "dry_run": dry_run(c, r)}, "utilization": lambda r: utilization_gap(c, r),
+               "inconclusive": lambda r: inconclusive_reasons(c, r), "first200": lambda r: requests_to_first_real_200(c, r),
+               "malformed": lambda r: malformed_output_rate(c, r)}
     if a.cmd in ("aggregate", "ratio"):
         _print(aggregate_runs(c, a.run_ids))
-    elif a.cmd == "dryrun":
-        for rid in a.run_ids:
-            _print({"run_id": rid, "dry_run": dry_run(c, rid)})
-    elif a.cmd == "utilization":
-        for rid in a.run_ids:
-            _print(utilization_gap(c, rid))
     elif a.cmd == "postmortem":
         _print(confirm_postmortem(c, a.run_ids[0], a.run_ids[1:]))
+    elif a.cmd == "stability":
+        _print(recon_stability(c, a.run_ids))
+    elif a.cmd == "catalog":
+        _print(confirmable_surface_catalog(c, a.run_ids))
+    elif a.cmd == "contract":
+        _print(signal_contract(c, a.run_ids))
+    elif a.cmd in per_run:
+        for rid in a.run_ids:
+            _print(per_run[a.cmd](rid))
     c.close()
 
 

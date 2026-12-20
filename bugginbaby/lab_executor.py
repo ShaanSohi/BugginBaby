@@ -83,7 +83,9 @@ class _ReviewVerdict(BaseModel):
         INCONCLUSIVE — reviewed line-by-line before merge. The bar (grounding + corroboration) is unchanged."""
         if not isinstance(v, str):
             return "continue"
-        s = v.strip().strip('\'" \t\r\n.!,;:').lower()
+        # strip surrounding quotes/whitespace from BOTH ends, but punctuation from the END only — a LEADING
+        # '!'/'.' must survive so "!confirmed" (a negation) can never become "confirmed" (inversion-safe).
+        s = v.strip().strip('\'"').strip().rstrip('.!,;: \t\r\n').lower()
         return s if s in {"continue", "confirmed", "refuted", "inconclusive"} else "continue"
 
 

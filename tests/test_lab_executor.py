@@ -310,6 +310,10 @@ def test_corroborate_sentinel_must_not_match_a_shell_body():
     ("confirm", "continue"), ("partially_confirmed", "continue"), ("maybe", "continue"),
     ("likely", "continue"), ("inconcile", "continue"), ("yes", "continue"), ("", "continue"),
     ("confirmed!!extra", "continue"), ("likely confirmed", "continue"),
+    # Fix B nit: LEADING punctuation must NOT be stripped — "!confirmed" is a NEGATION and must never
+    # normalize to "confirmed". Trailing punctuation is still fine (that's a formatting miss, not inversion).
+    ("!confirmed", "continue"), (".confirmed", "continue"), ("!CONFIRMED.", "continue"),
+    (":confirmed:", "continue"), (",confirmed,", "continue"),
 ])
 def test_review_verdict_decision_is_normalized(raw, want):
     """Fix B: a 3B reviewer emits noisy decision tokens. Case/quotes/trailing-punct normalize to the four

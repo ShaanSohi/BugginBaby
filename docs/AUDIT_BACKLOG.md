@@ -98,3 +98,19 @@ incidental tokens with a plausible-sounding basis can ground a reviewer confirm.
 
 These are triage notes only. Each would touch the confirm path and needs a human-reviewed design before any change —
 exactly like this session's shell fix (which was explicitly authorized). Do not fix autonomously.
+
+---
+
+## 2026-12-19/20 (first instrumented baseline — report-only measurement findings)
+
+Measured by the new `tools/instruments.py` (FH5 ⚡ 2A) on a fresh 4-run contained set (off-lab 0/4).
+
+| ID | Sev | Subsystem | Finding | Disposition |
+|---|---|---|---|---|
+| **M1** | HIGH | attack/driver | **Utilization gap is the measured bottleneck.** productive_rate 0.0–0.27: the driver used 2–3 of ~10 real-200 surfaces recon found; the one confirm run **never reached a real 200** (first_real_200 = None), confirming on a wall instead. Recon is stable (Jaccard 0.939) → the variance is downstream, in the driver's USE of recon. | **Build driver levers next (FH6 6_006–6_010, 6_026); NOT more recon (data-driven, §70/§206).** |
+| **M2** | HIGH | confirm path (main) | **A 401-denial false confirm reproduced live on main's bar** (run a95a90, cluster broken_access_control): planner signal = "a 401 Unauthorized response"; reviewer confirmed on `/api/BasketItems` 401; grounded on the denial body; `dry_run` reproduced it offline. Exactly the FP-B class **Fix A (held, `night-bugfix-2026-12-18`) excludes.** | **Argues for merging the held branch. Report-only here; the fix is held + reviewed.** |
+| **M3** | MED | conference planner | **12/12 plan signals were grounding-only** (signal_contract: 0 transition/differential/sentinel) → the pipeline structurally cannot earn a corroborated confirm with current signals (corroborated 0/4). Corroborates E2 (observation-echo signals). | **Report-only; planner fix is 🔜 (Lever B). Surface the grounding-only fraction per run (6_005/6_016).** |
+| **M4** | MED | 3B reviewer reliability | One of four runs hit **3/3 reviewer-LLM failures** (100%) → all-inconclusive via D2b. On main (Fix C's 5xx retry is held). Possibly GPU model-swap/OOM thrash. | **Report-only; root-cause (FH6 6_012); keep-alive/ordering is a reviewed tweak (6_013).** |
+| **N1** | INFO | metric methodology | confirm-rate at N=4 is noise (Wilson 0.05–0.70) AND counts false positives as "confirms" — misleading as a headline. Use corroborated-count + productive_rate. | note (FH6 6_024) |
+
+All measured read-only; no pipeline/bar change made. Instruments: `tools/instruments.py` (held on `immediate-ideas-2026-12-19`).

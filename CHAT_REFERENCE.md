@@ -2349,4 +2349,66 @@ STATUS: main 6bfba0f (+ tonight's docs commit); nothing else merges overnight.
 
 ---
 
+## 78. NIGHT 2026-12-18 reviewed - 3 fixes HELD (A + C merge-ready; B needs a 1-line tighten), 0 false confirms in 3 runs, /ftp backup bypass PROVEN reachable (Lever B v1 target)
+
+WHAT: night mode ran SETUP -> Phase 1 -> 2 -> 3 and finished ~11:45 UTC (well inside the 15:00 stop). Reports: MORNING_REPORT_2026-12-18.md + LEVER_B_SPIKE_2026-12-18.md (both untracked). main = 4125d2a (ONLY the pre-approved SETUP docs commit, §76-§77). Held branch night-bugfix-2026-12-18 (off 4125d2a), 5 commits: 0f68aa1 Fix A -> db9cb8b Fix B -> efec167 Fix C -> 66437f3 Q1 strict-xfail tests -> ab90da8 AUDIT_BACKLOG E1-E4/N1. Suite 691 passed + 3 xfailed + 229 guards. Containment: off-lab 0 on every run, re-attack and probe.
+
+PHASE 1 FIXES:
+- Fix A (0f68aa1, the one confirm-path edit): _real_grounding_bodies also drops 401/403 DENIAL bodies (mirrors honest_evidence) -> a denial-only confirm is ungrounded -> INCONCLUSIVE. Closes FP-B's grounding path. 5xx still grounds. Tests: 403-only + 401-only -> INCONCLUSIVE (RED->GREEN); real 200 stays CONFIRMED; 403 + real confirms via the real body; a 500 stack-trace still grounds.
+- Fix B (db9cb8b, verdict-path-adjacent): mode=before validator on _ReviewVerdict.decision - strip quotes/whitespace/punctuation, lowercase, EXACT match to {continue, confirmed, refuted, inconclusive}, anything else -> "continue". 05bf82's raw value was "inconcile" (-> continue). Plus llm.py now records raw[:200] in the schema-failed-twice LLMError.
+- Fix C (efec167): ollama_adapter bounded retry (<=2, 0.4s/0.8s backoff) on a 5xx ResponseError (6d109e = "token repeat limit reached", status 500 - a generation-time repetition abort); 4xx raises immediately; the json-mode-timeout unconstrained fallback is preserved.
+
+ASSISTANT REVIEW (line-by-line, on-device):
+- Invariant files verdict.py / conference.py / governor.py / labclient.py: 0 diff lines vs main. _corroborate + _TRANSITION / _SENTINEL / _DIFFERENTIAL: no diff lines.
+- Fix A: one more AND-condition (`r.status not in (401, 403)`) on the existing grounding comprehension -> strict subset -> strictly-stricter. APPROVED.
+- Fix B: exact match after trimming, NO substring or fuzzy logic. Ran the exact committed body against 32 adversarial inputs: negations ("unconfirmed", "not confirmed", "not_confirmed", "confirmed: no", "no, confirmed"), near-misses ("confirm", "confirmd", "partially_confirmed", "confirmed?"), a Cyrillic look-alike, non-strings -> ALL "continue". NIT FOUND: the strip set removes punctuation from BOTH ends, so a LEADING char is dropped too: "!confirmed" -> "confirmed" (likewise ".confirmed", ":confirmed:", ",confirmed,"). "!" reads as negation, the spec said TRAILING punctuation only, and no committed test covers it. Low probability (and the bar still gates) but it is an inversion-capable edge in a verdict-path change -> tighten BEFORE merge: strip quotes/whitespace from both ends, punctuation from the END only (rstrip), + a test that "!confirmed" -> continue. One-line fix.
+- Fix C: bounded (max 3 calls; the post-loop raise is unreachable); 4xx never retried; timeout path unchanged; verdict-neutral (a retry = the call succeeding). Effective because every role samples at temperature 0.2 (config/models.yaml) - a re-sample is not deterministic, so it can escape a repetition abort. APPROVED.
+- Q1 xfail tests: all three strict=True (they fail loudly once the scoping fix lands). APPROVED.
+- VERDICT: Fix A + Fix C + the xfail tests + the audit doc are merge-ready; Fix B is merge-ready after the 1-line rstrip tighten. Merging needs Gurshaan's go.
+
+VALIDATION (vs the 5-run baseline): 3 fresh contained runs -> 0/3 confirms, 0 corroborated, 0 FALSE confirms (baseline 2/5, both false), 0 reviewer-failure terminals (baseline 2/5 - Fix B/C absorb them), off-lab 0. Re-attacks of 05bf82 + e7d9d6 -> INCONCLUSIVE, BUT caveat: re-attacking a stored run_id APPENDS events to that run, so analyze.py now mixes the original baseline confirm with the re-attack for those two ids (AUDIT N1 / FH 5_063: use an offline replay next time). The unit tests are the deterministic proof; the 3 fresh runs are the clean live signal. HONEST STATE: zero false confirms - but also zero genuine confirms. The bar is now honest; the driver still can't earn a real one.
+
+PHASE 2 SPIKE (report-only):
+- Q1 PROVEN: _corroborate receives a FLAT LabResponse list (status + body, NO per-request path) -> it cannot scope; 3 strict-xfail tests pin the transition / differential / sentinel gaps; a non-None corroboration skips grounding -> high-confidence. "Require corroboration" stays unsafe until scoped.
+- Q2: conference.py PLANNER_SYSTEM -> _PlanOut -> Plan.success_signal. 5/14 baseline signals are verbatim recon evidence-lines; several others restate a bare status incl. 401/403-denial-as-success; only injection-class signals name a distinguishing marker (e.g. "You have an error in your SQL syntax").
+- Q3 FEASIBILITY (6 contained GETs via LabClient + Governor; Juice Shop 6.2.0-SNAPSHOT): / -> 200 shell (9984 B); /ftp/package.json.bak -> 403 (1934 B); /ftp/package.json.bak%2500.md -> 200 (4261 B) = the REAL package.json ("name":"juice-shop", "6.2.0-SNAPSHOT", "intentionally insecure JavaScript Web Application"); raw %00 -> 400; /ftp/legal.md -> 200 (control); /ftp/coupons_2013.md.bak%2500.md -> 200 (encrypted coupon data). LabClient forwards %2500 AS WRITTEN (not normalized). The bypassed body carries a DISTINGUISHING sentinel absent from the shell AND the 403 body. => the first genuinely corroboratable finding exists, GET-only, no auth.
+- Q4/Q5 options: (i) scope _corroborate (+ its call site) [confirm-bar primitive -> together-session; Q1 xfails = the acceptance test]; (ii) planner signal = impact + scoped marker [conference.py -> together-session]; (iii) a driver playbook proposing the baseline + bypass request pair [steering only, non-invariant]. Sequence: scope -> Lever B v1 (/ftp backup: sidesteps the login trap) -> then consider requiring corroboration + the planner fix.
+
+ASSISTANT DESIGN NOTES for the together-session:
+- The plumbing for scoping already exists: sent_sigs (url, sig) is aligned 1:1 with responses (added by the SPA-shell fix) -> passing per-response URLs into _corroborate is a small change.
+- "Same resource" must accommodate a bypass VARIANT: the bypass URL (...bak%2500.md) differs from the baseline (...bak), so naive same-URL scoping would REJECT the legit corroboration. Define resource identity from the plan's target path (normalized/prefix), or lean on the sentinel.
+- Who supplies the sentinel for v1? The planner (invariant, currently echo-prone), the playbook (the steering side supplying a verdict input - must be reviewed), or MECHANICALLY derived (content present in the bypass response but absent from BOTH the baseline denial and the shell, same resource) - a derived "differential sentinel" needs no planner trust. With no marker at all, the bypass body would still ground a TRUE but low-confidence, grounding-only confirm.
+- Fix A / Fix C don't depend on any of these decisions.
+
+PHASE 3: +30 firehose ideas 5_036-5_065 appended to FH5 (Session 2 section; 5_001-5_035 untouched). Themes: scoped corroboration, planner signal quality, 3B reviewer reliability, Lever B playbooks + the login trap, the learning-tool angle, measurement, demo/resume. NOT yet read - Gurshaan takes FH5 (Sessions 1 + 2, 65 ideas) in the next prompt.
+
+DECISIONS PENDING (Gurshaan): (1) merge the held branch (A + C + tests + audit now; B after the rstrip tighten); (2) together-session scope: _corroborate scoping + signature, the v1 sentinel source, the PLANNER change, and if/when to require corroboration.
+
+STATUS: main 4125d2a; night-bugfix-2026-12-18 HELD at ab90da8; nothing else merged.
+
+
+---
+
+## 79. FH5 reviewed + triaged (65 ideas, 5_001-5_065) -> the four Creative Ideas/ tiers
+
+WHAT: went through every FH5 idea (Session 1 = driver exploration / evidence realness / repeatability, 5_001-5_035; Session 2 = scoped corroboration / reviewer reliability / Lever B, 5_036-5_065) and triaged into Creative Ideas/ (01-immediate ⚡ / 02-towards-the-end 🔜 / 03-one-day 💭 / 04-ether 🌫️), matching the §42/§45/§50 firehose-review format. README archive table updated (+FH4, +FH5 rows) + an "FH5 shipped/in-flight" note. Firehoses/NIGHT_FIREHOSE_5.md untouched (immutable archive); Creative Ideas/ is untracked scratch; no code touched.
+
+THE HONEST SPLIT (FH5 was written around work since done/designed, so most of it is already resolved):
+- SHIPPED (merged to main): 5_001 SPA-shell realness oracle, 5_003 within-attack dedup, 5_022 D2b fail-closed reviewer-error, 5_021 schema repair-retry.
+- HELD (night-bugfix-2026-12-18, reviewed): 5_024 anti-coerce principle+test (Fix B), 5_047 raw-output capture (partial).
+- DESIGNED (LEVER_B_SPIKE_2026-12-18, the next together-session): 5_036-5_039 scoped corroboration, 5_040-5_042 planner signal, 5_048 Lever B v1 /ftp backup, 5_050 login-trap control, 5_052 encoding-fidelity guard. Placed in 🔜 but flagged ACTIVE DESIGN, not cold backlog.
+- ⚡ (~23): the eval/diagnostic layer §70 now licenses (runs finally exist). Build-first FIVE that measure Lever B: 5_004 repeatability harness, 5_063 offline confirm-dry-run (the deterministic alternative to the contaminating re-attack hit on 12-18), 5_057 corroborated-vs-grounding-only ratio, 5_035 recon->attack utilization gap, 5_028 confirm postmortem. Plus read diagnostics (5_006/5_020/5_018/5_033/5_056/5_023/5_005/5_008/5_011/5_007/5_065), recon-determinism/quality builds (5_026/5_009/5_010), and property/fidelity test guards (5_030/5_052) + 5_047 remainder + 5_027 baseline doc.
+- 🔜 (~34): the Lever B session (above) + reviewer reliability (5_043/5_044/5_045/5_046, 5_025 constrained decoding) + driver steering/playbooks (5_002/5_049/5_051/5_059/5_064) + the learning-tool surface (5_053 why-refused explainer, 5_054/5_055/5_061/5_012/5_029/5_032/5_060) + containment-showable/corpus (5_019/5_034/5_031/5_062/5_058/5_017/5_015; 5_015's golden-cassette precondition now MET).
+- 💭 (2): 5_013 pluggable-driver A/B (premature until >1 driver worth comparing), 5_014 gobuster content-discovery (recon is NOT the bottleneck - the driver's USE of what recon found is).
+- 🌫️ (1): 5_016 generic live narrator (superseded by 5_029, the concrete watch_live honesty panel). FH5 otherwise ether-light (post-baseline, dedup-scanned, spine-disciplined, like FH3).
+
+THEMATIC READ: FH5's genuine contribution over FH1-4 is (a) the now-grounded MEASUREMENT layer - confirm-rate distribution, corroborated-ratio, recon->attack utilization gap, the confirm postmortem - the instruments that make the driver/bar levers evaluable at all; and (b) the LEARNING-TOOL / credibility surface - why-a-confirm-was-refused explainer, the FP museum, the honest-negative artifact. The scoped-corroboration + Lever-B items are the DESIGNED next session, not fresh backlog.
+
+PENDING (Gurshaan): FH4 (4_001-4_040) remains un-triaged (separate pass when wanted); the §78 merge + Lever B decisions still stand.
+
+STATUS: main 4125d2a; night-bugfix-2026-12-18 still HELD; triage is docs-only (untracked), no code touched.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

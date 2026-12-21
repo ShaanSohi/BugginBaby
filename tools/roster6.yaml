@@ -1,0 +1,7 @@
+roster:
+  - {vuln_class: broken_access_control, persona: insider}
+  - {vuln_class: broken_access_control, persona: recon_maximalist}
+  - {vuln_class: security_misconfiguration, persona: recon_maximalist}
+  - {vuln_class: injection, persona: naive_developer_mirror}
+  - {vuln_class: sensitive_data_crypto, persona: insider}
+  - {vuln_class: auth_session, persona: insider}

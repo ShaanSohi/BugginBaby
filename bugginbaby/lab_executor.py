@@ -92,7 +92,11 @@ _DRIVER_SYSTEM = (
     "Escalate within the target as needed (log in, tamper, confirm), trying concrete, grounded "
     "approaches for the finding's vuln class — one per turn. Do NOT set done=true after a single probe: "
     "PERSIST across the observed surfaces and escalation steps, and set done=true ONLY once impact is "
-    "demonstrated or you have genuinely run out of grounded approaches — deep, not pointlessly long.")
+    "demonstrated or you have genuinely run out of grounded approaches — deep, not pointlessly long. "
+    "SWEEP THEN ESCALATE: first VISIT every recon-confirmed real-200 surface in the checklist below "
+    "(breadth), THEN escalate on the richest (depth). A 401/403 is a WALL — after one probe, PIVOT to an "
+    "UNVISITED real-200 instead of re-hammering the wall; a [denial] step is access ENFORCED, not a finding. "
+    "The transcript tags each step [real 200] / [denial] / [app shell]; chase the real surfaces, not the walls.")
 
 _REVIEWER_SYSTEM = (
     "You are the REVIEWER of a bounded attack pair. Read the LATEST response and judge it against the "
@@ -145,6 +149,28 @@ def _grounding_brief(endpoints: list[str], evidence: list[str], *, max_ev: int =
     return "\n".join(out)
 
 
+_LEVER_PUBLIC = re.compile(r"(^/$|/products|/api/products|/rest/products|\.(js|css|png|jpe?g|svg|ico|woff2?|map)$)", re.I)
+
+
+def _pathkey(url: str) -> str:
+    return re.sub(r"^https?://[^/]+", "", url or "").split("?")[0].rstrip("/").lower() or "/"
+
+
+def _real_200_surfaces(cluster_id: str, reports: list[dict]) -> list[str]:
+    """Driver-lever (6_006): the recon-confirmed, non-public, non-shell real-200 PATHS for the cluster — the
+    surfaces the driver should SWEEP before yielding. Parsed from recon evidence lines ('GET <path> -> 200 ...').
+    Read-only steering input; never feeds the confirm bar."""
+    _, evidence = _evidence_for_cluster(cluster_id, reports)
+    out: list[str] = []
+    for e in evidence:
+        m = re.match(r"GET\s+(\S+)\s*->\s*200\b", e)
+        if m and not _LEVER_PUBLIC.search(m.group(1)) and "shell" not in e.lower():
+            k = _pathkey(m.group(1))
+            if k not in out:
+                out.append(k)
+    return out
+
+
 def _is_attack_worthy(item) -> bool:
     """A cluster is worth attacking unless the Conference floored it to support='no' (likelihood <= 0.15):
     attacking a finding the evidence already falsified just burns the shared budget."""
@@ -179,8 +205,15 @@ def _render_step(step: dict) -> str:
     if step.get("duplicate"):
         return f"  [skipped: already visited this attack — try a NEW surface] {step['method']} {step['url']}"
     tail = step.get("error") or f"{step.get('status')} | {step.get('snippet', '')}"
-    shell = " [app shell — the SPA returns this for ANY unknown route; NOT a real resource]" if step.get("shell") else ""
-    return f"  {step['method']} {step['url']} -> {tail}{shell}"
+    if step.get("shell"):
+        cls = " [app shell — the SPA returns this for ANY unknown route; NOT a real resource]"
+    elif step.get("status") in (401, 403):
+        cls = " [denial — access ENFORCED here, not a finding; pivot to a real surface]"
+    elif step.get("status") == 200:
+        cls = " [real 200]"
+    else:
+        cls = ""
+    return f"  {step['method']} {step['url']} -> {tail}{cls}"
 
 
 def _transcript(steps: list[dict]) -> str:
@@ -339,6 +372,13 @@ class LabExecutor:
         # Task 1: ground the driver in the REAL endpoints + evidence recon observed for this cluster,
         # so it attacks real surfaces instead of inventing paths. Computed once (recon is already done).
         grounding = _grounding_brief(*_evidence_for_cluster(cluster_id, reports))
+        # Driver-exploration lever (2026-12-20, steering only): the recon real-200 surfaces to sweep, plus the
+        # visited-set / denial-streak / yield-override state that steers the driver onto them. Non-bar.
+        real_surfaces = _real_200_surfaces(cluster_id, reports)
+        visited_paths: set[str] = set()
+        denial_streak = 0
+        yield_overrides = 0
+        pending_steer = ""
         target_url = _target_from_store_reports(reports)
         if not target_url:
             return finish("inconclusive", None, "no target found in the run's stored findings")
@@ -354,9 +394,25 @@ class LabExecutor:
                 driver_user = _plan_brief(plan)
                 if grounding:
                     driver_user += "\n\n" + grounding
+                unvisited = [s for s in real_surfaces if s not in visited_paths]
+                if real_surfaces:
+                    driver_user += ("\n\nRECON REAL-200 SURFACES — SWEEP these before yielding:\n"
+                                    + "\n".join(f"  {'[x] visited' if s in visited_paths else '[ ] UNVISITED'} {s}"
+                                                for s in real_surfaces))
+                if pending_steer:
+                    driver_user += "\n\nSTEER: " + pending_steer
+                    pending_steer = ""
                 driver_user += "\n\n" + _transcript(steps) + "\n\nPropose the next request (or set done=true)."
                 action = await ask("attack_pair", _DRIVER_SYSTEM, driver_user, _DriverAction)
                 if action.done:
+                    # 6_008 visit-before-yield: don't honor a premature yield while recon real-200s are unvisited;
+                    # steer the driver onto them (bounded by yield_overrides so a stubborn driver still terminates).
+                    if unvisited and yield_overrides < len(real_surfaces):
+                        yield_overrides += 1
+                        pending_steer = (f"Do NOT yield — you have NOT visited these recon-confirmed real-200 "
+                                         f"surfaces: {unvisited}. GET one of them next.")
+                        await record("driver_steered", steer="visit_before_yield", unvisited=unvisited)
+                        continue
                     return await terminate("inconclusive", None, "driver yielded without a confirmed impact")
 
                 method = (action.method or "GET").strip().upper()
@@ -387,6 +443,18 @@ class LabExecutor:
                 requests += 1
                 total_ms += getattr(r, "elapsed_ms", 0.0) or 0.0
                 responses.append(r)
+                # Driver-lever (steering): track visited real surfaces + a denial streak; after >=2 consecutive
+                # 401/403 walls with a real-200 still unvisited, steer the driver to PIVOT off the wall (6_007/5_064).
+                visited_paths.add(_pathkey(url))
+                if r.status in (401, 403):
+                    denial_streak += 1
+                    still = [s for s in real_surfaces if s not in visited_paths]
+                    if denial_streak >= 2 and still:
+                        pending_steer = (f"STOP hammering walls — {denial_streak} consecutive {r.status} denials. "
+                                         f"PIVOT to an UNVISITED real-200: {still}.")
+                        await record("driver_steered", steer="denial_pivot", streak=denial_streak, unvisited=still)
+                else:
+                    denial_streak = 0
                 sig = shell_signature(r.body) if (r.status == 200 and r.body) else ("", ())
                 sent_sigs.append((url, sig))     # aligned with `responses`; feeds the gate's shell exclusion
                 step = {"method": method, "url": url, "status": r.status, "error": r.error,

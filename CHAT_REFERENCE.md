@@ -2411,4 +2411,50 @@ STATUS: main 4125d2a; night-bugfix-2026-12-18 still HELD; triage is docs-only (u
 
 ---
 
+## 80. UNATTENDED RUN 2026-12-19/20 reviewed - instruments built + FIRST instrumented baseline: the bottleneck is MEASURED (driver + grounding-only signals, not recon, not the bar)
+
+WHAT: the run completed all phases (it executed the original 8AM/14:00-UTC-stop prompt; CC flagged a device-clock anomaly - wall clock read ~22:34 UTC "at start", past the stop - and ran by the given PRIORITY ORDER rather than the number; nothing rushed, deferrals deliberate). Report: MORNING_REPORT_2026-12-19.md. main = c7d2aef (ONLY the SETUP CHAT_REFERENCE §78-§79 docs commit beyond 4125d2a). Two HELD branches. off-lab 0 on every run.
+
+PHASE 1 (checkup + bugfix): pre-flight all GREEN (main 666+229 guards, held invariant empty-diff, containment, 3 lab containers + both role models healthy). Fix B inversion nit fixed test-first on night-bugfix-2026-12-18 (d3ffb9b): the normalizer now strips quotes/whitespace both ends but punctuation from the END ONLY - `s = v.strip().strip(quotes).strip().rstrip('.!,;: ...').lower()` - so a LEADING negation survives and can't invert: "!confirmed"/".confirmed"/"!CONFIRMED."/":confirmed:"/",confirmed," -> continue, while "Confirmed." still -> confirmed. VERIFIED by reading the committed body. Stays HELD (verdict-path-adjacent).
+
+PHASE 2 (immediate-ideas-2026-12-19, HELD): the ⚡ measurement layer, PURE tools/ + tests/ + docs/ - touches NO bugginbaby/ module (verified: `git diff --name-only main..` shows only 9 files, 0 under bugginbaby/; pipeline byte-unchanged; invariant files empty-diff). 5 commits; suite 710 passed.
+- tools/instruments.py + tools/repeat.sh: 5_004 aggregate+Wilson, 5_063 offline dry_run (replays stored responses through the current bar functions, read-only), 5_057 corroborated-ratio, 5_035 utilization gap, 5_028 confirm postmortem (daa352d); 5_006 inconclusive-reason, 5_020 requests-to-first-real-200, 5_023 malformed-rate, 5_005 recon Jaccard, 5_007 confirmable catalog, 5_065 signal-contract (9c963c0).
+- 5_030 honesty/sanitize property tests + 5_052 LabClient %2500 fidelity test (6b16bbc); 5_027 docs/FIRST_REPEATABILITY_BASELINE.md (7ea5f48).
+
+2B THE FIRST INSTRUMENTED BASELINE (4 contained pipelines, off-lab 0/4 - all traffic to the lab 172.30.0.10; run_ids bb68b5/e5fc2c/8eb651/a95a90):
+- confirm 1/4 (Wilson 0.05-0.70); CORROBORATED 0/4 (the honest headline Lever B must move).
+- The one "confirm" (a95a90) is a 401-DENIAL FALSE POSITIVE: signal literally "a 401 Unauthorized response", confirmed on /api/BasketItems 401, grade critical, low_confidence=True, corroborated=None. dry_run reproduced it on main's bar offline. This is the FP-B class that Fix A (held) closes -> a LIVE argument to merge night-bugfix.
+- Utilization gap = the measured bottleneck: driver productive_rate 0.0/0.27/0.18/0.0 (used 2-3 of ~10 real-200s); the confirm run reached NO real 200. 12/12 plan signals grounding-only (0 transition/differential/sentinel). Recon stable (Jaccard 0.939). One run had 3/3 reviewer-LLM failures -> all-inconclusive via D2b. Mean attack-phase requests 6.8/run.
+
+MEASURED VERDICT (the night turned guesses into numbers): recon is reliable and the bar is sound; the bottleneck is the DRIVER (leaves most real surfaces untouched, can still confirm on a wall) + the PLANNER SIGNAL (all grounding-only, so the pipeline CANNOT earn a corroborated confirm) - exactly what the Lever B together-session targets (scoped corroboration + driver playbooks + the success_signal fix). Confirm-rate is a noisy/misleading headline (the 1/4 is false); corroborated-ratio 0/4 is the true number.
+
+DEFERRALS (data-driven, assistant ENDORSES): 2D recon-quality builds (5_026/5_009/5_010) - recon is NOT the bottleneck (Jaccard 0.939), so §70/§206 say build driver levers instead; 5_010 fail-closed budget worth a future held pass. 2C {5_018/5_033/5_056/5_008/5_011} now trivially buildable on the instruments (proposed in FH6). 2E 5_047 structured raw_output belongs on the held branch beside Fix B/C to avoid a 3-way llm.py overlap. All written down.
+
+PHASE 3: Firehoses/NIGHT_FIREHOSE_6.md, 32 ideas 6_001-6_032, grounded in the measured numbers (instruments-as-gates, driver levers for the utilization gap, reviewer reliability, FP-by-class + frozen FP corpus, learning/demo, metric methodology). NOT yet triaged - Gurshaan takes FH6 NEXT turn (split into the Creative Ideas/ tiers). AUDIT M1-M4/N1 appended (072a00e).
+
+ASSISTANT REVIEW: invariant files empty-diff on BOTH held branches (verified 0 lines); immediate-ideas touches no bugginbaby/ (verified); Fix B nit correct (verified). Both branches HELD for line-by-line review.
+
+DECISIONS PENDING (Gurshaan): (1) merge night-bugfix-2026-12-18 (A/B/C + the nit - now motivated by the LIVE 401-denial FP) and immediate-ideas-2026-12-19 (pure additive tools/tests/docs, low-risk); (2) FH6 triage (next turn); (3) the Lever B together-session (scoped corroboration + driver playbook + planner signal) - the data now strongly points here.
+
+STATUS: main c7d2aef; night-bugfix-2026-12-18 @ d3ffb9b + immediate-ideas-2026-12-19 @ 072a00e both HELD; off-lab 0 everywhere; tracked tree clean.
+
+
+---
+
+## 81. FH6 reviewed + triaged (32 ideas, 6_001-6_032) -> the four Creative Ideas/ tiers
+
+WHAT: went through every FH6 idea and triaged into Creative Ideas/ (same §42/§45/§50/§79 format). README archive table +FH6 row + a note. Firehoses/NIGHT_FIREHOSE_6.md untouched (immutable); Creative Ideas/ untracked scratch; no code touched. FH6 adds NO new strategic direction - it SHARPENS the measured one from §80 (recon fine, bar fine; driver + grounding-only signals are the bottleneck).
+
+- ⚡ (~20): OPERATIONALIZE the now-built instruments (they ride on the HELD immediate-ideas-2026-12-19 branch, so buildable once it merges). High-leverage few: 6_002 one-screen scorecard, 6_014 FP-by-class on dry_run (the deferred 5_056), 6_015 a FROZEN FP corpus (a95a90 + the 12-18 FPs) kept at 0-confirms, 6_001 instruments as a PRE-MERGE gate, 6_023 "where's the bottleneck" readout, 6_030 surfaced_unconfirmed (the deferred 5_033). Plus extensions: 6_003/6_004 dry_run diff + bar-portable (so a held bar can be diffed offline - tonight's limitation), 6_005 signal pre-flight, 6_016 denial-as-success lint, 6_018 dry_run --explain, 6_022 never-reached-a-real-200 rate, 6_025 confirm-determinism, 6_029 instrument schema-drift guard, 6_031 auto-gen the report metric block, 6_032 corroboratable-signal starter-kit READ (design-input for the 🔜 planner fix), 6_010 productive_rate north-star, 6_028 did-any-run-try-the-/ftp-bypass, 6_011 reviewer-health UNRELIABLE label, 6_012 root-cause the 3/3 reviewer-failure run.
+- 🔜 (~11): THE DRIVER-EXPLORATION LEVER = the data-backed next build (steering, confirm-adjacent -> reviewed/test-first/held): 6_006 recon->driver visit-checklist, 6_007 denial-streak pivot, 6_008 visit-before-yield, 6_009 decouple exploration from the denial-shaped signal, 6_026 two-phase sweep-then-escalate, 6_027 per-step evidence-class in the driver's own context. Pairs with the Lever B bar half (FH5 5_036-5_042). + 6_013 keep-alive/role-ordering (reviewed config, contingent on 6_012). + learning/demo presentation: 6_017 live review-UI panel, 6_019 utilization teaching visual, 6_020 "measured honesty" resume page. + 6_021 pin roster/NUM_PREDICT in the run record (small held pipeline change).
+- 💭 (0): none - FH6 is entirely near-term.
+- 🌫️ (1): 6_024 (relegate confirm-rate) - folded into 6_002's ordering + 6_010's north-star, not separate work. FH6 otherwise ether-empty (post-measurement, dedup-scanned; several items BUILD deferred FH5 ideas now that instruments exist: 6_014<->5_056, 6_030<->5_033, 6_003<->5_063).
+
+READ: ⚡ = turn the instruments into gates/scorecards/classifiers (gated on the immediate-ideas merge). 🔜 = the driver-exploration lever is now the DATA-BACKED priority (close the measured utilization gap), the driver half of Lever B; the bar half (scoped corroboration + planner signal) is still the FH5 🔜 set.
+
+PENDING (Gurshaan): FH4 (4_001-4_040) still un-triaged; the §80 merges (night-bugfix + immediate-ideas) and the Lever B together-session still stand. STATUS: main c7d2aef; both branches still HELD; triage docs-only.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

@@ -210,6 +210,14 @@ def test_fh5_evidence_freshness(db):
     assert f["freshness"] is not None and 0.0 <= f["freshness"] <= 1.0
 
 
+def test_fh6_check_gate():
+    base = {"corroborated_confirms": 1, "false_positive_confirms": 1, "off_lab_total": 0}
+    assert ins.check_gate({"corroborated_confirms": 1, "false_positive_confirms": 1, "off_lab_total": 0}, base)["passed"]
+    assert not ins.check_gate({"corroborated_confirms": 0, "false_positive_confirms": 1, "off_lab_total": 0}, base)["passed"]  # corroborated dropped
+    assert not ins.check_gate({"corroborated_confirms": 1, "false_positive_confirms": 2, "off_lab_total": 0}, base)["passed"]  # FP rose
+    assert not ins.check_gate({"corroborated_confirms": 1, "false_positive_confirms": 1, "off_lab_total": 3}, base)["passed"]  # off-lab
+
+
 def test_dry_run_reproduces_current_bar(db):
     """dry_run replays through the CURRENT working-tree bar. A confirm grounded on a 403 denial body vs on a
     SPA-shell body: on main's bar (shell excluded, 401/403 NOT excluded) the 403 confirm stands, the shell

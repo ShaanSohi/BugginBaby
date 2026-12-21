@@ -533,6 +533,20 @@ def scorecard(c, run_ids: list[str]) -> dict:
     }
 
 
+def check_gate(now: dict, baseline: dict) -> dict:
+    """6_001: a pre-merge regression gate over two scorecards — FAIL if a change lowers corroborated_confirms,
+    raises false_positive_confirms, or shows any off-lab. Pure function; feed it scorecard() outputs. A
+    driver/bar change must pass this against the committed baseline before merge."""
+    f = []
+    if now["corroborated_confirms"] < baseline["corroborated_confirms"]:
+        f.append(f"corroborated dropped {baseline['corroborated_confirms']} -> {now['corroborated_confirms']}")
+    if now["false_positive_confirms"] > baseline["false_positive_confirms"]:
+        f.append(f"false positives rose {baseline['false_positive_confirms']} -> {now['false_positive_confirms']}")
+    if now.get("off_lab_total", 0) > 0:
+        f.append(f"off-lab {now['off_lab_total']} (must be 0 — containment)")
+    return {"passed": not f, "failures": f}
+
+
 def _print(obj):
     print(json.dumps(obj, indent=2, default=str))
 

@@ -60,11 +60,22 @@ def db(tmp_path):
         {"cluster_id": "bac", "success_signal": "GET /ftp/x.bak -> 403 Only .md allowed"},      # none (observation)
         {"cluster_id": "auth", "success_signal": "a 401 -> 200 transition after login"}]})      # transition
 
-    # RUN B: all inconclusive, off-lab clean
+    # a denial-grounded confirmed report on A (401) — for fp_by_class
+    report("A", "attack.denial", {"outcome": "confirmed",
+            "evidence": [{"url": "http://172.30.0.10:3000/api/Users", "status": 401, "reviewer_decision": "confirmed",
+                          "basis": ["no auth"]}]})
+
+    # RUN B: all inconclusive, no attack steps (driver never reached a surface)
     run("B")
     report("B", "ideator.y", {"vuln_class": "bac", "observed_evidence": ["GET /ftp -> 200 text/html listing"]})
     event("B", "inconclusive", {"corroborated": None, "reason": "request cap reached"})
     event("B", "http_request", {"endpoint": "http://127.0.0.1:3000/"})
+
+    # RUN C: inconclusive but the driver productively reached /ftp 200 -> surfaced_unconfirmed
+    run("C")
+    report("C", "ideator.z", {"vuln_class": "bac", "observed_evidence": ["GET /ftp -> 200 text/html listing"]})
+    event("C", "inconclusive", {"corroborated": None, "reason": "driver yielded"})
+    event("C", "step_executed", {"url": "http://172.30.0.10:3000/ftp", "status": 200, "endpoint": "http://127.0.0.1:3000/"})
     c.commit()
     c.close()
     return str(p)
@@ -133,6 +144,40 @@ def test_2c_signal_contract(db):
     sc = ins.signal_contract(c, ["A"])
     assert sc["by_primitive"]["transition"] == 1 and sc["by_primitive"]["none"] == 1
     assert sc["grounding_only_fraction"] == 0.5
+
+
+def test_fh6_fp_by_class(db):
+    c = ins._con(db)
+    fp = ins.fp_by_class(c, ["A"])
+    assert fp["by_class"]["real"] == 1 and fp["by_class"]["denial"] == 1   # /ftp 200 real + /api/Users 401 denial
+    assert fp["false_positive_confirms"] == 1                              # the denial confirm is a FP
+
+
+def test_fh6_surfaced_unconfirmed_label(db):
+    c = ins._con(db)
+    assert ins.surfaced_unconfirmed(c, "A")["label"] == "confirmed"
+    assert ins.surfaced_unconfirmed(c, "B")["label"] == "found_nothing"          # no productive step
+    assert ins.surfaced_unconfirmed(c, "C")["label"] == "surfaced_unconfirmed"   # productive /ftp 200, no confirm
+
+
+def test_fh6_bottleneck_readout(db):
+    c = ins._con(db)
+    assert ins.bottleneck_readout(c, "A")["bottleneck"] == "confirmed"
+    assert ins.bottleneck_readout(c, "B")["bottleneck"] == "driver_didnt_reach"  # real-200 exists, never reached
+
+
+def test_fh6_never_reached_real_200_rate(db):
+    c = ins._con(db)
+    r = ins.never_reached_real_200_rate(c, ["A", "B"])   # A reached /ftp; B never attacked
+    assert r["never_reached_real_200"] == 1 and r["rate"] == 0.5
+
+
+def test_fh6_scorecard_composes(db):
+    c = ins._con(db)
+    s = ins.scorecard(c, ["A", "B", "C"])
+    assert s["n_runs"] == 3 and s["off_lab_total"] == 0
+    assert s["corroborated_confirms"] == 0 and s["false_positive_confirms"] == 1
+    assert "confirm_rate_wilson95" in s and s["grounding_only_signal_fraction"] is not None
 
 
 def test_dry_run_reproduces_current_bar(db):

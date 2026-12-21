@@ -333,6 +333,111 @@ def signal_contract(c, run_ids: list[str]) -> dict:
             "none_examples": examples["none"]}
 
 
+# ---------------------------------------------------------------------------------------------------
+# FH6 ⚡ — operationalize the instruments (scorecards / classifiers / gates). All pure reads.
+# ---------------------------------------------------------------------------------------------------
+
+def _grounding_class(status, shell) -> str:
+    """Classify the body a confirm grounded on: denial (401/403), shell (SPA echo), or real."""
+    if status in (401, 403):
+        return "denial"
+    if shell:
+        return "shell"
+    return "real"
+
+
+def fp_by_class(c, run_ids: list[str]) -> dict:
+    """6_014: classify every CONFIRMED cluster by the body its reviewer-confirmed step grounded on
+    (denial / shell / real). denial+shell confirms are the known false-positive classes the bar fix drives
+    to zero; 'real' is a genuine (if possibly over-graded) surface. Pure read over the attack reports."""
+    classes = {"denial": 0, "shell": 0, "real": 0}
+    detail = []
+    for rid in run_ids:
+        for r in c.execute("SELECT agent, body FROM reports WHERE run_id=? AND agent LIKE 'attack.%'", (rid,)):
+            b = _jl(r["body"])
+            if b.get("outcome") != "confirmed":
+                continue
+            step = next((s for s in b.get("evidence", []) if s.get("reviewer_decision") == "confirmed"), None)
+            if step is None:
+                continue
+            cls = _grounding_class(step.get("status"), step.get("shell"))
+            classes[cls] += 1
+            detail.append({"run": rid[-6:], "cluster": r["agent"], "class": cls,
+                           "status": step.get("status"), "url": _norm_path(step.get("url", ""))})
+    total = sum(classes.values())
+    return {"n_runs": len(run_ids), "total_confirms": total, "by_class": classes,
+            "false_positive_confirms": classes["denial"] + classes["shell"], "detail": detail}
+
+
+def never_reached_real_200_rate(c, run_ids: list[str]) -> dict:
+    """6_022: fraction of runs whose driver NEVER reached a real (recon-confirmed) 200 — a pure
+    exploration-miss signal, distinct from 'reached a real surface but couldn't prove impact'."""
+    miss = sum(1 for r in run_ids if requests_to_first_real_200(c, r)["requests_to_first_real_200"] is None)
+    return {"n_runs": len(run_ids), "never_reached_real_200": miss,
+            "rate": (miss / len(run_ids)) if run_ids else None}
+
+
+def surfaced_unconfirmed(c, run_id: str) -> dict:
+    """6_030 (the deferred 5_033): the honest middle class — the driver productively reached a real 200 but
+    proved no impact ('found a real surface, proved nothing') vs 'found nothing'. Read-side label only."""
+    g = utilization_gap(c, run_id)
+    s = run_summary(c, run_id)
+    prod = (g.get("productive_rate") or 0) > 0
+    label = ("confirmed" if s["confirmed"] else
+             "surfaced_unconfirmed" if prod else "found_nothing")
+    return {"run_id": run_id, "label": label, "productive": len(g["productive"]), "confirmed": s["confirmed"]}
+
+
+def bottleneck_readout(c, run_id: str) -> dict:
+    """6_023: attribute a run's non-confirm to a stage — recon_miss / driver_didnt_reach / reviewer_failed /
+    grounding_only_signals / bar_refused_correctly / confirmed. Automates the by-hand attribution."""
+    s = run_summary(c, run_id)
+    if s["confirmed"]:
+        return {"run_id": run_id, "bottleneck": "confirmed", "confirmed": s["confirmed"]}
+    mal = malformed_output_rate(c, run_id)
+    reviewer = mal["by_role"].get("attack_reviewer", {"calls": 0, "errors": 0})
+    real = recon_real_200s(c, run_id)
+    reached = requests_to_first_real_200(c, run_id)["requests_to_first_real_200"] is not None
+    sc = signal_contract(c, [run_id])
+    if not real:
+        stage = "recon_miss"
+    elif reviewer["calls"] and reviewer["errors"] == reviewer["calls"]:
+        stage = "reviewer_failed"
+    elif not reached:
+        stage = "driver_didnt_reach"
+    elif sc["by_primitive"]["none"] == sc["n_plans"] and sc["n_plans"] > 0:
+        stage = "grounding_only_signals"
+    else:
+        stage = "bar_refused_or_driver_yielded"
+    return {"run_id": run_id, "bottleneck": stage}
+
+
+def scorecard(c, run_ids: list[str]) -> dict:
+    """6_002 (+6_024 ordering, +6_010 north-star): the one-screen attack-era dashboard. Corroborated-count and
+    productive_rate lead; confirm-rate shows only with its Wilson band; plus grounding-only signal fraction,
+    reviewer-malformed rate, FP-by-class, and off-lab (the containment line)."""
+    agg = aggregate_runs(c, run_ids)
+    utils = [utilization_gap(c, r) for r in run_ids]
+    prods = [u["productive_rate"] for u in utils if u["productive_rate"] is not None]
+    sc = signal_contract(c, run_ids)
+    fp = fp_by_class(c, run_ids)
+    mal_errs = sum(malformed_output_rate(c, r)["total_errors"] for r in run_ids)
+    mal_calls = sum(malformed_output_rate(c, r)["total_calls"] for r in run_ids)
+    return {
+        "n_runs": agg["n_runs"],
+        "corroborated_confirms": agg["corroborated_confirms"],          # lead: the number Lever B must move
+        "mean_productive_rate": round(sum(prods) / len(prods), 3) if prods else None,  # the driver north-star
+        "false_positive_confirms": fp["false_positive_confirms"],
+        "fp_by_class": fp["by_class"],
+        "confirm_rate": agg["confirm_rate"],
+        "confirm_rate_wilson95": agg["confirm_rate_wilson95"],          # confirm-rate only WITH its band
+        "grounding_only_signal_fraction": sc["grounding_only_fraction"],
+        "reviewer_malformed_rate": round(mal_errs / mal_calls, 3) if mal_calls else None,
+        "never_reached_real_200": never_reached_real_200_rate(c, run_ids),
+        "off_lab_total": agg["off_lab_total"],                          # the containment line — MUST be 0
+    }
+
+
 def _print(obj):
     print(json.dumps(obj, indent=2, default=str))
 

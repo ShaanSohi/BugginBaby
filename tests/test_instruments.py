@@ -261,3 +261,22 @@ def test_fh6_dry_run_diff_quantifies_fixA(db):
     c = ins._con(db)
     diff = ins.dry_run_diff(c, ["E"])
     assert any(f["cluster"] == "attack.denial" for f in diff["confirms_flipped_to_inconclusive_under_fixA"])
+
+
+def test_p4_utilization_flags_terminated_on_confirm(db):
+    """P4: utilization_gap marks a run that reached a confirm so a low productive_rate on it can be read as
+    'found it and correctly stopped', not 'wasted the surfaces'. A conflates the two without this flag."""
+    c = ins._con(db)
+    assert ins.utilization_gap(c, "A")["terminated_on_confirm"] is True   # A has a 'confirmed' event
+    assert ins.utilization_gap(c, "C")["terminated_on_confirm"] is False  # C only ever inconclusive
+
+
+def test_p4_scorecard_unconfirmed_productive_rate(db):
+    """P4: the scorecard's driver north-star must not be dragged down by runs that confirmed-and-stopped.
+    mean_productive_rate stays (A=0.5, C=1.0 -> 0.75); mean_productive_rate_unconfirmed averages only the
+    runs where exploration was actually the goal (C alone -> 1.0)."""
+    c = ins._con(db)
+    s = ins.scorecard(c, ["A", "C"])
+    assert s["mean_productive_rate"] == 0.75               # unchanged: both runs, as before
+    assert s["mean_productive_rate_unconfirmed"] == 1.0    # C only; A excluded (terminated on confirm)
+    assert s["n_unconfirmed_runs"] == 1

@@ -134,6 +134,8 @@ def utilization_gap(c, run_id: str) -> dict:
             if s.get("status") == 200 and seen_counts[p] == 1:
                 productive.add(p)
     nreal = len(real)
+    terminated_on_confirm = c.execute(
+        "SELECT 1 FROM events WHERE run_id=? AND kind='confirmed' LIMIT 1", (run_id,)).fetchone() is not None
     return {
         "run_id": run_id,
         "recon_real_200s": sorted(real),
@@ -141,6 +143,9 @@ def utilization_gap(c, run_id: str) -> dict:
         "productive": sorted(productive),
         "first_touch_rate": (len(attacked) / nreal) if nreal else None,
         "productive_rate": (len(productive) / nreal) if nreal else None,
+        # a run that confirmed and stopped used fewer surfaces by design; this lets the reader (and the
+        # scorecard) avoid scoring that correct early stop as wasted utilization.
+        "terminated_on_confirm": terminated_on_confirm,
     }
 
 
@@ -514,6 +519,10 @@ def scorecard(c, run_ids: list[str]) -> dict:
     agg = aggregate_runs(c, run_ids)
     utils = [utilization_gap(c, r) for r in run_ids]
     prods = [u["productive_rate"] for u in utils if u["productive_rate"] is not None]
+    # runs where exploration was actually the goal — a run that confirmed and stopped is excluded so its
+    # (correctly) low utilization does not drag down the driver north-star (P4).
+    prods_unconf = [u["productive_rate"] for u in utils
+                    if u["productive_rate"] is not None and not u["terminated_on_confirm"]]
     sc = signal_contract(c, run_ids)
     fp = fp_by_class(c, run_ids)
     mal_errs = sum(malformed_output_rate(c, r)["total_errors"] for r in run_ids)
@@ -522,6 +531,8 @@ def scorecard(c, run_ids: list[str]) -> dict:
         "n_runs": agg["n_runs"],
         "corroborated_confirms": agg["corroborated_confirms"],          # lead: the number Lever B must move
         "mean_productive_rate": round(sum(prods) / len(prods), 3) if prods else None,  # the driver north-star
+        "mean_productive_rate_unconfirmed": round(sum(prods_unconf) / len(prods_unconf), 3) if prods_unconf else None,
+        "n_unconfirmed_runs": len(prods_unconf),
         "false_positive_confirms": fp["false_positive_confirms"],
         "fp_by_class": fp["by_class"],
         "confirm_rate": agg["confirm_rate"],

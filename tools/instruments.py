@@ -152,10 +152,15 @@ class _Resp:
     error: str | None = None
 
 
-def dry_run(c, run_id: str) -> list[dict]:
+def dry_run(c, run_id: str, exclude_denials: bool = False) -> list[dict]:
     """5_063: replay each attacked cluster's captured responses through the CURRENT bar OFFLINE (no lab/models),
     reproducing the verdict deterministically — the clean, non-contaminating alternative to a live re-attack.
-    Imports the bar functions read-only; does NOT modify them."""
+    Imports the bar functions read-only; does NOT modify them.
+
+    `exclude_denials=True` SIMULATES the held Fix A (401/403 denial bodies dropped from the grounding set) by
+    filtering the instrument's own grounding input — it still does NOT touch any bar function; it is an analysis
+    of what that candidate rule would decide (6_003/6_004). A literal cross-branch import of the held bar is the
+    fuller 6_004 (deferred); this parameterized simulation is faithful because Fix A's only change is that filter."""
     from bugginbaby.conference import cites_real_evidence
     from bugginbaby.lab_executor import _corroborate, _real_grounding_bodies
     from bugginbaby.recon import shell_signature
@@ -169,6 +174,7 @@ def dry_run(c, run_id: str) -> list[dict]:
         responses: list[_Resp] = []
         sent_sigs: list[tuple] = []
         basis: list[str] = []
+        conf_status = None
         reviewer_confirmed = False
         for s in b.get("evidence", []):
             if s.get("refused") or s.get("duplicate"):
@@ -179,13 +185,16 @@ def dry_run(c, run_id: str) -> list[dict]:
             if s.get("reviewer_decision") == "confirmed":
                 reviewer_confirmed = True
                 basis = list(s.get("basis") or [])
-        # replay the gate exactly as lab_executor.execute does it (current working-tree bar)
+                conf_status = st
         replay = "no-confirmed-step"
         if reviewer_confirmed:
             corroborated = _corroborate(signal, responses)
             decision = "confirmed"
             if corroborated is None:
                 bodies = _real_grounding_bodies(responses, sent_sigs)
+                if exclude_denials:   # Fix-A simulation (instrument-side filter; bar untouched)
+                    keep = {id(r_.body) for r_, (u, sig) in zip(responses, sent_sigs) if r_.status not in (401, 403)}
+                    bodies = [bd for bd in bodies if id(bd) in keep]
                 if not cites_real_evidence(basis, bodies):
                     decision = "inconclusive"
             if decision == "confirmed":
@@ -194,8 +203,27 @@ def dry_run(c, run_id: str) -> list[dict]:
             else:
                 replay = "inconclusive (ungrounded after exclusions)"
         out.append({"cluster": r["agent"], "stored_outcome": b.get("outcome"),
-                    "replayed": replay, "success_signal": signal[:90]})
+                    "replayed": replay, "grounding_class": _grounding_class(conf_status, None) if reviewer_confirmed else None,
+                    "success_signal": signal[:90]})
     return out
+
+
+def dry_run_diff(c, run_ids: list[str]) -> dict:
+    """6_003: replay a corpus through main's bar vs the Fix-A-simulated bar and report which confirms FLIP to
+    inconclusive under Fix A — quantifies the held fix's FP reduction OFFLINE and deterministically (the clean
+    alternative to a contaminating re-attack). No bar is modified."""
+    flipped = []
+    kept = []
+    for rid in run_ids:
+        a = {d["cluster"]: d["replayed"] for d in dry_run(c, rid, exclude_denials=False)}
+        b = {d["cluster"]: d["replayed"] for d in dry_run(c, rid, exclude_denials=True)}
+        for cl in a:
+            if a[cl].startswith("confirmed") and not b[cl].startswith("confirmed"):
+                flipped.append({"run": rid[-6:], "cluster": cl})
+            elif a[cl].startswith("confirmed"):
+                kept.append({"run": rid[-6:], "cluster": cl})
+    return {"n_runs": len(run_ids), "confirms_flipped_to_inconclusive_under_fixA": flipped,
+            "confirms_kept": kept}
 
 
 def confirm_postmortem(c, confirm_run_id: str, miss_run_ids: list[str]) -> dict:
@@ -412,6 +440,73 @@ def bottleneck_readout(c, run_id: str) -> dict:
     return {"run_id": run_id, "bottleneck": stage}
 
 
+_TOK = re.compile(r"[a-z0-9]{3,}")
+
+
+def _toks(s: str) -> set[str]:
+    return set(_TOK.findall((s or "").lower()))
+
+
+def _latest_conference(c, run_id: str) -> dict:
+    confs = [_jl(r["body"]) for r in c.execute("SELECT body FROM reports WHERE run_id=? ORDER BY rowid", (run_id,))]
+    confs = [b for b in confs if b.get("vuln_class") is None and "ranked" in b]
+    return confs[-1] if confs else {}
+
+
+def floor_reason(c, run_id: str) -> dict:
+    """5_018: for each cluster the conference FLOORED (judgment.support == 'no'), surface WHY — its likelihood,
+    the falsifier's standing rebuttal, and what_would_make_it_real. Read-only; the clamp is byte-untouched."""
+    conf = _latest_conference(c, run_id)
+    floored = []
+    for it in conf.get("ranked", []):
+        j = it.get("judgment") or {}
+        if j.get("support") == "no":
+            floored.append({"cluster": it.get("cluster_id"), "likelihood": it.get("likelihood"),
+                            "rebuttal_answer": (j.get("rebuttal_answer") or "")[:140],
+                            "what_would_make_it_real": (j.get("what_would_make_it_real") or "")[:140]})
+    return {"run_id": run_id, "floored_clusters": floored}
+
+
+def evidence_freshness(c, run_id: str) -> dict:
+    """5_008: how much of what the attack CITED is fresh (from the attack's own responses) vs recycled from
+    recon's observations. A confirm that only re-cites recon evidence (like FP-B re-selling a 403) is 'stale'."""
+    recon_toks: set[str] = set()
+    for r in c.execute("SELECT body FROM reports WHERE run_id=?", (run_id,)):
+        b = _jl(r["body"])
+        if b.get("vuln_class") is not None:
+            for e in (b.get("observed_evidence") or []):
+                recon_toks |= _toks(e)
+    fresh, recycled = 0, 0
+    for r in c.execute("SELECT body FROM reports WHERE run_id=? AND agent LIKE 'attack.%'", (run_id,)):
+        for s in _jl(r["body"]).get("evidence", []):
+            for btok in _toks(" ".join(s.get("basis") or [])):
+                if btok in recon_toks:
+                    recycled += 1
+                else:
+                    fresh += 1
+    tot = fresh + recycled
+    return {"run_id": run_id, "fresh_tokens": fresh, "recycled_from_recon": recycled,
+            "freshness": round(fresh / tot, 3) if tot else None}
+
+
+def groundedness_lint(c, run_id: str) -> dict:
+    """5_011 (FH3 §232, simplified): a stage-agnostic READ groundedness score — per ideator finding, the share
+    of the claim's tokens that appear in its own cited evidence. Low score = a claim the evidence doesn't back.
+    Pure read; never touches the bar (this is the measurement §232 asks for, not a gate)."""
+    scores = []
+    for r in c.execute("SELECT agent, body FROM reports WHERE run_id=?", (run_id,)):
+        b = _jl(r["body"])
+        if b.get("vuln_class") is None:
+            continue
+        claim = _toks(b.get("hypothesis", ""))
+        ev = set().union(*[_toks(e) for e in (b.get("observed_evidence") or [])]) if b.get("observed_evidence") else set()
+        if claim:
+            scores.append({"agent": r["agent"], "groundedness": round(len(claim & ev) / len(claim), 3)})
+    mean = round(sum(s["groundedness"] for s in scores) / len(scores), 3) if scores else None
+    return {"run_id": run_id, "mean_groundedness": mean, "per_finding": scores,
+            "weak": [s for s in scores if s["groundedness"] < 0.1]}
+
+
 def scorecard(c, run_ids: list[str]) -> dict:
     """6_002 (+6_024 ordering, +6_010 north-star): the one-screen attack-era dashboard. Corroborated-count and
     productive_rate lead; confirm-rate shows only with its Wilson band; plus grounding-only signal fraction,
@@ -445,24 +540,25 @@ def _print(obj):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="tools.instruments")
     ap.add_argument("cmd", choices=["aggregate", "ratio", "dryrun", "utilization", "postmortem",
-                                    "inconclusive", "first200", "malformed", "stability", "catalog", "contract"])
+                                    "inconclusive", "first200", "malformed", "stability", "catalog", "contract",
+                                    "scorecard", "fpclass", "bottleneck", "surfaced", "diff", "floor",
+                                    "freshness", "groundedness"])
     ap.add_argument("run_ids", nargs="*")
     ap.add_argument("--db", default=DB)
     a = ap.parse_args(argv)
     c = _con(a.db)
+    corpus = {"aggregate": aggregate_runs, "ratio": aggregate_runs, "stability": recon_stability,
+              "catalog": confirmable_surface_catalog, "contract": signal_contract, "scorecard": scorecard,
+              "fpclass": fp_by_class, "diff": dry_run_diff}
     per_run = {"dryrun": lambda r: {"run_id": r, "dry_run": dry_run(c, r)}, "utilization": lambda r: utilization_gap(c, r),
                "inconclusive": lambda r: inconclusive_reasons(c, r), "first200": lambda r: requests_to_first_real_200(c, r),
-               "malformed": lambda r: malformed_output_rate(c, r)}
-    if a.cmd in ("aggregate", "ratio"):
-        _print(aggregate_runs(c, a.run_ids))
-    elif a.cmd == "postmortem":
+               "malformed": lambda r: malformed_output_rate(c, r), "bottleneck": lambda r: bottleneck_readout(c, r),
+               "surfaced": lambda r: surfaced_unconfirmed(c, r), "floor": lambda r: floor_reason(c, r),
+               "freshness": lambda r: evidence_freshness(c, r), "groundedness": lambda r: groundedness_lint(c, r)}
+    if a.cmd == "postmortem":
         _print(confirm_postmortem(c, a.run_ids[0], a.run_ids[1:]))
-    elif a.cmd == "stability":
-        _print(recon_stability(c, a.run_ids))
-    elif a.cmd == "catalog":
-        _print(confirmable_surface_catalog(c, a.run_ids))
-    elif a.cmd == "contract":
-        _print(signal_contract(c, a.run_ids))
+    elif a.cmd in corpus:
+        _print(corpus[a.cmd](c, a.run_ids))
     elif a.cmd in per_run:
         for rid in a.run_ids:
             _print(per_run[a.cmd](rid))

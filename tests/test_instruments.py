@@ -76,6 +76,17 @@ def db(tmp_path):
     report("C", "ideator.z", {"vuln_class": "bac", "observed_evidence": ["GET /ftp -> 200 text/html listing"]})
     event("C", "inconclusive", {"corroborated": None, "reason": "driver yielded"})
     event("C", "step_executed", {"url": "http://172.30.0.10:3000/ftp", "status": 200, "endpoint": "http://127.0.0.1:3000/"})
+
+    # RUN F: for floor_reason + groundedness_lint
+    run("F")
+    report("F", "ideator.q", {"vuln_class": "bac", "hypothesis": "The ftp directory exposes backup files without authentication",
+                              "observed_evidence": ["GET /ftp -> 200 listing backup files"]})
+    report("F", "ideator.r", {"vuln_class": "xss", "hypothesis": "completely unrelated speculative claim regarding sessions",
+                              "observed_evidence": ["GET /ftp -> 200 listing"]})   # low groundedness
+    report("F", "conference.f", {"vuln_class": None, "plans": [], "ranked": [
+        {"cluster_id": "xss", "likelihood": 0.15, "judgment": {"support": "no",
+         "rebuttal_answer": "no reflected sink observed", "what_would_make_it_real": "a reflected script execution"}},
+        {"cluster_id": "bac", "likelihood": 0.59, "judgment": {"support": "partial"}}]})
     c.commit()
     c.close()
     return str(p)
@@ -180,6 +191,25 @@ def test_fh6_scorecard_composes(db):
     assert "confirm_rate_wilson95" in s and s["grounding_only_signal_fraction"] is not None
 
 
+def test_fh5_floor_reason(db):
+    c = ins._con(db)
+    fr = ins.floor_reason(c, "F")["floored_clusters"]
+    assert len(fr) == 1 and fr[0]["cluster"] == "xss" and "reflected" in fr[0]["rebuttal_answer"]
+
+
+def test_fh5_groundedness_lint(db):
+    c = ins._con(db)
+    g = ins.groundedness_lint(c, "F")
+    assert g["mean_groundedness"] is not None and g["mean_groundedness"] > 0
+    assert any(w["agent"] == "ideator.r" for w in g["weak"])   # unrelated claim -> ~0 groundedness
+
+
+def test_fh5_evidence_freshness(db):
+    c = ins._con(db)
+    f = ins.evidence_freshness(c, "A")
+    assert f["freshness"] is not None and 0.0 <= f["freshness"] <= 1.0
+
+
 def test_dry_run_reproduces_current_bar(db):
     """dry_run replays through the CURRENT working-tree bar. A confirm grounded on a 403 denial body vs on a
     SPA-shell body: on main's bar (shell excluded, 401/403 NOT excluded) the 403 confirm stands, the shell
@@ -205,3 +235,21 @@ def test_dry_run_reproduces_current_bar(db):
     res = {r["cluster"]: r["replayed"] for r in ins.dry_run(c, "D")}
     assert res["attack.denial"].startswith("confirmed")        # main's bar does NOT exclude 403 -> still confirms
     assert res["attack.shell"].startswith("inconclusive")      # shell excluded across 2 paths -> ungrounded
+
+
+def test_fh6_dry_run_diff_quantifies_fixA(db):
+    """6_003: the Fix-A-simulated bar flips the 403-denial confirm to inconclusive; the shell one was already
+    inconclusive. Quantifies the held fix's FP reduction OFFLINE, deterministically — no re-attack, no bar change."""
+    c0 = sqlite3.connect(db)
+    def report(rid, agent, body):
+        c0.execute("INSERT INTO reports(run_id,agent,created_at,path,body) VALUES(?,?,?,?,?)",
+                   (rid, agent, "t", "p", json.dumps(body)))
+    c0.execute("INSERT INTO runs VALUES('E','http://172.30.0.10:3000/','t','t','ok')")
+    report("E", "attack.denial", {"outcome": "confirmed", "success_signal": "a 403 only .md allowed",
+            "evidence": [{"url": "http://172.30.0.10:3000/ftp/x.bak", "status": 403,
+                          "snippet": "Error Only .md and .pdf files are allowed OWASP",
+                          "reviewer_decision": "confirmed", "basis": ["Only .md and .pdf files are allowed OWASP"]}]})
+    c0.commit(); c0.close()
+    c = ins._con(db)
+    diff = ins.dry_run_diff(c, ["E"])
+    assert any(f["cluster"] == "attack.denial" for f in diff["confirms_flipped_to_inconclusive_under_fixA"])

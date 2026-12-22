@@ -150,6 +150,63 @@ def test_ollama_adapter_uses_json_mode_schema_in_prompt_and_caps_length(monkeypa
     assert seen["chat"]["messages"][1] == {"role": "user", "content": "USER"}  # user message unchanged
 
 
+def test_ollama_adapter_retries_a_5xx_generation_abort_then_succeeds(monkeypatch):
+    """Fix C (2026-12-18): a transient 5xx ResponseError (e.g. 'token repeat limit reached', the 6d109e
+    failure) is a generation-time abort; re-sampling usually escapes it. Bounded retry -> success returns."""
+    calls = {"n": 0}
+
+    class FakeClient:
+        def __init__(self, *a, **k): pass
+        def chat(self, **kw):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise llm.ollama.ResponseError("prediction aborted, token repeat limit reached", 500)
+            return _FakeResp(GOOD)
+
+    monkeypatch.setattr(llm.ollama, "Client", FakeClient)
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+    content, *_ = llm.ollama_adapter(model_for("falsifier"), msgs, Out.model_json_schema())
+    assert content == GOOD and calls["n"] == 2          # retried once, then succeeded
+
+
+def test_ollama_adapter_gives_up_after_bounded_5xx_retries(monkeypatch):
+    """A persistent 5xx is bounded (not infinite) and still raises -> complete() -> LLMError -> D2(b)."""
+    calls = {"n": 0}
+
+    class FakeClient:
+        def __init__(self, *a, **k): pass
+        def chat(self, **kw):
+            calls["n"] += 1
+            raise llm.ollama.ResponseError("token repeat limit reached", 500)
+
+    monkeypatch.setattr(llm.ollama, "Client", FakeClient)
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    with pytest.raises(llm.ollama.ResponseError):
+        llm.ollama_adapter(model_for("falsifier"),
+                           [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}],
+                           Out.model_json_schema())
+    assert calls["n"] == 3                               # 1 attempt + 2 bounded retries
+
+
+def test_ollama_adapter_does_not_retry_a_4xx(monkeypatch):
+    """A 4xx (model missing, bad request) is deterministic — raise immediately, no retry."""
+    calls = {"n": 0}
+
+    class FakeClient:
+        def __init__(self, *a, **k): pass
+        def chat(self, **kw):
+            calls["n"] += 1
+            raise llm.ollama.ResponseError("model not found", 404)
+
+    monkeypatch.setattr(llm.ollama, "Client", FakeClient)
+    with pytest.raises(llm.ollama.ResponseError):
+        llm.ollama_adapter(model_for("falsifier"),
+                           [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}],
+                           Out.model_json_schema())
+    assert calls["n"] == 1
+
+
 def test_ollama_adapter_unconstrained_retry_on_timeout(monkeypatch):
     """The net inside the adapter: if the json-mode call times out, retry ONCE unconstrained (format
     omitted) so a pathological grammar can never wedge it. (After the fix this essentially never fires.)"""

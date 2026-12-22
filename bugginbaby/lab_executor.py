@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urljoin
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from bugginbaby.conference import Plan, RankedItem, cites_real_evidence
 from bugginbaby.executor import ExecutionResult
@@ -70,6 +70,23 @@ class _ReviewVerdict(BaseModel):
     impact_grade: str | None = None
     basis: list[str] = []
     rationale: str = ""
+
+    @field_validator("decision", mode="before")
+    @classmethod
+    def _normalize_decision(cls, v):
+        """Fix B (2026-12-18): a 3B reviewer emits noisy decision tokens ('Confirmed.', ' CONFIRMED ',
+        'inconcile', 'partially_confirmed') that used to fail the Literal -> LLMError -> D2(b) INCONCLUSIVE,
+        crashing/aborting the attack over a formatting miss. Normalize case/surrounding-quotes/trailing-punct
+        to the four canonical tokens; anything that does NOT match EXACTLY becomes 'continue' (re-judge on the
+        next step) — NEVER 'confirmed'. Unparseable JSON still fails upstream in complete() -> LLMError -> D2(b).
+        NOTE (verdict-path-adjacent): an exactly-canonical 'Confirmed' now reaches the bar instead of ending
+        INCONCLUSIVE — reviewed line-by-line before merge. The bar (grounding + corroboration) is unchanged."""
+        if not isinstance(v, str):
+            return "continue"
+        # strip surrounding quotes/whitespace from BOTH ends, but punctuation from the END only — a LEADING
+        # '!'/'.' must survive so "!confirmed" (a negation) can never become "confirmed" (inversion-safe).
+        s = v.strip().strip('\'"').strip().rstrip('.!,;: \t\r\n').lower()
+        return s if s in {"continue", "confirmed", "refuted", "inconclusive"} else "continue"
 
 
 _DRIVER_SYSTEM = (
@@ -262,6 +279,12 @@ def _real_grounding_bodies(responses: list, sent_sigs: list[tuple[str, tuple]]) 
     evidence a resource exists (it caused the run-1 /etc/passwd false-confirm). Classified across ALL captured
     sends, so the FIRST shell occurrence is excluded too, not only a later repeat.
 
+    Fix A (2026-12-18): ALSO excludes 401/403 DENIAL bodies. A response that was itself denied (auth
+    enforced) is not evidence of access/exposure — grounding a "confirmed exposure" on a denial body is
+    self-contradictory (FP-B, run 05bf82 /ftp/package.json.bak 403). This mirrors recon's honest_evidence,
+    which already treats 401/403 as auth-enforced; here it propagates into the attack loop. ONLY 401/403 are
+    dropped — a 5xx body (e.g. a stack trace / SQL error) can be genuine disclosure and must still ground.
+
     This filters only the gate's INPUT; the bar primitives (_corroborate / cites_real_evidence / adjudicate)
     are untouched. Stricter-only: it can only SHRINK the grounding set, so it can only ever turn a confirm
     INTO an inconclusive, never the reverse."""
@@ -271,7 +294,7 @@ def _real_grounding_bodies(responses: list, sent_sigs: list[tuple[str, tuple]]) 
             paths_by_sig.setdefault(sig, set()).add(url)
     shells = {sig for sig, urls in paths_by_sig.items() if len(urls) >= 2}
     return [r.body for r, (url, sig) in zip(responses, sent_sigs)
-            if r is not None and r.body and sig not in shells]
+            if r is not None and r.body and sig not in shells and r.status not in (401, 403)]
 
 
 def _safe_cluster(cluster_id: str) -> str:

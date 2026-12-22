@@ -85,15 +85,28 @@ def ollama_adapter(spec: ModelSpec, messages: list[dict], json_schema: dict):
                "matches this JSON Schema:\n" + json.dumps(json_schema))
     om = [{"role": "system", "content": sys_msg}, *messages[1:]]
     opts = {**spec.params, "num_predict": _num_predict()}
-    try:
-        r = client.chat(model=spec.model, messages=om, format="json", options=opts)
-    except Exception as e:
-        if "Timeout" not in type(e).__name__:
+
+    def _unwrap(r):
+        return r.message.content, r.prompt_eval_count, r.eval_count, (r.total_duration or 0) / 1e6 or None
+
+    # Fix C (2026-12-18): a transient 5xx ResponseError (e.g. 'prediction aborted, token repeat limit
+    # reached', status 500 — the 6d109e failure) is a generation-time abort; re-sampling usually escapes it.
+    # Bounded retry on a 5xx (<=2, short backoff); a 4xx (model missing, bad request) raises immediately.
+    for attempt in range(3):
+        try:
+            return _unwrap(client.chat(model=spec.model, messages=om, format="json", options=opts))
+        except ollama.ResponseError as e:
+            if getattr(e, "status_code", 0) >= 500 and attempt < 2:
+                time.sleep(0.4 * (attempt + 1))
+                continue
             raise
-        # NET: if json-mode ever times out, one UNCONSTRAINED retry (format omitted). After the fix this
-        # essentially never fires; it is the backstop so a pathological grammar can never wedge the run.
-        r = client.chat(model=spec.model, messages=om, options=opts)
-    return r.message.content, r.prompt_eval_count, r.eval_count, (r.total_duration or 0) / 1e6 or None
+        except Exception as e:
+            if "Timeout" not in type(e).__name__:
+                raise
+            # NET: if json-mode times out, one UNCONSTRAINED retry (format omitted). After the json-mode fix
+            # this essentially never fires; it is the backstop so a pathological grammar can never wedge the run.
+            return _unwrap(client.chat(model=spec.model, messages=om, options=opts))
+    raise AssertionError("unreachable")
 
 
 ADAPTERS: dict[str, Adapter] = {"ollama": ollama_adapter}
@@ -126,7 +139,9 @@ def complete(role: str, system: str, user: str, schema: type[T], *,
             out = schema.model_validate_json(content)
         except ValidationError as e:
             if attempt == 2:
-                raise LLMError(f"{spec.model} output failed schema twice: {e}") from e
+                # record a truncated raw output for diagnosis (Fix B, 2026-12-18): the pydantic message
+                # heavily truncates input_value; this surfaces the actual head of the model's reply.
+                raise LLMError(f"{spec.model} output failed schema twice: {e} | raw={(content or '')[:200]!r}") from e
             messages = [*messages, {"role": "assistant", "content": content},
                         {"role": "user", "content": f"Your JSON did not match the schema:\n{e}\nReturn corrected JSON only."}]
             continue

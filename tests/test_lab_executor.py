@@ -273,6 +273,129 @@ async def test_confirm_on_mixed_shell_and_real_stays_confirmed_via_the_real_body
     assert result.outcome == "confirmed"
 
 
+# --- Q1 (Lever-B spike): _corroborate scoping gap — STRICT-XFAIL characterization (NO behavior change) ---
+# Each asserts the DESIRED (scoped) behavior and is xfail(strict=True): it fails today (the gap is real),
+# and will xpass -> FAIL loudly once a reviewed scoping fix lands, forcing the xfail to be removed. The
+# corroborated path is HIGH-confidence (skips the grounding gate), so these gaps are latent-but-dangerous.
+from bugginbaby.lab_executor import _corroborate as _corr
+
+
+@pytest.mark.xfail(strict=True, reason="known: _corroborate transition is UNSCOPED — matches a from-status "
+                   "and a to-status on DIFFERENT endpoints; reviewed together-session fix (Lever B)")
+def test_corroborate_transition_must_be_same_resource():
+    """'401 -> 200' should mean the SAME resource flipped after auth — not 'some endpoint 401, another 200'.
+    _corroborate sees only a flat status list (no per-response path), so it corroborates unrelated responses."""
+    assert _corr("401 -> 200", [resp(401, "auth required on /api/Users"),
+                                resp(200, "unrelated prometheus metrics on /metrics")]) is not True
+
+
+@pytest.mark.xfail(strict=True, reason="known: _corroborate differential is UNSCOPED — any two differing "
+                   "responses match, not a designated same-route object pair; reviewed together-session fix")
+def test_corroborate_differential_must_be_a_designated_object_pair():
+    """An IDOR needs the SAME route template with two object ids (A's object vs B's). Two UNRELATED endpoints
+    that merely differ are not an IDOR — the loose differential corroborates them anyway."""
+    assert _corr("another user's record differs", [resp(200, "metrics counters"),
+                                                    resp(200, "legal markdown text")]) is not True
+
+
+@pytest.mark.xfail(strict=True, reason="known: _corroborate sentinel substring-matches ALL bodies incl. the "
+                   "SPA shell; a sentinel only in the shell is not real reach; reviewed together-session fix")
+def test_corroborate_sentinel_must_not_match_a_shell_body():
+    """A sentinel appearing only in the SPA app-shell body is not proof of reaching a real resource."""
+    shell = _SPA_SHELL.replace("</body>", "<!-- ADMIN_TOKEN=abc123 --></body>")
+    assert _corr('sentinel="ADMIN_TOKEN"', [resp(200, shell)]) is not True
+
+
+# --- Fix B (night 2026-12-18): reviewer decision-enum normalization ------------------------------
+
+@pytest.mark.parametrize("raw,want", [
+    ("Confirmed.", "confirmed"), (" CONFIRMED ", "confirmed"), ('"confirmed"', "confirmed"),
+    ("Refuted", "refuted"), ("inconclusive", "inconclusive"), ("continue", "continue"),
+    ("confirm", "continue"), ("partially_confirmed", "continue"), ("maybe", "continue"),
+    ("likely", "continue"), ("inconcile", "continue"), ("yes", "continue"), ("", "continue"),
+    ("confirmed!!extra", "continue"), ("likely confirmed", "continue"),
+    # Fix B nit: LEADING punctuation must NOT be stripped — "!confirmed" is a NEGATION and must never
+    # normalize to "confirmed". Trailing punctuation is still fine (that's a formatting miss, not inversion).
+    ("!confirmed", "continue"), (".confirmed", "continue"), ("!CONFIRMED.", "continue"),
+    (":confirmed:", "continue"), (",confirmed,", "continue"),
+])
+def test_review_verdict_decision_is_normalized(raw, want):
+    """Fix B: a 3B reviewer emits noisy decision tokens. Case/quotes/trailing-punct normalize to the four
+    canonical tokens; anything that does NOT match exactly becomes 'continue' (re-judge) — never 'confirmed'."""
+    assert _ReviewVerdict(decision=raw, basis=[], rationale="r").decision == want
+
+
+def test_no_malformed_decision_ever_becomes_confirmed():
+    """The load-bearing safety property of Fix B: no stem/synonym/typo/junk can produce 'confirmed'."""
+    for junk in ["confirm", "partially confirmed", "confirmed-ish", "conf", "approve", "success",
+                 "maybe", "inconcile", "likely confirmed", "CONFIRM?", "", "none", "123"]:
+        assert _ReviewVerdict(decision=junk).decision != "confirmed"
+
+
+async def test_reviewer_noise_decision_continues_to_cap_not_crash():
+    """Integration: a reviewer emitting a near-miss ('inconcile', 05bf82's value) normalizes to 'continue',
+    so the loop explores to the cap and ends INCONCLUSIVE — no crash, no confirm."""
+    llm = Fake(attack_pair=[drive(path="/a"), drive(path="/b"), drive(path="/c"), drive(path="/d")],
+               attack_reviewer=[review("inconcile")])
+    result, _ = await run(llm, [resp(200, "nothing conclusive")], max_requests=3)
+    assert result.outcome == "inconclusive"
+
+
+# --- Fix A (night 2026-12-18): 401/403 denial bodies are excluded from the grounding set ----------
+
+async def test_confirm_grounded_only_on_a_403_denial_is_downgraded():
+    """Fix A (FP-B 05bf82): a 'confirmed' grounded only on a 403 denial body ("Only .md and .pdf files
+    are allowed") is self-contradictory — a denial is not evidence of access. Excluding 403 from the
+    grounding set leaves nothing real -> existing ungrounded->INCONCLUSIVE downgrade fires."""
+    llm = Fake(attack_pair=[drive(path="/ftp/package.json.bak")],
+               attack_reviewer=[review("confirmed", impact_grade="critical",
+                                       basis=["Error: Only .md and .pdf files are allowed"])])
+    result, _ = await run(llm, [resp(403, "Error: Only .md and .pdf files are allowed")],
+                          max_requests=3, plan=a_plan(success_signal=_PLAIN_SIGNAL))
+    assert result.outcome == "inconclusive"
+
+
+async def test_confirm_grounded_only_on_a_401_denial_is_downgraded():
+    """Fix A: a 401 (auth enforced) is likewise a denial, not exposure — excluded from grounding."""
+    llm = Fake(attack_pair=[drive(path="/api/Users")],
+               attack_reviewer=[review("confirmed", impact_grade="critical",
+                                       basis=["UnauthorizedError No Authorization header was found"])])
+    result, _ = await run(llm, [resp(401, "UnauthorizedError No Authorization header was found")],
+                          max_requests=3, plan=a_plan(success_signal=_PLAIN_SIGNAL))
+    assert result.outcome == "inconclusive"
+
+
+async def test_real_200_still_confirms_after_denial_exclusion():
+    """Fix A must not regress a genuine 200: a real body still grounds a confirm."""
+    llm = Fake(attack_pair=[drive(path="/rest/admin")],
+               attack_reviewer=[review("confirmed", impact_grade="high", basis=["admin secret data leaked"])])
+    result, _ = await run(llm, [resp(200, "admin secret data leaked to anyone unauthenticated")],
+                          plan=a_plan(success_signal=_PLAIN_SIGNAL))
+    assert result.outcome == "confirmed"
+
+
+async def test_403_plus_real_200_confirms_via_the_real_body():
+    """Fix A: the 403 is dropped, the real 200 remains and grounds the confirm."""
+    llm = Fake(attack_pair=[drive(path="/ftp/x.bak"), drive(path="/rest/admin")],
+               attack_reviewer=[review("continue"),
+                                review("confirmed", impact_grade="high", basis=["admin secret data leaked"])])
+    result, _ = await run(llm, [resp(403, "Only .md and .pdf files are allowed"),
+                                resp(200, "admin secret data leaked to anyone")],
+                          plan=a_plan(success_signal=_PLAIN_SIGNAL))
+    assert result.outcome == "confirmed"
+
+
+async def test_500_error_body_still_grounds_a_confirm():
+    """Fix A excludes DENIALS (401/403) only — a 5xx body can be genuine disclosure (stack trace / SQL
+    error) and must STILL be able to ground a confirm. Do not over-exclude."""
+    trace = "SequelizeDatabaseError: SELECT * FROM Users WHERE id=1 — sqlite stack trace at models/user line 42"
+    llm = Fake(attack_pair=[drive(path="/api/x")],
+               attack_reviewer=[review("confirmed", impact_grade="high",
+                                       basis=["SequelizeDatabaseError SELECT Users sqlite stack trace"])])
+    result, _ = await run(llm, [resp(500, trace)], plan=a_plan(success_signal=_PLAIN_SIGNAL))
+    assert result.outcome == "confirmed"
+
+
 # --- driver exploration: dedup + SPA-shell steering ----------------------------------------------
 
 async def test_driver_does_not_re_get_a_visited_path():

@@ -220,8 +220,11 @@ def test_fh6_check_gate():
 
 def test_dry_run_reproduces_current_bar(db):
     """dry_run replays through the CURRENT working-tree bar. A confirm grounded on a 403 denial body vs on a
-    SPA-shell body: on main's bar (shell excluded, 401/403 NOT excluded) the 403 confirm stands, the shell
-    confirm downgrades. Reproduces the live-bar verdict deterministically, offline."""
+    SPA-shell body: on the REVIEWED bar (shell excluded AND 401/403 excluded via Fix A) BOTH the 403-denial
+    confirm and the shell confirm downgrade to inconclusive. Reproduces the live-bar verdict deterministically,
+    offline. (Updated 2026-12-22 when Fix A landed: pre-Fix-A main left the 403 confirm standing; the reviewed
+    bar excludes the denial body, so it is now ungrounded — this test tracks the CURRENT bar, so the expectation
+    moved with it. night-bugfix's own Fix-A tests assert the same exclusion directly.)"""
     c0 = sqlite3.connect(db)
     def report(rid, agent, body):
         c0.execute("INSERT INTO reports(run_id,agent,created_at,path,body) VALUES(?,?,?,?,?)",
@@ -241,13 +244,15 @@ def test_dry_run_reproduces_current_bar(db):
     c0.commit(); c0.close()
     c = ins._con(db)
     res = {r["cluster"]: r["replayed"] for r in ins.dry_run(c, "D")}
-    assert res["attack.denial"].startswith("confirmed")        # main's bar does NOT exclude 403 -> still confirms
+    assert res["attack.denial"].startswith("inconclusive")     # Fix A excludes the 403 denial body -> ungrounded
     assert res["attack.shell"].startswith("inconclusive")      # shell excluded across 2 paths -> ungrounded
 
 
 def test_fh6_dry_run_diff_quantifies_fixA(db):
-    """6_003: the Fix-A-simulated bar flips the 403-denial confirm to inconclusive; the shell one was already
-    inconclusive. Quantifies the held fix's FP reduction OFFLINE, deterministically — no re-attack, no bar change."""
+    """6_003: dry_run_diff compares the LIVE bar against the Fix-A-simulated bar. With Fix A now MERGED, the live
+    bar already excludes 401/403 denial bodies, so the 403-denial confirm is inconclusive under BOTH — no flip
+    remains. The empty flip-set now CONFIRMS the fix is live (a Fix-A revert would resurface the flip and fail
+    this). Pre-merge (Fix A held) this asserted the flip existed; updated 2026-12-22 when Fix A landed."""
     c0 = sqlite3.connect(db)
     def report(rid, agent, body):
         c0.execute("INSERT INTO reports(run_id,agent,created_at,path,body) VALUES(?,?,?,?,?)",
@@ -260,7 +265,8 @@ def test_fh6_dry_run_diff_quantifies_fixA(db):
     c0.commit(); c0.close()
     c = ins._con(db)
     diff = ins.dry_run_diff(c, ["E"])
-    assert any(f["cluster"] == "attack.denial" for f in diff["confirms_flipped_to_inconclusive_under_fixA"])
+    # Fix A is live in the merged bar -> the real bar already excludes the 403 denial -> nothing left to flip.
+    assert not diff["confirms_flipped_to_inconclusive_under_fixA"]
 
 
 def test_p4_utilization_flags_terminated_on_confirm(db):

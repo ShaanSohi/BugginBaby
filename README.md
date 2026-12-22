@@ -147,4 +147,13 @@ launching only spawns the existing governed pipeline as a subprocess. Spec + arc
 
 [`RESPONSIBLE_USE.md`](RESPONSIBLE_USE.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) ·
 [`SECURITY.md`](SECURITY.md) · [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) · [`DESIGN.md`](DESIGN.md) ·
-[`docs/`](docs/) · `LICENSE` (to be chosen).
+[`docs/`](docs/) · [`LICENSE`](LICENSE) (GPL-3.0).
+
+## License
+
+BugginBaby is free software, licensed under the **GNU General Public License v3.0** — see [`LICENSE`](LICENSE).
+
+Copyright (C) 2026 Gurshaan Sohi. This program is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR
+PURPOSE. See the GNU General Public License for more details. Use it responsibly — see
+[`RESPONSIBLE_USE.md`](RESPONSIBLE_USE.md).

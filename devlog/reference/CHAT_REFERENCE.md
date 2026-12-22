@@ -557,7 +557,7 @@ Shop pulled so far).
 
 ## 17. Environment State (as built during this conversation)
 
-- **Project folder:** `<repo-root>` (Windows, device "<host>").
+- **Project folder:** `<repo-root>` (Windows, device "the build host").
 - **Python venv:** `.venv` created in the folder; packages installed (langgraph,
   langchain, langchain-ollama, ollama, fastapi, uvicorn[standard], websockets,
   httpx, pydantic, pyyaml, psutil, rich, aiosqlite, python-dotenv, beautifulsoup4,
@@ -935,7 +935,7 @@ began ran with NO destructive-command guard.**
   **blocked with a visible reason** instead of running unguarded (silent-failure →
   loud-failure; the right safety posture).
 - Original backed up at:
-  `<repo-root>\AppData\Local\Temp\claude\4c0af41a40cfb54f\da3b3755-c08b-472e-aee3-6c5ff94f72b7\scratchpad\guardrails-1.7.6-hooks.json.orig`
+  `<scratch-dir>\guardrails-1.7.6-hooks.json.orig`
 
 ### Testing (through the corrected launch line — behaves as designed)
 - `ls` allowed.

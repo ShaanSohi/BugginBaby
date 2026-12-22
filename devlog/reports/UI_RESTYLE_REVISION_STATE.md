@@ -74,7 +74,7 @@ into an accordion:
 - **Scope:** `git diff --name-only main...HEAD | grep -v '^bugginbaby/review/static/'` → must be empty.
 
 ## Screenshots captured so far (scratchpad)
-`<repo-root>\AppData\Local\Temp\claude\4c0af41a40cfb54f\da3b3755-c08b-472e-aee3-6c5ff94f72b7\scratchpad\`
+`<scratch-dir>\`
 - `rev-c6-replay-recon.png` — monochrome + phase colors + blue recon tag (desktop replay)
 - `rev-c7-sharp-findings.png` — sharp corners (pre-scoreboard)
 - `rev-c8-header.png` — header (wordmark enlarged, subtitle gone, logo square) + full replay

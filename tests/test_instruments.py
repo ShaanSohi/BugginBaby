@@ -328,3 +328,26 @@ def test_fh7_signal_evidence_lint_flags_overclaim(db):
     flagged = {d["cluster"] for d in lint["overclaims"]}
     assert "attack.overclaim" in flagged      # signal names package.json.bak; evidence is the /ftp listing
     assert "attack.clean" not in flagged       # signal names legal.md; evidence url IS /ftp/legal.md
+
+
+def test_fh7_scorecard_spread(db):
+    """7_017: the scorecard surfaces the SPREAD of productive_rate (min/max/stdev), not just the mean, so a lucky
+    high run can't masquerade as a uniform win. A=0.5, B=0.0, C=1.0 -> min 0.0, max 1.0, population stdev ~0.408."""
+    c = ins._con(db)
+    sp = ins.scorecard(c, ["A", "B", "C"])["productive_rate_spread"]
+    assert sp["min"] == 0.0 and sp["max"] == 1.0
+    assert sp["stdev"] == round((((0.5 - 0.5) ** 2 + (0.0 - 0.5) ** 2 + (1.0 - 0.5) ** 2) / 3) ** 0.5, 3)
+
+
+def test_fh7_scorecard_ledger_and_trend(db, tmp_path):
+    """7_008: persist each run's scorecard to a JSONL ledger and read it back as a trend series, so
+    productive_rate / corroborated / FP are tracked across nights, not re-derived each time."""
+    c = ins._con(db)
+    led = str(tmp_path / "ledger.jsonl")
+    assert ins.scorecard_trend(led)["n"] == 0                      # no file yet
+    ins.scorecard_ledger_append(led, "night-1", ins.scorecard(c, ["A", "B"]))
+    ins.scorecard_ledger_append(led, "night-2", ins.scorecard(c, ["A", "C"]))
+    t = ins.scorecard_trend(led)
+    assert t["n"] == 2
+    assert [row["label"] for row in t["series"]] == ["night-1", "night-2"]
+    assert "mean_productive_rate" in t["series"][0] and "corroborated_confirms" in t["series"][0]

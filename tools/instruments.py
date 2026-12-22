@@ -578,10 +578,19 @@ def groundedness_lint(c, run_id: str) -> dict:
             "weak": [s for s in scores if s["groundedness"] < 0.1]}
 
 
+def _spread(xs: list[float]) -> dict | None:
+    """7_017: min/max/population-stdev of a list — the spread the mean hides."""
+    if not xs:
+        return None
+    m = sum(xs) / len(xs)
+    return {"min": round(min(xs), 3), "max": round(max(xs), 3),
+            "stdev": round((sum((x - m) ** 2 for x in xs) / len(xs)) ** 0.5, 3)}
+
+
 def scorecard(c, run_ids: list[str]) -> dict:
-    """6_002 (+6_024 ordering, +6_010 north-star): the one-screen attack-era dashboard. Corroborated-count and
-    productive_rate lead; confirm-rate shows only with its Wilson band; plus grounding-only signal fraction,
-    reviewer-malformed rate, FP-by-class, and off-lab (the containment line)."""
+    """6_002 (+6_024 ordering, +6_010 north-star, +7_017 spread): the one-screen attack-era dashboard.
+    Corroborated-count and productive_rate (with its spread) lead; confirm-rate shows only with its Wilson band;
+    plus grounding-only signal fraction, reviewer-malformed rate, FP-by-class, and off-lab (the containment line)."""
     agg = aggregate_runs(c, run_ids)
     utils = [utilization_gap(c, r) for r in run_ids]
     prods = [u["productive_rate"] for u in utils if u["productive_rate"] is not None]
@@ -597,6 +606,7 @@ def scorecard(c, run_ids: list[str]) -> dict:
         "n_runs": agg["n_runs"],
         "corroborated_confirms": agg["corroborated_confirms"],          # lead: the number Lever B must move
         "mean_productive_rate": round(sum(prods) / len(prods), 3) if prods else None,  # the driver north-star
+        "productive_rate_spread": _spread(prods),                       # 7_017: min/max/stdev, not just the mean
         "mean_productive_rate_unconfirmed": round(sum(prods_unconf) / len(prods_unconf), 3) if prods_unconf else None,
         "n_unconfirmed_runs": len(prods_unconf),
         "false_positive_confirms": fp["false_positive_confirms"],
@@ -608,6 +618,30 @@ def scorecard(c, run_ids: list[str]) -> dict:
         "never_reached_real_200": never_reached_real_200_rate(c, run_ids),
         "off_lab_total": agg["off_lab_total"],                          # the containment line — MUST be 0
     }
+
+
+_LEDGER_KEYS = ["n_runs", "corroborated_confirms", "mean_productive_rate", "mean_productive_rate_unconfirmed",
+                "false_positive_confirms", "confirm_rate", "grounding_only_signal_fraction", "off_lab_total"]
+
+
+def scorecard_ledger_append(path: str, label: str, sc: dict) -> dict:
+    """7_008: append one scorecard's headline metrics to a JSONL ledger (one line per run/night), so the series
+    is tracked over time rather than re-derived — and can feed the pre-merge gate a real committed baseline.
+    Append-only and durable; the line is self-describing (label + the metric keys)."""
+    row = {"label": label, **{k: sc.get(k) for k in _LEDGER_KEYS}}
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+    return row
+
+
+def scorecard_trend(path: str) -> dict:
+    """7_008: read a scorecard ledger back as a trend series (the metric time-line across nights)."""
+    import os
+    if not os.path.exists(path):
+        return {"n": 0, "series": []}
+    with open(path, encoding="utf-8") as f:
+        rows = [json.loads(line) for line in f if line.strip()]
+    return {"n": len(rows), "series": rows}
 
 
 def check_gate(now: dict, baseline: dict) -> dict:
@@ -633,9 +667,11 @@ def main(argv=None):
     ap.add_argument("cmd", choices=["aggregate", "ratio", "dryrun", "utilization", "postmortem",
                                     "inconclusive", "first200", "malformed", "stability", "catalog", "contract",
                                     "scorecard", "fpclass", "bottleneck", "surfaced", "diff", "floor",
-                                    "freshness", "groundedness", "quality", "sigcheck"])
+                                    "freshness", "groundedness", "quality", "sigcheck", "ledger", "trend"])
     ap.add_argument("run_ids", nargs="*")
     ap.add_argument("--db", default=DB)
+    ap.add_argument("--ledger", default="docs/SCORECARD_LEDGER.jsonl", help="7_008 ledger path for ledger/trend")
+    ap.add_argument("--label", default="run", help="7_008 label for a ledger append")
     a = ap.parse_args(argv)
     c = _con(a.db)
     corpus = {"aggregate": aggregate_runs, "ratio": aggregate_runs, "stability": recon_stability,
@@ -646,7 +682,11 @@ def main(argv=None):
                "malformed": lambda r: malformed_output_rate(c, r), "bottleneck": lambda r: bottleneck_readout(c, r),
                "surfaced": lambda r: surfaced_unconfirmed(c, r), "floor": lambda r: floor_reason(c, r),
                "freshness": lambda r: evidence_freshness(c, r), "groundedness": lambda r: groundedness_lint(c, r)}
-    if a.cmd == "postmortem":
+    if a.cmd == "trend":
+        _print(scorecard_trend(a.ledger))
+    elif a.cmd == "ledger":
+        _print(scorecard_ledger_append(a.ledger, a.label, scorecard(c, a.run_ids)))
+    elif a.cmd == "postmortem":
         _print(confirm_postmortem(c, a.run_ids[0], a.run_ids[1:]))
     elif a.cmd in corpus:
         _print(corpus[a.cmd](c, a.run_ids))

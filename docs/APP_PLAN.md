@@ -14,7 +14,7 @@ behind the governor + LabClient in that child, never in the UI. No field-target 
 `webbrowser`/`subprocess`/`threading`; PyInstaller (build-only) + GitHub Actions build matrix.
 
 **Spec source:** the 2026-12-23 forward-build task; this doc is the agreed spec the branch `app-lab-mode` builds
-against. Status tracked in `Creative Ideas/01-immediate.md` (M-APP).
+against. Status tracked in `devlog/ideas/01-immediate.md` (M-APP).
 
 ---
 

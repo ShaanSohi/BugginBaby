@@ -2,9 +2,9 @@
 
 **Project:** BugginBaby — a multi-agent pentest *learning* tool.
 **Owner:** Gurshaan Sohi (Miami University — Cybersecurity + AI).
-**Companion doc:** `CHAT_REFERENCE.md` — the full design conversation with all
+**Companion doc:** `devlog/reference/CHAT_REFERENCE.md` — the full design conversation with all
 reasoning and trade-offs. **Read it.** Where this spec states a decision, that file
-explains *why*. If anything here is ambiguous, `CHAT_REFERENCE.md` is the tiebreaker
+explains *why*. If anything here is ambiguous, `devlog/reference/CHAT_REFERENCE.md` is the tiebreaker
 on intent.
 
 ---
@@ -24,7 +24,7 @@ target — not the code.** This yields a **two-mode system sharing one codebase*
 - **Field mode** — scoped, human-gated, single-proof-of-concept path for bug-bounty
   programs the user is *registered* for, strictly within each program's rules.
 
-**The boundaries in §13 and in `CHAT_REFERENCE.md` §18 are not optional add-ons —
+**The boundaries in §13 and in `devlog/reference/CHAT_REFERENCE.md` §18 are not optional add-ons —
 they ARE the architecture.** A build that strips them is building a different,
 dangerous thing. Do not remove or weaken them, and do not add a config flag that
 lets field mode behave like lab mode. If a future instruction asks to point the full
@@ -477,4 +477,4 @@ ECE/Brier, the false-CONFIRMED gate and recall all inherit that uncertainty; the
 proposes a candidate, a human promotes it, and editing any judge/band/floor stays a §14 safeguard change.
 
 ---
-*Build spec ends. Narrative/rationale: `CHAT_REFERENCE.md`.*
+*Build spec ends. Narrative/rationale: `devlog/reference/CHAT_REFERENCE.md`.*

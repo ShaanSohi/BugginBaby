@@ -4,6 +4,12 @@ Read-only audit of the **tracked** tree (what would ship if this repo is made pu
 deleted, hidden, or changed by this audit** — every item below is a finding or a decision for Gurshaan.
 Scope: 122 tracked files on `main` (`0119033`).
 
+> **UPDATE (2026-12-23, post-decision):** the decisions below have since been made and executed — license
+> **GPL-3.0**; **publish all internal docs**, foldered under [`devlog/`](../devlog/); identity kept as
+> "Gurshaan Sohi" with the **email scrubbed from git history**. So the "untracked → won't ship" rows below
+> (CHAT_REFERENCE, the reports, `Firehoses/`, `Creative Ideas/`) now **do** ship, under `devlog/`, with the
+> local identifiers scrubbed. This section is kept as the pre-decision record.
+
 ## 1. Secrets / credentials — CLEAN
 - **No real `.env` is tracked** — only `.env.example`. Good.
 - **No API keys, tokens, private keys, or hard-coded passwords** found in tracked files (scanned for

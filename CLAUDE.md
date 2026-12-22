@@ -1,6 +1,6 @@
 # BugginBaby — working notes for Claude Code
 
-Design lives in `DESIGN.md` (build spec) and `CHAT_REFERENCE.md` (narrative — the user's; do **not** write to it).
+Design lives in `DESIGN.md` (build spec) and `devlog/reference/CHAT_REFERENCE.md` (narrative — the user's; do **not** write to it).
 This file holds standing rules for autonomous / long sessions.
 
 **Standard skills** to use where they apply: superpowers (planning + TDD), graphify (architecture/flow graphs),

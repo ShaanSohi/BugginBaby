@@ -87,12 +87,16 @@ class Fake:
 
 
 class FakeStore:
-    """Minimal store: carries the run's target (findings carry it) and records events."""
-    def __init__(self, target=TARGET):
+    """Minimal store: carries the run's target (findings carry it) and records events. `findings` overrides the
+    default recon finding (e.g. to supply observed_evidence with real-200 surfaces for the driver-lever tests)."""
+    def __init__(self, target=TARGET, findings=None):
         self._target = target
+        self._findings = findings
         self.events = []
 
     async def reports(self, run_id):
+        if self._findings is not None:
+            return [{"target": self._target, **f} for f in self._findings]
         return [{"target": self._target, "vuln_class": "broken_access_control", "persona": "insider"}]
 
     async def event(self, run_id, kind, agent, **payload):
@@ -291,6 +295,46 @@ async def test_driver_marks_a_repeated_app_shell_200_as_not_real():
     result, _ = await run(llm, [resp(200, _SPA_SHELL)], max_requests=4)   # same shell body for every send
     flagged = [s for s in result.evidence if s.get("shell")]
     assert flagged and flagged[-1]["url"].endswith("/legal.md")   # the second identical-shell 200 was flagged
+
+
+# --- Driver-exploration lever (night 2026-12-20, driver STEERING only; bar untouched) ------------
+
+def _recon_store(evidence):
+    return FakeStore(findings=[{"vuln_class": "broken_access_control", "persona": "insider",
+                               "affected_endpoints": ["/ftp"], "observed_evidence": evidence}])
+
+
+async def test_lever_visit_before_yield_overrides_premature_done():
+    """6_008: with an unvisited recon real-200 (/ftp), an immediate done=true is OVERRIDDEN — the loop steers
+    the driver to visit it rather than yielding. Driver-side only; the confirm bar is untouched."""
+    store = _recon_store(["GET /ftp -> 200 text/html directory listing"])
+    llm = Fake(attack_pair=[drive(done=True), drive(path="/ftp"), drive(done=True)],
+               attack_reviewer=[review("continue")])
+    result, client = await run(llm, [resp(200, "ftp directory listing real content")],
+                               max_requests=6, store=store)
+    sent = [urlsplit(u).path for _, u in client.sent]
+    assert "/ftp" in sent                                                   # the override forced the visit
+    assert any(k == "driver_steered" and p.get("steer") == "visit_before_yield" for k, _a, p in store.events)
+    assert result.outcome == "inconclusive"                                 # still honest when truly done
+
+
+async def test_lever_denial_streak_triggers_a_pivot_steer():
+    """6_007/5_064: after 2 consecutive 401/403 walls with an unvisited real-200 remaining, the loop records a
+    denial-pivot steer (stop hammering the wall, go to a real surface). Driver-side only."""
+    store = _recon_store(["GET /ftp -> 200 text/html directory listing"])
+    llm = Fake(attack_pair=[drive(path="/api/Users"), drive(path="/api/Cards"), drive(path="/api/Addresss")],
+               attack_reviewer=[review("continue")])
+    result, _ = await run(llm, [resp(401, "UnauthorizedError: No Authorization header")],
+                          max_requests=5, store=store)
+    assert any(k == "driver_steered" and p.get("steer") == "denial_pivot" for k, _a, p in store.events)
+
+
+async def test_lever_inactive_without_recon_real_200s():
+    """Regression: with NO recon real-200 surface (the default store), done=true terminates immediately as
+    before — the lever only engages when there is a real surface to steer toward."""
+    llm = Fake(attack_pair=[drive(done=True)], attack_reviewer=[review("continue")])
+    result, client = await run(llm, [resp(200, "x")], max_requests=5)
+    assert result.outcome == "inconclusive" and client.sent == []           # yielded immediately, nothing sent
 
 
 # --- schema sanity ---------------------------------------------------------------

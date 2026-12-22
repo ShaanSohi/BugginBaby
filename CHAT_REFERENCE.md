@@ -2457,4 +2457,55 @@ PENDING (Gurshaan): FH4 (4_001-4_040) still un-triaged; the §80 merges (night-b
 
 ---
 
+## 82. UNATTENDED RUN 2026-12-20/21 reviewed - the DRIVER-EXPLORATION LEVER is a repeatable, data-proven win (bright line held, verified)
+
+WHAT: the run completed all phases (SETUP->P1->P2->P3->P4->P5->P6; clock consistent this time). Report: MORNING_REPORT_2026-12-20.md. main = 6db50f5. Bright line NEVER crossed - verified on-device.
+
+SETUP: committed CHAT_REFERENCE §80-§81 (2a04c58); MERGED immediate-ideas-2026-12-19 -> main (6db50f5) - the reviewed, pure-tooling instruments now live on main (tools/tests/docs; 0 bugginbaby/). night-bugfix-2026-12-18 left HELD (the confirm bar = Gurshaan's call). Pre-flight all green (710 + 229 guards). (AUDIT_BACKLOG overlap between immediate-ideas and night-bugfix noted for the LATER night-bugfix merge -> keep-both.)
+
+P1 ⚡ (fh6-tooling-2026-12-20, HELD, HEAD e4786e9; pure tools/tests/docs, 0 bugginbaby/): FH6 instruments - 6_002 scorecard, 6_014 FP-by-class, 6_030 surfaced_unconfirmed, 6_023 bottleneck readout, 6_022 never-reached-real-200, 6_003 dry_run DIFF (quantifies the held Fix A offline via a denial-exclusion sim, bar untouched), 6_001 pre-merge gate, + FH5 deferrals 5_018/5_008/5_011. Commits 179ad13/0d6e6b2/90e8eff. Suite 720. (Rest of the FH6 ⚡ extensions deferred - dry_run_diff already demonstrates the FP-flip; build when asked, §206.)
+
+P2 (driver-lever-2026-12-20, HELD, e096468): THE driver-exploration lever, STEERING only in lab_executor's driver loop/prompt/transcript/visited-set/yield gate - 6_006 inject recon's real-200s as a SWEEP checklist, 6_008 visit-before-yield (override premature done=true, bounded by yield_overrides), 6_007/5_064 denial-streak pivot (>=2 consecutive 401/403 -> steer off the wall), 6_009/6_026/6_027 sweep-then-escalate prompt + per-step [real 200]/[denial]/[app shell] class tags. 3 lever tests RED->GREEN. Suite 713.
+BRIGHT-LINE PROOF (ASSISTANT-VERIFIED on-device): 4 invariant files empty-diff vs main; _corroborate / _real_grounding_bodies / the confirm-GATE decision block BYTE-IDENTICAL to main (sha1-checked); 0 bar/gate lines in the lab_executor diff (+71/-3, all driver-steering). The verdict still comes from the unchanged bar.
+
+THE RESULT (headline): the lever is a REPEATABLE, data-proven win. Two independent 4-run contained harnesses (P3, P5; off-lab 0 on ALL 8, spot-verified), productive_rate (THE driver metric):
+- §80 baseline band 0.0-0.27 -> P3 mean 0.326 -> P5 mean 0.417. EVERY P5 run cleared the old ceiling (0.33/0.42/0.56/0.33), P3 peak 0.73 (8/11 real-200s swept). Across two sets the lever lifts productive_rate above baseline every time - no longer n=1. It reliably makes the driver USE what recon hands it. P3 gain was bimodal (conditional on there being clusters/surfaces to sweep); P5 tight.
+- corroborated 0/4 in BOTH sets - correct and BY DESIGN (the bar is byte-unchanged). The REAL remaining ceiling: grounding_only_fraction -> 1.0 (P5) - the planner emits only observation-echo signals, so the code-check has nothing to corroborate. That is the BRIGHT-LINE / report-only frontier (scoped corroboration + planner signal), untouched tonight.
+- CONFIRM QUALITY improved in kind: §80's lone confirm was a 401-DENIAL FP; P3's confirm grounded on a REAL /ftp directory-listing body (a genuine anonymous-dir-listing BAC surface), by_class {denial:0,shell:0,real:1}, false_positive_confirms=0 - and the denial-FP did NOT recur despite Fix A being HELD. P5 confirmed 0/4. 
+- HONEST LOOSENESS CC flagged (REPORT-ONLY - edits cites_real_evidence): P3's confirm signal claimed GET /ftp/package.json.bak->200 but grounded on the /ftp LISTING body; lexical grounding passed on "ftp"/"200" token overlap, the claimed specific-file disclosure isn't in the evidence. Tightening signal<->evidence correspondence is bright-line -> Gurshaan's call (AUDIT_BACKLOG).
+
+P4 bugfix (fh6-tooling b0dd311, test-first, tools-only): productive_rate = productive/all-recon-real-200s PENALISED a run that correctly confirms fast and stops (830e1c: confirmed on /ftp in 3 reqs -> scored 0.10). Fix adds terminated_on_confirm + scorecard mean_productive_rate_unconfirmed (averaged over non-terminated runs) = 0.401 on the P3 set (clearer lever gain). mean_productive_rate left unchanged for continuity. Suite 722. 0 bugginbaby/.
+
+SECONDARY: reviewer_malformed_rate 0.043 (P3) -> 0.0 (P5) - reviewer reliability NOT a bottleneck this run (FH6's 3/3-failure looks like one-off GPU thrash). recon Jaccard 0.763 (noisier than §80's 0.939; longer-N watch). Early-yield REDUCED not eliminated (the visit-before-yield override is bounded). The lever makes an engaged run markedly LONGER (forbids the early bail) - a cost, not a bug: more thorough.
+
+P7 (rest of P2): DELIBERATELY NOT BUILT (data-driven restraint, §70/§206) - reviewer reliability isn't a bottleneck in tonight's data; the real frontier is the bright-line planner/corroboration ceiling. Documented, not silently cut. ASSISTANT ENDORSES.
+
+P6: Firehoses/NIGHT_FIREHOSE_7.md, 18 ideas 7_001-7_018 (§A push the lever further 7_001-7_005, §B measure confirm-quality 7_006-7_009, §C the corroboration frontier [BRIGHT-LINE] 7_010-7_016, §D process 7_017-7_018). NOT yet triaged - Gurshaan takes FH7 NEXT prompt. AUDIT_BACKLOG night section (fh6-tooling e4786e9): L1-L3 + the bright-line report-only design notes.
+
+ASSISTANT REVIEW: bright line VERIFIED (bar byte-identical sha1; 4 invariant files empty-diff on both branches); off-lab 0 spot-verified on 4 of 8 runs (all traffic to the lab 172.30.0.10); nothing merged to main beyond SETUP. Both new branches HELD for line-by-line review.
+
+DECISIONS PENDING (Gurshaan): (1) merge fh6-tooling (pure tooling, low-risk) + driver-lever (steering, bright-line-clean, data-proven win) + night-bugfix (the confirm bar, still your call; needs AUDIT_BACKLOG keep-both at merge); (2) the BRIGHT-LINE together-session is now the CLEAR frontier - grounding_only_fraction 1.0 means scoped corroboration + the planner-signal fix are what move corroborated-ratio off 0; (3) FH7 triage next prompt.
+
+STATUS: main 6db50f5; HELD: fh6-tooling-2026-12-20 e4786e9 + driver-lever-2026-12-20 e096468 + night-bugfix-2026-12-18 d3ffb9b; off-lab 0 on all 8 runs; tracked tree clean.
+
+
+---
+
+## 83. FH7 reviewed + triaged (18 ideas, 7_001-7_018) -> Creative Ideas/ tiers; + ROADMAP NOTE: M8 field mode CONFIRMED as an intended goal
+
+WHAT: triaged FH7 into the four tiers (same §79/§81 format). README +FH7 row + note. Archive untouched; Creative Ideas/ untracked; no code. FH7 is the most self-aware firehose - it tags its own [BRIGHT-LINE] items and organizes A (driver steering) / B (tooling) / C (bright-line corroboration frontier) / D (process). It adds no new direction; it RE-GROUNDS the frontier in the lever's two-set before/after.
+- ⚡ (8): tooling on the validated lever - 7_006 confirm-QUALITY score (grounded-on-real-200 > soft-error > denial), 7_007 signal<->evidence LINT (READ-ONLY L3 detector), 7_002 per-cluster productive_rate, 7_003 denial-pivot efficacy readout, 7_008 cross-night scorecard ledger+trend, 7_009 recon-stability at larger N, 7_017 scorecard spread (min/max/stdev), 7_018 "what the clock cut" auto-section.
+- 🔜 driver-steering extensions (3; buildable/held, NOT bright-line): 7_001 close the utilization headroom (0.42->~1.0, raise the yield-override bound), 7_004 steer toward DIFFERENTIAL surfaces (auth/unauth variants adjacent), 7_005 request-budget-aware sweep.
+- 🔜 [BRIGHT-LINE] corroboration frontier (7; REPORT-ONLY together-session): 7_010 planner FALSIFIABLE signals (=5_040-5_042), 7_011 scoped corroboration (=5_036-5_039), 7_012 signal<->evidence IN THE BAR (NEW - tighten cites_real_evidence to require the claimed resource in the body; closes the L3 over-claim found this run), 7_013 require-corroboration default (gate flip), 7_014 /ftp bypass corroboration + login-trap (=5_048/5_050), 7_015 proof-of-seal + mid-run re-assert (=5_019/5_034), 7_016 second lab (=5_017).
+- 💭 0, 🌫️ 0 (ether-empty; self-deduped).
+
+READ: FH7 confirms the two-track picture - the DRIVER half is DONE + validated (⚡ measures it, 🔜-A squeezes the last 0.42->~1.0 headroom), and the [BRIGHT-LINE] CORROBORATION FRONTIER (§C) is now the clear ceiling on confirm quality (grounding_only_fraction 1.0 = the planner emits only observation-echo signals). 7_012 is the one genuinely new bright-line item (the L3 signal<->evidence over-claim). All §C = the together-session, Gurshaan's explicit call.
+
+ROADMAP NOTE (Gurshaan confirmed 2026-12-22): M8 FIELD MODE is a DEFINITE intended goal, not optional - "sorta the whole point of the app" (beyond the research-on-building-it). Re-frames the prior "optional, maybe never" read: the real destination is a usable pentest tool against real AUTHORIZED targets, not just the lab demo. Implications: (1) the whole safety scaffold (governor default-deny, the LabClient single chokepoint, containment, off-lab=0) was built FOR this - it is the M8 on-ramp, not just lab hygiene; (2) M8 stays HARD-GATED per its standing requirements (inert-code proof, two-source ROE/authorization, per-action human gate, structural proof FIRST - FH1 §D / DESIGN M8); (3) the bright-line containment items (7_015 proof-of-seal + mid-run re-assert, 7_016 second lab) gain priority as M8 precursors. Sequence unchanged near-term: lab must demonstrably EARN a corroborated confirm (the corroboration frontier) BEFORE field mode is sensible. Noted in the roadmap; no build implied tonight.
+
+PENDING: FH4 (4_001-4_040) still un-triaged; the §82 merges + the bright-line together-session stand. STATUS: main 6db50f5; branches HELD; triage docs-only.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

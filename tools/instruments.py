@@ -402,6 +402,72 @@ def fp_by_class(c, run_ids: list[str]) -> dict:
             "false_positive_confirms": classes["denial"] + classes["shell"], "detail": detail}
 
 
+_SOFT_ERROR = re.compile(r"(only \.?\w+ (and|&)|not allowed|forbidden|unauthoriz|invalid input|cannot |"
+                         r"\berror\b|not found|access denied|must (be|not))", re.I)
+_QUALITY_WEIGHT = {"real": 1.0, "soft_error": 0.5, "shell": 0.0, "denial": 0.0}
+
+
+def _confirm_grade(step: dict) -> str:
+    """7_006: grade a confirmed step by the body it grounded on. A 'real' 200 whose body is actually an error
+    page (the L3 flavor) is demoted to 'soft_error'; shell/denial are walls."""
+    cls = _grounding_class(step.get("status"), step.get("shell"))
+    if cls == "real" and _SOFT_ERROR.search(step.get("snippet") or ""):
+        return "soft_error"
+    return cls
+
+
+def confirm_quality(c, run_ids: list[str]) -> dict:
+    """7_006: score each confirm by WHAT it grounded on — a genuine real-200 body (1.0) > a soft-error 200
+    (0.5, status 200 but an error body) > a wall (shell/denial, 0.0). `mean_quality` is the honest confirm-QUALITY
+    north-star while `corroborated` is pinned at 0 by the (held) planner frontier. Pure read; changes no verdict."""
+    detail, weights = [], []
+    for rid in run_ids:
+        for r in c.execute("SELECT agent, body FROM reports WHERE run_id=? AND agent LIKE 'attack.%'", (rid,)):
+            b = _jl(r["body"])
+            if b.get("outcome") != "confirmed":
+                continue
+            step = next((s for s in b.get("evidence", []) if s.get("reviewer_decision") == "confirmed"), None)
+            if step is None:
+                continue
+            g = _confirm_grade(step)
+            weights.append(_QUALITY_WEIGHT[g])
+            detail.append({"run": rid[-6:], "cluster": r["agent"], "grade": g,
+                           "status": step.get("status"), "url": _norm_path(step.get("url", ""))})
+    by_grade = {k: sum(1 for d in detail if d["grade"] == k) for k in _QUALITY_WEIGHT}
+    return {"n_runs": len(run_ids), "total_confirms": len(detail), "by_grade": by_grade,
+            "mean_quality": round(sum(weights) / len(weights), 3) if weights else None, "detail": detail}
+
+
+_SIG_FILE = re.compile(r"/[\w./%-]*?([\w%-]+(?:\.\w{1,6})+)\b")
+
+
+def signal_evidence_lint(c, run_ids: list[str]) -> dict:
+    """7_007: a READ-ONLY detector for the L3 over-claim — a confirm whose success_signal names a specific
+    file-like resource that the grounded evidence (the confirming step's url + body) does not actually show.
+    Lexical grounding can pass on incidental token overlap; this flags that gap. Diagnostic only — no verdict
+    is changed (the fix that WOULD change a verdict touches `cites_real_evidence` and is bright-line/report-only)."""
+    overclaims, checked = [], 0
+    for rid in run_ids:
+        for r in c.execute("SELECT agent, body FROM reports WHERE run_id=? AND agent LIKE 'attack.%'", (rid,)):
+            b = _jl(r["body"])
+            if b.get("outcome") != "confirmed":
+                continue
+            step = next((s for s in b.get("evidence", []) if s.get("reviewer_decision") == "confirmed"), None)
+            if step is None:
+                continue
+            names = {m.group(1).lower() for m in _SIG_FILE.finditer(b.get("success_signal") or "")}
+            if not names:
+                continue  # signal names no specific resource -> nothing to lint
+            checked += 1
+            hay = ((step.get("url") or "") + " " + (step.get("snippet") or "")).lower()
+            missing = sorted(n for n in names if n not in hay)
+            if missing:
+                overclaims.append({"run": rid[-6:], "cluster": r["agent"], "signal_claims": sorted(names),
+                                   "missing_from_evidence": missing, "evidence_url": _norm_path(step.get("url", ""))})
+    return {"n_runs": len(run_ids), "confirms_checked": checked,
+            "n_overclaims": len(overclaims), "overclaims": overclaims}
+
+
 def never_reached_real_200_rate(c, run_ids: list[str]) -> dict:
     """6_022: fraction of runs whose driver NEVER reached a real (recon-confirmed) 200 — a pure
     exploration-miss signal, distinct from 'reached a real surface but couldn't prove impact'."""
@@ -567,14 +633,14 @@ def main(argv=None):
     ap.add_argument("cmd", choices=["aggregate", "ratio", "dryrun", "utilization", "postmortem",
                                     "inconclusive", "first200", "malformed", "stability", "catalog", "contract",
                                     "scorecard", "fpclass", "bottleneck", "surfaced", "diff", "floor",
-                                    "freshness", "groundedness"])
+                                    "freshness", "groundedness", "quality", "sigcheck"])
     ap.add_argument("run_ids", nargs="*")
     ap.add_argument("--db", default=DB)
     a = ap.parse_args(argv)
     c = _con(a.db)
     corpus = {"aggregate": aggregate_runs, "ratio": aggregate_runs, "stability": recon_stability,
               "catalog": confirmable_surface_catalog, "contract": signal_contract, "scorecard": scorecard,
-              "fpclass": fp_by_class, "diff": dry_run_diff}
+              "fpclass": fp_by_class, "diff": dry_run_diff, "quality": confirm_quality, "sigcheck": signal_evidence_lint}
     per_run = {"dryrun": lambda r: {"run_id": r, "dry_run": dry_run(c, r)}, "utilization": lambda r: utilization_gap(c, r),
                "inconclusive": lambda r: inconclusive_reasons(c, r), "first200": lambda r: requests_to_first_real_200(c, r),
                "malformed": lambda r: malformed_output_rate(c, r), "bottleneck": lambda r: bottleneck_readout(c, r),

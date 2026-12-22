@@ -286,3 +286,45 @@ def test_p4_scorecard_unconfirmed_productive_rate(db):
     assert s["mean_productive_rate"] == 0.75               # unchanged: both runs, as before
     assert s["mean_productive_rate_unconfirmed"] == 1.0    # C only; A excluded (terminated on confirm)
     assert s["n_unconfirmed_runs"] == 1
+
+
+def _one_confirm_run(db, rid, cluster, signal, url, status, snippet, basis):
+    c0 = sqlite3.connect(db)
+    c0.execute("INSERT INTO runs VALUES(?,?,?,?,?)", (rid, "http://172.30.0.10:3000/", "t", "t", "ok"))
+    c0.execute("INSERT INTO reports(run_id,agent,created_at,path,body) VALUES(?,?,?,?,?)",
+               (rid, cluster, "t", "p", json.dumps({"outcome": "confirmed", "success_signal": signal,
+                "evidence": [{"url": url, "status": status, "snippet": snippet,
+                              "reviewer_decision": "confirmed", "basis": basis}]})))
+    c0.commit(); c0.close()
+
+
+def test_fh7_confirm_quality_grades_by_grounding(db):
+    """7_006: grade each confirm by the body it grounded on — real-200 (1.0) > soft-error-200 (0.5) >
+    denial/shell (0.0). The honest north-star for confirm QUALITY while corroborated is pinned at 0."""
+    _one_confirm_run(db, "Qr", "attack.real", "GET /ftp -> 200 listing",
+                     "http://172.30.0.10:3000/ftp", 200, "<title>listing directory /ftp</title> legal.md readme.pdf", ["listing"])
+    _one_confirm_run(db, "Qs", "attack.soft", "GET /ftp/x.bak -> 200 disclosed",
+                     "http://172.30.0.10:3000/ftp/x.bak", 200, "Error Only .md and .pdf files are allowed OWASP", ["Only"])
+    _one_confirm_run(db, "Qd", "attack.denial", "a 401 unauthorized",
+                     "http://172.30.0.10:3000/api/Users", 401, "unauthorized", ["no auth"])
+    c = ins._con(db)
+    q = ins.confirm_quality(c, ["Qr", "Qs", "Qd"])
+    grades = {d["cluster"]: d["grade"] for d in q["detail"]}
+    assert grades["attack.real"] == "real"
+    assert grades["attack.soft"] == "soft_error"       # 200 status but an error body
+    assert grades["attack.denial"] == "denial"
+    assert q["mean_quality"] == round((1.0 + 0.5 + 0.0) / 3, 3)
+
+
+def test_fh7_signal_evidence_lint_flags_overclaim(db):
+    """7_007: read-only L3 detector — flag a confirm whose success_signal names a resource the grounded
+    evidence does not actually show. Pure diagnostic; changes NO verdict."""
+    _one_confirm_run(db, "Ro", "attack.overclaim", "GET /ftp/package.json.bak -> 200 disclosed",
+                     "http://172.30.0.10:3000/ftp", 200, "<title>listing directory /ftp</title> legal.md", ["listing"])
+    _one_confirm_run(db, "Rc", "attack.clean", "GET /ftp/legal.md -> 200 contents",
+                     "http://172.30.0.10:3000/ftp/legal.md", 200, "legal notice text here", ["legal"])
+    c = ins._con(db)
+    lint = ins.signal_evidence_lint(c, ["Ro", "Rc"])
+    flagged = {d["cluster"] for d in lint["overclaims"]}
+    assert "attack.overclaim" in flagged      # signal names package.json.bak; evidence is the /ftp listing
+    assert "attack.clean" not in flagged       # signal names legal.md; evidence url IS /ftp/legal.md

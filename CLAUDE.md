@@ -3,6 +3,9 @@
 Design lives in `DESIGN.md` (build spec) and `CHAT_REFERENCE.md` (narrative — the user's; do **not** write to it).
 This file holds standing rules for autonomous / long sessions.
 
+**Standard skills** to use where they apply: superpowers (planning + TDD), graphify (architecture/flow graphs),
+ponytail (smallest complete change), apple-design (UI look & feel). Load each via the Skill tool when the work fits it.
+
 ## Autonomous-run rules (standing)
 
 1. **Resumability — commit-or-log every unit before the next begins.** A kill or usage-limit reset must lose at most one

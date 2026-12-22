@@ -160,3 +160,20 @@ Fix B (reviewer decision normalization), Fix C (5xx retry) landed test-first; th
 
 Fix B is verdict-path-adjacent (an exactly-canonical "Confirmed" now reaches the bar instead of ending INCONCLUSIVE) —
 HELD for line-by-line review. Fixes A/B/C + the Q1 xfail suite are on `night-bugfix-2026-12-18`; nothing merged to main.
+
+---
+## 2026-12-23 (forward build — lab-mode app + field-safety design + READMEs; all code HELD)
+
+Context: a forward build (no clock). Only docs/config landed on main; all code is HELD on branches. The
+bright line was not touched anywhere; no pipeline ran; no field dispatch path exists.
+
+| ID | Sev | Subsystem | Safeguard-adjacent? | Finding / item | Disposition |
+|---|---|---|---|---|---|
+| **A1** | — (feature) | `bugginbaby/app` (HELD app-lab-mode) | yes (new web surface) | **Lab-mode desktop app (M-APP).** Loopback-only FastAPI app: LAUNCH / LIVE-WATCH / REVIEW. UI read-only, imports no LabClient/governor; `POST /api/launch` validates a lab target (defense in depth) and spawns the governed pipeline as a subprocess (the governor is the real gate), rejecting non-lab targets. PyInstaller + GH Actions build matrix. | **HELD for review. FLAGGED: `/api/launch` + the PER_FILE allowlist widening (subprocess in launch.py, fastapi/uvicorn/webbrowser in the app files). Not merged.** |
+| **A2** | LOW | `tests/test_labclient.py` PER_FILE | yes (import allowlist) | The app adds minimal allowlist entries (held on the branch): `app/launch.py:{subprocess}`, `app/server.py:{fastapi,...}`, `app/__main__.py:{uvicorn,webbrowser}`. subprocess is confined to the one launcher; the UI process imports no governor/LabClient (asserted by `test_app_containment.py`). | **REPORT-ONLY — the one safeguard widening; held for review with A1.** |
+| **B1** | — (design) | `bugginbaby/field/roe.py` (HELD field-safety-design) | no (pure/inert) | **ROE-as-code (4_035).** Load/merge-to-stricter/refuse; property-tested (merge ≤ both; disjoint refuses; absent refuses). No network, no governor import, no dispatch. The inert building block for M8. | **HELD. Pure logic; not wired to anything.** |
+| **B2** | — (design) | governor / labclient (M8) | yes (BRIGHT-LINE) | **Field-authorization design** (`docs/FIELD_SAFETY_DESIGN.md`, on main): ROE gate as a tighter SECOND chokepoint (4_038), capability-absence proof (4_036), per-action human gate (4_037), expiring authorization (4_039), responsible-disclosure packaging (4_040). | **REPORT-ONLY — every governor/LabClient change is BRIGHT-LINE, together-session; gates on the 8_001 corroboration fix. NOT implemented.** |
+| **C1** | — (docs) | source tree | no | **Per-folder READMEs (OSS prep).** A generator (`tools/gen_readmes.py`, HELD readme-gen) + 10 filled READMEs on main (overviews from each file's own docstring). | **Docs landed on main. Generator held.** |
+
+Branches: main 16ba9c3 (docs/config only) · app-lab-mode f9e89cd (797) · field-safety-design dccfbd3 (778) ·
+readme-gen 4f515d9 (769). off-lab 0 (no pipeline run). All commits Co-Authored-By Claude Opus 4.8.

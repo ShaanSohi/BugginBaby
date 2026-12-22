@@ -2646,4 +2646,27 @@ STATUS: main=317e1cc (docs/config + OSS scaffolding; pipeline byte-unchanged). H
 
 ---
 
+## 89. GITHUB-PUBLISH + forward run reviewed -> push CORRECTLY HALTED (fail-closed on gh); history-content leak CAUGHT (verification); catalog eval HELD; nothing published
+
+WHAT: the publish + forward-build run finished. The push did NOT happen -- fail-closed on a missing gh auth (correct). On review I verified on-device and CAUGHT a leak the report missed: the pre-publish gate never checked HISTORY content, and history still carries the local-identifier strings. Nothing was published (git remote empty).
+
+PUBLISH PREP (done, LOCAL, main=f2a806e): identity set to Gurshaan Sohi <noreply>; LICENSE = canonical GPL-3.0 (675 lines, fetched via curl from GitHub's licenses API since gh is absent, verified unmodified) + README notice/copyright; devlog reorg (devlog/{reference,reports,firehoses,ideas}/ + a framing README; curated docs stayed, links updated); tree-tracked scrub committed; email history rewrite via git-filter-repo mailmap (old personal email -> the noreply across 201 commits; name kept; Co-Authored-By trailers preserved; bar functions byte-identical -- verified).
+
+PUSH HALTED (fail-closed, correct): Phase-5 gate passed (a) suite, (b) emails all-noreply, (c) tree-tracked identifiers 0, (d) secrets+gitignore -- but (e) gh auth FAILED (gh CLI not installed; its login is interactive). No remote; nothing pushed.
+
+MY VERIFICATION CATCH (BLOCKS the push -- the report missed it): the gate did not check history CONTENT. Git history (tracked docs) still contains the local-identifier strings -- the username in 6 commits / ~248 historical blobs, the device name in 4 / ~244, plus home-path strings and the OLD EMAIL (still present in a prior commit's publish report). The filter-repo pass only did the email MAILMAP (author/committer identity), not content replacement. Current tree-tracked files ARE clean (scrub commit), and the junk dirs (.venv, graphify-out, .claude/settings.local, .superpowers) are gitignored + never committed (NOT a leak) -- but PUBLIC history would expose the identifiers in pre-scrub blobs.
+
+REQUIRED before any push: (1) git filter-repo --replace-text across ALL history mapping the username / device name / home-paths / old-email -> placeholders (preserves the 201-commit story + trailers); (2) re-verify 0 identifier strings across all history blobs; (3) STRENGTHEN the pre-publish gate with a new check (f) = 0 identifier strings across all history (the exact gap that would have let the leak through had gh been authed). THEN gh auth + the gated push.
+
+GH AUTH -- SAFE PATH: Gurshaan offered his GitHub password/passkey to CC; declined -- not needed and not safe to hand over. He installs gh + runs `gh auth login` himself (interactive browser/device-code; token stays local; CC never sees the secret); then CC pushes.
+
+PHASE 7 (forward, HELD on catalog-goldset=c6fbb28): independent evaluation vs the PUBLISHED Juice Shop v20.3.0 challenge catalog (116 challenges, pulled via docker cp -- no self-adjudication): precision 0.143 (1 TP /metrics->Exposed Metrics; 6 FP incl. the two P2 collisions counted honestly), recall 0.25. The external catalog independently corroborates AUDIT_BACKLOG F1 (the confirm-bar FP problem). tools/goldset_eval.py + docs/goldset/juice-shop-v20.3.0.yml + docs/EVALUATION.md; test-first; tools/+docs only; bright line untouched.
+
+SAFETY: bright line untouched (bar byte-identical post-rewrite); no field dispatch; off-lab 0 (catalog via container, not a pipeline run); no code branch pushed; nothing published; all commits carry the noreply identity + Co-Authored-By: Claude Opus 4.8.
+
+STATUS: main=f2a806e (publish-prep, LOCAL; NOT publish-safe until history content is scrubbed). HELD: app-lab-mode=35082c7, field-safety-design=38c628b, readme-gen=cb11925, fh8-evidence-2026-12-22=01999d1, catalog-goldset=c6fbb28. Reference log now lives at devlog/reference/CHAT_REFERENCE.md. NEXT: (1) history --replace-text scrub + gate check (f) [CC, autonomous]; (2) Gurshaan installs gh + `gh auth login`; (3) the gated push. The 8_001 corroboration together-session + the app merge remain Gurshaan's to drive.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

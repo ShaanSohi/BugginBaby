@@ -7,7 +7,8 @@
 
 A multi-agent pentest **learning** tool: watch local-model agents reason about
 security against a lab you own. Spec: [`DESIGN.md`](DESIGN.md) · design rationale:
-[`CHAT_REFERENCE.md`](CHAT_REFERENCE.md) · desktop app: [`docs/APP_PLAN.md`](docs/APP_PLAN.md).
+[`CHAT_REFERENCE.md`](CHAT_REFERENCE.md) · desktop app: [`docs/APP_PLAN.md`](docs/APP_PLAN.md) ·
+architecture graph: [`docs/ARCHITECTURE/`](docs/ARCHITECTURE/).
 
 **Status:** the governed pipeline — a recon swarm → the Conference → an attack pair with a three-valued,
 evidence-grounded confirm bar — runs against the lab. A lab-mode desktop app and the M8 field-safety on-ramp

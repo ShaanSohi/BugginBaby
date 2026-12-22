@@ -194,3 +194,20 @@ REPORTED, not acted on.
 
 main 1720e36 (docs/config only). Held/unmerged: app-lab-mode f9e89cd · field-safety-design dccfbd3 ·
 readme-gen f7d92a2 · fh8-evidence-2026-12-22 c8db571. All commits Co-Authored-By Claude Opus 4.8.
+
+---
+## 2026-12-23 (GitHub publish prep + forward build — PUSH HALTED, fail-closed on gh)
+
+Context: the authorized public-publish flow (GPL-3.0; publish devlog; email scrubbed from history;
+ShaanSohi/BugginBaby public). The content-safety gates passed, but the push was fail-closed-blocked because
+`gh` is not installed (can't verify auth as ShaanSohi; its login is interactive). The repo is publish-ready;
+the push awaits `gh`. Bright line untouched; no field dispatch; nothing pushed.
+
+| ID | Sev | Area | Finding / item | Disposition |
+|---|---|---|---|---|
+| **P1** | — (publish) | GitHub publish | License GPL-3.0 (canonical, fetched via curl); devlog/ reorg (publish-all, foldered); identifier scrub (0 remain); **email history rewritten** (git-filter-repo mailmap -> noreply, name kept, trailers preserved, all SHAs changed; bar byte-identical). Gate (a)-(d) PASS. | **Gate (e) gh-auth FAILED (gh absent) -> HALTED, did NOT push. Finish: install gh, `gh auth login` as ShaanSohi, `gh repo create ShaanSohi/BugginBaby --public --source=. --push` (main only).** |
+| **P2** | — (eval) | independent evaluation | `tools/goldset_eval.py` scores confirmed findings vs the Juice Shop v20.3.0 catalog (no self-adjudication). **Precision 0.143 (1 TP, 6 FP incl. the P2 collisions, honest), recall 0.25.** docs/EVALUATION.md on `catalog-goldset`. | **HELD on catalog-goldset (c6fbb28). Corroborates F1 (confirm-bar FP class) with independent ground truth.** |
+
+New HEADs after the history rewrite (all SHAs changed): main 07ccd0d · app-lab-mode 35082c7 ·
+field-safety-design 38c628b · readme-gen cb11925 · fh8-evidence-2026-12-22 01999d1 · catalog-goldset c6fbb28.
+All HELD except main; nothing pushed. Author identity = the noreply; Co-Authored-By trailers preserved.

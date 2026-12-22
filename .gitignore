@@ -6,3 +6,21 @@ __pycache__/
 data/
 .superpowers/
 .claude/settings.local.json
+
+# build / packaging / cache artifacts
+dist/
+build/
+*.egg-info/
+.mypy_cache/
+*.db
+
+# raw tool output (the curated architecture artifact is committed under docs/ARCHITECTURE/)
+graphify-out/
+
+# local scratch / demos (not part of the shipped tool)
+.review-demo/
+talk/
+.agents/
+desktop.ini
+skills-lock.json
+*.orig

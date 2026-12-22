@@ -1,0 +1,15 @@
+LICENSE — TO BE CHOSEN BY THE PROJECT OWNER (Gurshaan Sohi)
+
+This project does not yet have a license. Until one is chosen and this file is replaced with its full text,
+all rights are reserved by the author; no license is granted by the presence of this placeholder.
+
+TODO (Gurshaan): choose a license and replace this file with its full text. Common options for a tool like
+this:
+
+  - Apache-2.0  — permissive, with an explicit patent grant (common for security tooling).
+  - MIT         — permissive and minimal.
+  - GPL-3.0     — strong copyleft (derivatives must stay open).
+
+Pick one deliberately; this placeholder intentionally does NOT choose for you. Note that until a license is
+present, others have no legal right to use, copy, modify, or distribute this code even though the repository
+may be public.

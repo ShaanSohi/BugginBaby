@@ -1,10 +1,36 @@
 # BugginBaby
 
-A multi-agent pentest **learning** tool: watch local-model agents reason about
-security against a lab you own. Spec: [`DESIGN.md`](DESIGN.md) · rationale:
-[`CHAT_REFERENCE.md`](CHAT_REFERENCE.md).
+> ⚠️ **Responsible use — read first.** BugginBaby is a **research / learning** tool for **authorized**
+> security testing only. It runs **lab-only by default**, against a sealed local network you own (an OWASP
+> Juice Shop you spin up). Only test systems you **own** or have **explicit written permission** to test.
+> See [`RESPONSIBLE_USE.md`](RESPONSIBLE_USE.md).
 
-**Status:** Milestone 2. One ideator recons Juice Shop and writes a reasoned hypothesis. Nothing attacks yet.
+A multi-agent pentest **learning** tool: watch local-model agents reason about
+security against a lab you own. Spec: [`DESIGN.md`](DESIGN.md) · design rationale:
+[`CHAT_REFERENCE.md`](CHAT_REFERENCE.md) · desktop app: [`docs/APP_PLAN.md`](docs/APP_PLAN.md).
+
+**Status:** the governed pipeline — a recon swarm → the Conference → an attack pair with a three-valued,
+evidence-grounded confirm bar — runs against the lab. A lab-mode desktop app and the M8 field-safety on-ramp
+are in progress on held branches; known open frontiers (e.g. the confirm bar's surface-scoped grounding) are
+tracked in [`docs/AUDIT_BACKLOG.md`](docs/AUDIT_BACKLOG.md). See [Status & roadmap](#status--roadmap).
+
+## Safety model (the short version)
+
+BugginBaby is built so it **cannot** reach anything but a target you have sealed into a lab:
+
+- **Sealed containment, lab-only by default.** Lab apps run on an `internal: true` Docker network with no
+  route out; traffic reaches a target only through a loopback gateway. (Details: [The lab](#the-lab).)
+- **Default-deny governor.** A target is touched only if every containment check passes; anything else, or any
+  error, is REFUSE. (Details: [The governor](#the-governor).)
+- **One network chokepoint.** All target traffic goes through `LabClient`, re-governed on every call; a
+  structural test fails the build if any module but `labclient.py` imports networking code. (Details:
+  [LabClient](#labclient-the-single-network-chokepoint).)
+- **A protected "bright line."** The containment + confirm-bar code (`governor.py`, `labclient.py`, and the
+  verdict / confirm-bar functions) is change-controlled — edits require human review, never an autonomous
+  change. Contributors must respect it: see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- **Field mode is gated.** Testing a real, non-lab target is a future milestone (M8), gated behind explicit
+  two-source authorization and a safety on-ramp. **No dispatch path to a non-lab target exists today.**
+  (Design: [`docs/FIELD_SAFETY_DESIGN.md`](docs/FIELD_SAFETY_DESIGN.md).)
 
 ## Setup (any machine)
 
@@ -97,3 +123,27 @@ pytest -m llm -s                # real-model end-to-end (lab + Ollama; minutes)
 
 - `.env`: subnet, network name, ports, Ollama host. Docker Compose reads it too.
 - `config/models.yaml`: which model each agent role uses. This is the only place model names live.
+
+## Desktop app
+
+A cross-platform, browser-launch **lab-mode app** folds the three operator surfaces — **Launch** a run,
+**Live-watch** it (with a first-class off-lab containment guard), and **Review** finished runs — into one
+offline, loopback-only application. The UI stays read-only on the store and imports no LabClient/governor;
+launching only spawns the existing governed pipeline as a subprocess. Spec + architecture:
+[`docs/APP_PLAN.md`](docs/APP_PLAN.md). (In progress on a held branch; not yet on `main`.)
+
+## Status & roadmap
+
+- **Done / on `main`:** the sealed lab + containment (governor, LabClient), the recon swarm, the Conference
+  (deliberative panel), the attack-pair harness, and the **three-valued, evidence-grounded confirm bar**;
+  a read-only Review UI; an offline instruments layer.
+- **In progress (held branches, under review):** the lab-mode desktop app; the confirm-bar's **surface-scoped
+  grounding** fix for a known false-positive class (evidence in [`docs/AUDIT_BACKLOG.md`](docs/AUDIT_BACKLOG.md));
+  the M8 field-safety **ROE-as-code** on-ramp (design: [`docs/FIELD_SAFETY_DESIGN.md`](docs/FIELD_SAFETY_DESIGN.md)).
+- **Later:** M8 field mode (gated), and a public open-source release.
+
+## Project docs
+
+[`RESPONSIBLE_USE.md`](RESPONSIBLE_USE.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) ·
+[`SECURITY.md`](SECURITY.md) · [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) · [`DESIGN.md`](DESIGN.md) ·
+[`docs/`](docs/) · `LICENSE` (to be chosen).

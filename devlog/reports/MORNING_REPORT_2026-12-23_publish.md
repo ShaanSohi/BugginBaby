@@ -14,7 +14,7 @@
 |---|---|
 | (a) full suite green on `main` | ✅ 764 passed, 3 xfailed |
 | (b) history emails = only the noreply; 0 old personal email | ✅ only `105814499+ShaanSohi@users.noreply.github.com`; 0 occurrences |
-| (c) 0 `<user>` / `<host>` / home paths in the tree | ✅ 0 |
+| (c) 0 local username / device name / home paths in the tree | ✅ 0 |
 | (d) secrets clean + .gitignore coverage | ✅ only `.env.example` tracked; 0 key/token hits; ignores data/`*.db`/venvs/`__pycache__`/graphify-out/dist/build |
 | (e) `gh auth status` as ShaanSohi | ❌ **gh not installed — cannot verify → DO NOT PUSH** |
 
@@ -34,7 +34,7 @@
   IDs, shas, lab IPs.
 
 ## Phase 4 — email history rewrite (DONE + verified locally)
-- Ran `git-filter-repo` (mailmap: `105814499+ShaanSohi@users.noreply.github.com` → the noreply, **name kept**). A safety bundle of
+- Ran `git-filter-repo` (mailmap: the old personal email → the noreply, **name kept**). A safety bundle of
   all pre-rewrite refs is in the session scratch dir; the old refs are also in git-filter-repo's backup.
 - **Verified:** every author/committer email in all history is now the noreply; **0** occurrences of the old
   personal email anywhere; the `Co-Authored-By: Claude Opus 4.8` trailers are preserved (201 commits); the

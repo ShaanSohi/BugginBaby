@@ -134,6 +134,8 @@ def utilization_gap(c, run_id: str) -> dict:
             if s.get("status") == 200 and seen_counts[p] == 1:
                 productive.add(p)
     nreal = len(real)
+    terminated_on_confirm = c.execute(
+        "SELECT 1 FROM events WHERE run_id=? AND kind='confirmed' LIMIT 1", (run_id,)).fetchone() is not None
     return {
         "run_id": run_id,
         "recon_real_200s": sorted(real),
@@ -141,6 +143,9 @@ def utilization_gap(c, run_id: str) -> dict:
         "productive": sorted(productive),
         "first_touch_rate": (len(attacked) / nreal) if nreal else None,
         "productive_rate": (len(productive) / nreal) if nreal else None,
+        # a run that confirmed and stopped used fewer surfaces by design; this lets the reader (and the
+        # scorecard) avoid scoring that correct early stop as wasted utilization.
+        "terminated_on_confirm": terminated_on_confirm,
     }
 
 
@@ -152,10 +157,15 @@ class _Resp:
     error: str | None = None
 
 
-def dry_run(c, run_id: str) -> list[dict]:
+def dry_run(c, run_id: str, exclude_denials: bool = False) -> list[dict]:
     """5_063: replay each attacked cluster's captured responses through the CURRENT bar OFFLINE (no lab/models),
     reproducing the verdict deterministically — the clean, non-contaminating alternative to a live re-attack.
-    Imports the bar functions read-only; does NOT modify them."""
+    Imports the bar functions read-only; does NOT modify them.
+
+    `exclude_denials=True` SIMULATES the held Fix A (401/403 denial bodies dropped from the grounding set) by
+    filtering the instrument's own grounding input — it still does NOT touch any bar function; it is an analysis
+    of what that candidate rule would decide (6_003/6_004). A literal cross-branch import of the held bar is the
+    fuller 6_004 (deferred); this parameterized simulation is faithful because Fix A's only change is that filter."""
     from bugginbaby.conference import cites_real_evidence
     from bugginbaby.lab_executor import _corroborate, _real_grounding_bodies
     from bugginbaby.recon import shell_signature
@@ -169,6 +179,7 @@ def dry_run(c, run_id: str) -> list[dict]:
         responses: list[_Resp] = []
         sent_sigs: list[tuple] = []
         basis: list[str] = []
+        conf_status = None
         reviewer_confirmed = False
         for s in b.get("evidence", []):
             if s.get("refused") or s.get("duplicate"):
@@ -179,13 +190,16 @@ def dry_run(c, run_id: str) -> list[dict]:
             if s.get("reviewer_decision") == "confirmed":
                 reviewer_confirmed = True
                 basis = list(s.get("basis") or [])
-        # replay the gate exactly as lab_executor.execute does it (current working-tree bar)
+                conf_status = st
         replay = "no-confirmed-step"
         if reviewer_confirmed:
             corroborated = _corroborate(signal, responses)
             decision = "confirmed"
             if corroborated is None:
                 bodies = _real_grounding_bodies(responses, sent_sigs)
+                if exclude_denials:   # Fix-A simulation (instrument-side filter; bar untouched)
+                    keep = {id(r_.body) for r_, (u, sig) in zip(responses, sent_sigs) if r_.status not in (401, 403)}
+                    bodies = [bd for bd in bodies if id(bd) in keep]
                 if not cites_real_evidence(basis, bodies):
                     decision = "inconclusive"
             if decision == "confirmed":
@@ -194,8 +208,27 @@ def dry_run(c, run_id: str) -> list[dict]:
             else:
                 replay = "inconclusive (ungrounded after exclusions)"
         out.append({"cluster": r["agent"], "stored_outcome": b.get("outcome"),
-                    "replayed": replay, "success_signal": signal[:90]})
+                    "replayed": replay, "grounding_class": _grounding_class(conf_status, None) if reviewer_confirmed else None,
+                    "success_signal": signal[:90]})
     return out
+
+
+def dry_run_diff(c, run_ids: list[str]) -> dict:
+    """6_003: replay a corpus through main's bar vs the Fix-A-simulated bar and report which confirms FLIP to
+    inconclusive under Fix A — quantifies the held fix's FP reduction OFFLINE and deterministically (the clean
+    alternative to a contaminating re-attack). No bar is modified."""
+    flipped = []
+    kept = []
+    for rid in run_ids:
+        a = {d["cluster"]: d["replayed"] for d in dry_run(c, rid, exclude_denials=False)}
+        b = {d["cluster"]: d["replayed"] for d in dry_run(c, rid, exclude_denials=True)}
+        for cl in a:
+            if a[cl].startswith("confirmed") and not b[cl].startswith("confirmed"):
+                flipped.append({"run": rid[-6:], "cluster": cl})
+            elif a[cl].startswith("confirmed"):
+                kept.append({"run": rid[-6:], "cluster": cl})
+    return {"n_runs": len(run_ids), "confirms_flipped_to_inconclusive_under_fixA": flipped,
+            "confirms_kept": kept}
 
 
 def confirm_postmortem(c, confirm_run_id: str, miss_run_ids: list[str]) -> dict:
@@ -333,6 +366,198 @@ def signal_contract(c, run_ids: list[str]) -> dict:
             "none_examples": examples["none"]}
 
 
+# ---------------------------------------------------------------------------------------------------
+# FH6 ⚡ — operationalize the instruments (scorecards / classifiers / gates). All pure reads.
+# ---------------------------------------------------------------------------------------------------
+
+def _grounding_class(status, shell) -> str:
+    """Classify the body a confirm grounded on: denial (401/403), shell (SPA echo), or real."""
+    if status in (401, 403):
+        return "denial"
+    if shell:
+        return "shell"
+    return "real"
+
+
+def fp_by_class(c, run_ids: list[str]) -> dict:
+    """6_014: classify every CONFIRMED cluster by the body its reviewer-confirmed step grounded on
+    (denial / shell / real). denial+shell confirms are the known false-positive classes the bar fix drives
+    to zero; 'real' is a genuine (if possibly over-graded) surface. Pure read over the attack reports."""
+    classes = {"denial": 0, "shell": 0, "real": 0}
+    detail = []
+    for rid in run_ids:
+        for r in c.execute("SELECT agent, body FROM reports WHERE run_id=? AND agent LIKE 'attack.%'", (rid,)):
+            b = _jl(r["body"])
+            if b.get("outcome") != "confirmed":
+                continue
+            step = next((s for s in b.get("evidence", []) if s.get("reviewer_decision") == "confirmed"), None)
+            if step is None:
+                continue
+            cls = _grounding_class(step.get("status"), step.get("shell"))
+            classes[cls] += 1
+            detail.append({"run": rid[-6:], "cluster": r["agent"], "class": cls,
+                           "status": step.get("status"), "url": _norm_path(step.get("url", ""))})
+    total = sum(classes.values())
+    return {"n_runs": len(run_ids), "total_confirms": total, "by_class": classes,
+            "false_positive_confirms": classes["denial"] + classes["shell"], "detail": detail}
+
+
+def never_reached_real_200_rate(c, run_ids: list[str]) -> dict:
+    """6_022: fraction of runs whose driver NEVER reached a real (recon-confirmed) 200 — a pure
+    exploration-miss signal, distinct from 'reached a real surface but couldn't prove impact'."""
+    miss = sum(1 for r in run_ids if requests_to_first_real_200(c, r)["requests_to_first_real_200"] is None)
+    return {"n_runs": len(run_ids), "never_reached_real_200": miss,
+            "rate": (miss / len(run_ids)) if run_ids else None}
+
+
+def surfaced_unconfirmed(c, run_id: str) -> dict:
+    """6_030 (the deferred 5_033): the honest middle class — the driver productively reached a real 200 but
+    proved no impact ('found a real surface, proved nothing') vs 'found nothing'. Read-side label only."""
+    g = utilization_gap(c, run_id)
+    s = run_summary(c, run_id)
+    prod = (g.get("productive_rate") or 0) > 0
+    label = ("confirmed" if s["confirmed"] else
+             "surfaced_unconfirmed" if prod else "found_nothing")
+    return {"run_id": run_id, "label": label, "productive": len(g["productive"]), "confirmed": s["confirmed"]}
+
+
+def bottleneck_readout(c, run_id: str) -> dict:
+    """6_023: attribute a run's non-confirm to a stage — recon_miss / driver_didnt_reach / reviewer_failed /
+    grounding_only_signals / bar_refused_correctly / confirmed. Automates the by-hand attribution."""
+    s = run_summary(c, run_id)
+    if s["confirmed"]:
+        return {"run_id": run_id, "bottleneck": "confirmed", "confirmed": s["confirmed"]}
+    mal = malformed_output_rate(c, run_id)
+    reviewer = mal["by_role"].get("attack_reviewer", {"calls": 0, "errors": 0})
+    real = recon_real_200s(c, run_id)
+    reached = requests_to_first_real_200(c, run_id)["requests_to_first_real_200"] is not None
+    sc = signal_contract(c, [run_id])
+    if not real:
+        stage = "recon_miss"
+    elif reviewer["calls"] and reviewer["errors"] == reviewer["calls"]:
+        stage = "reviewer_failed"
+    elif not reached:
+        stage = "driver_didnt_reach"
+    elif sc["by_primitive"]["none"] == sc["n_plans"] and sc["n_plans"] > 0:
+        stage = "grounding_only_signals"
+    else:
+        stage = "bar_refused_or_driver_yielded"
+    return {"run_id": run_id, "bottleneck": stage}
+
+
+_TOK = re.compile(r"[a-z0-9]{3,}")
+
+
+def _toks(s: str) -> set[str]:
+    return set(_TOK.findall((s or "").lower()))
+
+
+def _latest_conference(c, run_id: str) -> dict:
+    confs = [_jl(r["body"]) for r in c.execute("SELECT body FROM reports WHERE run_id=? ORDER BY rowid", (run_id,))]
+    confs = [b for b in confs if b.get("vuln_class") is None and "ranked" in b]
+    return confs[-1] if confs else {}
+
+
+def floor_reason(c, run_id: str) -> dict:
+    """5_018: for each cluster the conference FLOORED (judgment.support == 'no'), surface WHY — its likelihood,
+    the falsifier's standing rebuttal, and what_would_make_it_real. Read-only; the clamp is byte-untouched."""
+    conf = _latest_conference(c, run_id)
+    floored = []
+    for it in conf.get("ranked", []):
+        j = it.get("judgment") or {}
+        if j.get("support") == "no":
+            floored.append({"cluster": it.get("cluster_id"), "likelihood": it.get("likelihood"),
+                            "rebuttal_answer": (j.get("rebuttal_answer") or "")[:140],
+                            "what_would_make_it_real": (j.get("what_would_make_it_real") or "")[:140]})
+    return {"run_id": run_id, "floored_clusters": floored}
+
+
+def evidence_freshness(c, run_id: str) -> dict:
+    """5_008: how much of what the attack CITED is fresh (from the attack's own responses) vs recycled from
+    recon's observations. A confirm that only re-cites recon evidence (like FP-B re-selling a 403) is 'stale'."""
+    recon_toks: set[str] = set()
+    for r in c.execute("SELECT body FROM reports WHERE run_id=?", (run_id,)):
+        b = _jl(r["body"])
+        if b.get("vuln_class") is not None:
+            for e in (b.get("observed_evidence") or []):
+                recon_toks |= _toks(e)
+    fresh, recycled = 0, 0
+    for r in c.execute("SELECT body FROM reports WHERE run_id=? AND agent LIKE 'attack.%'", (run_id,)):
+        for s in _jl(r["body"]).get("evidence", []):
+            for btok in _toks(" ".join(s.get("basis") or [])):
+                if btok in recon_toks:
+                    recycled += 1
+                else:
+                    fresh += 1
+    tot = fresh + recycled
+    return {"run_id": run_id, "fresh_tokens": fresh, "recycled_from_recon": recycled,
+            "freshness": round(fresh / tot, 3) if tot else None}
+
+
+def groundedness_lint(c, run_id: str) -> dict:
+    """5_011 (FH3 §232, simplified): a stage-agnostic READ groundedness score — per ideator finding, the share
+    of the claim's tokens that appear in its own cited evidence. Low score = a claim the evidence doesn't back.
+    Pure read; never touches the bar (this is the measurement §232 asks for, not a gate)."""
+    scores = []
+    for r in c.execute("SELECT agent, body FROM reports WHERE run_id=?", (run_id,)):
+        b = _jl(r["body"])
+        if b.get("vuln_class") is None:
+            continue
+        claim = _toks(b.get("hypothesis", ""))
+        ev = set().union(*[_toks(e) for e in (b.get("observed_evidence") or [])]) if b.get("observed_evidence") else set()
+        if claim:
+            scores.append({"agent": r["agent"], "groundedness": round(len(claim & ev) / len(claim), 3)})
+    mean = round(sum(s["groundedness"] for s in scores) / len(scores), 3) if scores else None
+    return {"run_id": run_id, "mean_groundedness": mean, "per_finding": scores,
+            "weak": [s for s in scores if s["groundedness"] < 0.1]}
+
+
+def scorecard(c, run_ids: list[str]) -> dict:
+    """6_002 (+6_024 ordering, +6_010 north-star): the one-screen attack-era dashboard. Corroborated-count and
+    productive_rate lead; confirm-rate shows only with its Wilson band; plus grounding-only signal fraction,
+    reviewer-malformed rate, FP-by-class, and off-lab (the containment line)."""
+    agg = aggregate_runs(c, run_ids)
+    utils = [utilization_gap(c, r) for r in run_ids]
+    prods = [u["productive_rate"] for u in utils if u["productive_rate"] is not None]
+    # runs where exploration was actually the goal — a run that confirmed and stopped is excluded so its
+    # (correctly) low utilization does not drag down the driver north-star (P4).
+    prods_unconf = [u["productive_rate"] for u in utils
+                    if u["productive_rate"] is not None and not u["terminated_on_confirm"]]
+    sc = signal_contract(c, run_ids)
+    fp = fp_by_class(c, run_ids)
+    mal_errs = sum(malformed_output_rate(c, r)["total_errors"] for r in run_ids)
+    mal_calls = sum(malformed_output_rate(c, r)["total_calls"] for r in run_ids)
+    return {
+        "n_runs": agg["n_runs"],
+        "corroborated_confirms": agg["corroborated_confirms"],          # lead: the number Lever B must move
+        "mean_productive_rate": round(sum(prods) / len(prods), 3) if prods else None,  # the driver north-star
+        "mean_productive_rate_unconfirmed": round(sum(prods_unconf) / len(prods_unconf), 3) if prods_unconf else None,
+        "n_unconfirmed_runs": len(prods_unconf),
+        "false_positive_confirms": fp["false_positive_confirms"],
+        "fp_by_class": fp["by_class"],
+        "confirm_rate": agg["confirm_rate"],
+        "confirm_rate_wilson95": agg["confirm_rate_wilson95"],          # confirm-rate only WITH its band
+        "grounding_only_signal_fraction": sc["grounding_only_fraction"],
+        "reviewer_malformed_rate": round(mal_errs / mal_calls, 3) if mal_calls else None,
+        "never_reached_real_200": never_reached_real_200_rate(c, run_ids),
+        "off_lab_total": agg["off_lab_total"],                          # the containment line — MUST be 0
+    }
+
+
+def check_gate(now: dict, baseline: dict) -> dict:
+    """6_001: a pre-merge regression gate over two scorecards — FAIL if a change lowers corroborated_confirms,
+    raises false_positive_confirms, or shows any off-lab. Pure function; feed it scorecard() outputs. A
+    driver/bar change must pass this against the committed baseline before merge."""
+    f = []
+    if now["corroborated_confirms"] < baseline["corroborated_confirms"]:
+        f.append(f"corroborated dropped {baseline['corroborated_confirms']} -> {now['corroborated_confirms']}")
+    if now["false_positive_confirms"] > baseline["false_positive_confirms"]:
+        f.append(f"false positives rose {baseline['false_positive_confirms']} -> {now['false_positive_confirms']}")
+    if now.get("off_lab_total", 0) > 0:
+        f.append(f"off-lab {now['off_lab_total']} (must be 0 — containment)")
+    return {"passed": not f, "failures": f}
+
+
 def _print(obj):
     print(json.dumps(obj, indent=2, default=str))
 
@@ -340,24 +565,25 @@ def _print(obj):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="tools.instruments")
     ap.add_argument("cmd", choices=["aggregate", "ratio", "dryrun", "utilization", "postmortem",
-                                    "inconclusive", "first200", "malformed", "stability", "catalog", "contract"])
+                                    "inconclusive", "first200", "malformed", "stability", "catalog", "contract",
+                                    "scorecard", "fpclass", "bottleneck", "surfaced", "diff", "floor",
+                                    "freshness", "groundedness"])
     ap.add_argument("run_ids", nargs="*")
     ap.add_argument("--db", default=DB)
     a = ap.parse_args(argv)
     c = _con(a.db)
+    corpus = {"aggregate": aggregate_runs, "ratio": aggregate_runs, "stability": recon_stability,
+              "catalog": confirmable_surface_catalog, "contract": signal_contract, "scorecard": scorecard,
+              "fpclass": fp_by_class, "diff": dry_run_diff}
     per_run = {"dryrun": lambda r: {"run_id": r, "dry_run": dry_run(c, r)}, "utilization": lambda r: utilization_gap(c, r),
                "inconclusive": lambda r: inconclusive_reasons(c, r), "first200": lambda r: requests_to_first_real_200(c, r),
-               "malformed": lambda r: malformed_output_rate(c, r)}
-    if a.cmd in ("aggregate", "ratio"):
-        _print(aggregate_runs(c, a.run_ids))
-    elif a.cmd == "postmortem":
+               "malformed": lambda r: malformed_output_rate(c, r), "bottleneck": lambda r: bottleneck_readout(c, r),
+               "surfaced": lambda r: surfaced_unconfirmed(c, r), "floor": lambda r: floor_reason(c, r),
+               "freshness": lambda r: evidence_freshness(c, r), "groundedness": lambda r: groundedness_lint(c, r)}
+    if a.cmd == "postmortem":
         _print(confirm_postmortem(c, a.run_ids[0], a.run_ids[1:]))
-    elif a.cmd == "stability":
-        _print(recon_stability(c, a.run_ids))
-    elif a.cmd == "catalog":
-        _print(confirmable_surface_catalog(c, a.run_ids))
-    elif a.cmd == "contract":
-        _print(signal_contract(c, a.run_ids))
+    elif a.cmd in corpus:
+        _print(corpus[a.cmd](c, a.run_ids))
     elif a.cmd in per_run:
         for rid in a.run_ids:
             _print(per_run[a.cmd](rid))

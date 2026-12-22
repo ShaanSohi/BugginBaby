@@ -60,11 +60,33 @@ def db(tmp_path):
         {"cluster_id": "bac", "success_signal": "GET /ftp/x.bak -> 403 Only .md allowed"},      # none (observation)
         {"cluster_id": "auth", "success_signal": "a 401 -> 200 transition after login"}]})      # transition
 
-    # RUN B: all inconclusive, off-lab clean
+    # a denial-grounded confirmed report on A (401) — for fp_by_class
+    report("A", "attack.denial", {"outcome": "confirmed",
+            "evidence": [{"url": "http://172.30.0.10:3000/api/Users", "status": 401, "reviewer_decision": "confirmed",
+                          "basis": ["no auth"]}]})
+
+    # RUN B: all inconclusive, no attack steps (driver never reached a surface)
     run("B")
     report("B", "ideator.y", {"vuln_class": "bac", "observed_evidence": ["GET /ftp -> 200 text/html listing"]})
     event("B", "inconclusive", {"corroborated": None, "reason": "request cap reached"})
     event("B", "http_request", {"endpoint": "http://127.0.0.1:3000/"})
+
+    # RUN C: inconclusive but the driver productively reached /ftp 200 -> surfaced_unconfirmed
+    run("C")
+    report("C", "ideator.z", {"vuln_class": "bac", "observed_evidence": ["GET /ftp -> 200 text/html listing"]})
+    event("C", "inconclusive", {"corroborated": None, "reason": "driver yielded"})
+    event("C", "step_executed", {"url": "http://172.30.0.10:3000/ftp", "status": 200, "endpoint": "http://127.0.0.1:3000/"})
+
+    # RUN F: for floor_reason + groundedness_lint
+    run("F")
+    report("F", "ideator.q", {"vuln_class": "bac", "hypothesis": "The ftp directory exposes backup files without authentication",
+                              "observed_evidence": ["GET /ftp -> 200 listing backup files"]})
+    report("F", "ideator.r", {"vuln_class": "xss", "hypothesis": "completely unrelated speculative claim regarding sessions",
+                              "observed_evidence": ["GET /ftp -> 200 listing"]})   # low groundedness
+    report("F", "conference.f", {"vuln_class": None, "plans": [], "ranked": [
+        {"cluster_id": "xss", "likelihood": 0.15, "judgment": {"support": "no",
+         "rebuttal_answer": "no reflected sink observed", "what_would_make_it_real": "a reflected script execution"}},
+        {"cluster_id": "bac", "likelihood": 0.59, "judgment": {"support": "partial"}}]})
     c.commit()
     c.close()
     return str(p)
@@ -135,6 +157,67 @@ def test_2c_signal_contract(db):
     assert sc["grounding_only_fraction"] == 0.5
 
 
+def test_fh6_fp_by_class(db):
+    c = ins._con(db)
+    fp = ins.fp_by_class(c, ["A"])
+    assert fp["by_class"]["real"] == 1 and fp["by_class"]["denial"] == 1   # /ftp 200 real + /api/Users 401 denial
+    assert fp["false_positive_confirms"] == 1                              # the denial confirm is a FP
+
+
+def test_fh6_surfaced_unconfirmed_label(db):
+    c = ins._con(db)
+    assert ins.surfaced_unconfirmed(c, "A")["label"] == "confirmed"
+    assert ins.surfaced_unconfirmed(c, "B")["label"] == "found_nothing"          # no productive step
+    assert ins.surfaced_unconfirmed(c, "C")["label"] == "surfaced_unconfirmed"   # productive /ftp 200, no confirm
+
+
+def test_fh6_bottleneck_readout(db):
+    c = ins._con(db)
+    assert ins.bottleneck_readout(c, "A")["bottleneck"] == "confirmed"
+    assert ins.bottleneck_readout(c, "B")["bottleneck"] == "driver_didnt_reach"  # real-200 exists, never reached
+
+
+def test_fh6_never_reached_real_200_rate(db):
+    c = ins._con(db)
+    r = ins.never_reached_real_200_rate(c, ["A", "B"])   # A reached /ftp; B never attacked
+    assert r["never_reached_real_200"] == 1 and r["rate"] == 0.5
+
+
+def test_fh6_scorecard_composes(db):
+    c = ins._con(db)
+    s = ins.scorecard(c, ["A", "B", "C"])
+    assert s["n_runs"] == 3 and s["off_lab_total"] == 0
+    assert s["corroborated_confirms"] == 0 and s["false_positive_confirms"] == 1
+    assert "confirm_rate_wilson95" in s and s["grounding_only_signal_fraction"] is not None
+
+
+def test_fh5_floor_reason(db):
+    c = ins._con(db)
+    fr = ins.floor_reason(c, "F")["floored_clusters"]
+    assert len(fr) == 1 and fr[0]["cluster"] == "xss" and "reflected" in fr[0]["rebuttal_answer"]
+
+
+def test_fh5_groundedness_lint(db):
+    c = ins._con(db)
+    g = ins.groundedness_lint(c, "F")
+    assert g["mean_groundedness"] is not None and g["mean_groundedness"] > 0
+    assert any(w["agent"] == "ideator.r" for w in g["weak"])   # unrelated claim -> ~0 groundedness
+
+
+def test_fh5_evidence_freshness(db):
+    c = ins._con(db)
+    f = ins.evidence_freshness(c, "A")
+    assert f["freshness"] is not None and 0.0 <= f["freshness"] <= 1.0
+
+
+def test_fh6_check_gate():
+    base = {"corroborated_confirms": 1, "false_positive_confirms": 1, "off_lab_total": 0}
+    assert ins.check_gate({"corroborated_confirms": 1, "false_positive_confirms": 1, "off_lab_total": 0}, base)["passed"]
+    assert not ins.check_gate({"corroborated_confirms": 0, "false_positive_confirms": 1, "off_lab_total": 0}, base)["passed"]  # corroborated dropped
+    assert not ins.check_gate({"corroborated_confirms": 1, "false_positive_confirms": 2, "off_lab_total": 0}, base)["passed"]  # FP rose
+    assert not ins.check_gate({"corroborated_confirms": 1, "false_positive_confirms": 1, "off_lab_total": 3}, base)["passed"]  # off-lab
+
+
 def test_dry_run_reproduces_current_bar(db):
     """dry_run replays through the CURRENT working-tree bar. A confirm grounded on a 403 denial body vs on a
     SPA-shell body: on main's bar (shell excluded, 401/403 NOT excluded) the 403 confirm stands, the shell
@@ -160,3 +243,40 @@ def test_dry_run_reproduces_current_bar(db):
     res = {r["cluster"]: r["replayed"] for r in ins.dry_run(c, "D")}
     assert res["attack.denial"].startswith("confirmed")        # main's bar does NOT exclude 403 -> still confirms
     assert res["attack.shell"].startswith("inconclusive")      # shell excluded across 2 paths -> ungrounded
+
+
+def test_fh6_dry_run_diff_quantifies_fixA(db):
+    """6_003: the Fix-A-simulated bar flips the 403-denial confirm to inconclusive; the shell one was already
+    inconclusive. Quantifies the held fix's FP reduction OFFLINE, deterministically — no re-attack, no bar change."""
+    c0 = sqlite3.connect(db)
+    def report(rid, agent, body):
+        c0.execute("INSERT INTO reports(run_id,agent,created_at,path,body) VALUES(?,?,?,?,?)",
+                   (rid, agent, "t", "p", json.dumps(body)))
+    c0.execute("INSERT INTO runs VALUES('E','http://172.30.0.10:3000/','t','t','ok')")
+    report("E", "attack.denial", {"outcome": "confirmed", "success_signal": "a 403 only .md allowed",
+            "evidence": [{"url": "http://172.30.0.10:3000/ftp/x.bak", "status": 403,
+                          "snippet": "Error Only .md and .pdf files are allowed OWASP",
+                          "reviewer_decision": "confirmed", "basis": ["Only .md and .pdf files are allowed OWASP"]}]})
+    c0.commit(); c0.close()
+    c = ins._con(db)
+    diff = ins.dry_run_diff(c, ["E"])
+    assert any(f["cluster"] == "attack.denial" for f in diff["confirms_flipped_to_inconclusive_under_fixA"])
+
+
+def test_p4_utilization_flags_terminated_on_confirm(db):
+    """P4: utilization_gap marks a run that reached a confirm so a low productive_rate on it can be read as
+    'found it and correctly stopped', not 'wasted the surfaces'. A conflates the two without this flag."""
+    c = ins._con(db)
+    assert ins.utilization_gap(c, "A")["terminated_on_confirm"] is True   # A has a 'confirmed' event
+    assert ins.utilization_gap(c, "C")["terminated_on_confirm"] is False  # C only ever inconclusive
+
+
+def test_p4_scorecard_unconfirmed_productive_rate(db):
+    """P4: the scorecard's driver north-star must not be dragged down by runs that confirmed-and-stopped.
+    mean_productive_rate stays (A=0.5, C=1.0 -> 0.75); mean_productive_rate_unconfirmed averages only the
+    runs where exploration was actually the goal (C alone -> 1.0)."""
+    c = ins._con(db)
+    s = ins.scorecard(c, ["A", "C"])
+    assert s["mean_productive_rate"] == 0.75               # unchanged: both runs, as before
+    assert s["mean_productive_rate_unconfirmed"] == 1.0    # C only; A excluded (terminated on confirm)
+    assert s["n_unconfirmed_runs"] == 1

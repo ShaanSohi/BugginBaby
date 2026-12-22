@@ -114,3 +114,33 @@ Measured by the new `tools/instruments.py` (FH5 ⚡ 2A) on a fresh 4-run contain
 | **N1** | INFO | metric methodology | confirm-rate at N=4 is noise (Wilson 0.05–0.70) AND counts false positives as "confirms" — misleading as a headline. Use corroborated-count + productive_rate. | note (FH6 6_024) |
 
 All measured read-only; no pipeline/bar change made. Instruments: `tools/instruments.py` (held on `immediate-ideas-2026-12-19`).
+
+---
+
+## 2026-12-20/21 (night run — lever validated; bright-line 🔜 design notes, REPORT-ONLY)
+
+Two 4-run contained harnesses on `driver-lever-2026-12-20` (off-lab 0 on all 8 runs). Full numbers in
+`MORNING_REPORT_2026-12-20.md`. The confirm bar was byte-unchanged tonight by instruction.
+
+### Empirical (updates the baseline above)
+| ID | Finding | Disposition |
+|---|---|---|
+| **L1** | **The driver lever (6_006–6_010) is a repeatable win.** productive_rate moved 0.0–0.27 (baseline) → mean 0.326 (P3) → **0.417 (P5)**; *every* P5 run cleared the old 0.27 ceiling (0.33–0.56). Confirms M1: the bottleneck was the driver's *use* of recon, and steering fixes it. | **Lever built + held on `driver-lever`. Merge is Gurshaan's call (it edits `lab_executor` steering only — bar untouched).** |
+| **L2** | **M3 hardened: `grounding_only_fraction` reached 1.0 in P5** (0.917 in P3). The planner emits *only* grounding-class signals, so the code-check can never corroborate (corroborated 0/4 in both sets). This, not the driver, is now the ceiling on confirm *quality*. | **Report-only — the planner/corroboration frontier below.** |
+| **L3** | **Signal↔evidence over-claim.** P3's lone confirm cited `GET /ftp/package.json.bak -> 200` but grounded on the `/ftp` directory-listing body; lexical grounding (`cites_real_evidence`) passed on "ftp"/"200" overlap. A confirm's signal can name a surface the evidence body does not actually show. | **REPORT-ONLY (touches `cites_real_evidence`) — see design note below.** |
+
+### Bright-line 🔜 design notes (DO NOT build autonomously — all touch bar/conference/governor → human-reviewed)
+| item | sketch | why held |
+|---|---|---|
+| **scoped corroboration 5_036–5_039** | let `_corroborate` accept a scoped transition/sentinel/differential keyed to the *specific* claimed surface, not any 200 | edits `_corroborate` (bar) |
+| **planner-signal 5_040–5_042** | have the planner emit falsifiable transition/sentinel/differential signals (not observation echoes) so a confirm *can* corroborate — the real fix for L2/M3 | edits `conference.py` planner |
+| **require-corroboration** | flip the gate so an uncorroborated reviewer-confirm downgrades to inconclusive by default | edits the confirm-GATE block |
+| **signal↔evidence correspondence (L3)** | require the grounded body to contain the specific resource the signal names, not just shared tokens | edits `cites_real_evidence` (bar) |
+| **/ftp corroboration half 5_048 + login-trap 5_050** | corroborate the `%2500` bypass disclosure; trap credentialed-login false grounds | edits `_corroborate` / grounding |
+| **proof-of-seal 5_019** | emit a signed containment-seal proof per run | governor/containment |
+| **mid-run containment 5_034** | re-assert the seal mid-run, not only at boot | governor config |
+| **second-lab 5_017** | a 2nd lab target to generalize beyond Juice Shop | labnet/containment config |
+
+NB tonight: driver STEERING that tries the `/ftp %2500` bypass **was** in scope and is in the lever; the verdict still
+comes from the unchanged bar, so it does not corroborate yet — correct, and exactly what L2/the scoped-corroboration
+note above would later close. No bar function was touched.

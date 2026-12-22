@@ -2508,4 +2508,50 @@ PENDING: FH4 (4_001-4_040) still un-triaged; the §82 merges + the bright-line t
 
 ---
 
+## 84. UNATTENDED RUN 2026-12-21/22 reviewed - confirm-bar merge correctly ABORTED (prepped on a branch); KEY FINDING: Fix A necessary but NOT sufficient (cross-body lexical collision)
+
+WHAT: run completed all phases. Report: MORNING_REPORT_2026-12-22.md. main = 9b8fff9 (SETUP a+b only). The confirm bar did NOT autonomously land on main. off-lab 0 on all 5 P2 runs (13/13 across sessions).
+
+SETUP: (a) committed CHAT_REFERENCE §82-§83 (79ccc53). (b) MERGED the two clean non-bar branches -> main 9b8fff9: fh6-tooling-2026-12-20 (instruments + P4) then driver-lever-2026-12-20 (the lever). (c) the confirm-bar merge (night-bugfix) merged BYTE-CLEAN and bar-verified, BUT turned the full suite red via exactly 2 fh6-tooling tooling tests that hard-coded the PRE-Fix-A bar (test_dry_run_reproduces_current_bar, test_fh6_dry_run_diff_quantifies_fixA) - Fix A working as designed. Per the explicit abort condition CC did `git merge --abort` (refused to autonomously edit integrity-core-adjacent tests while away) and RE-PREPPED the correct landing on night-bugfix-landed-2026-12-22 (c048435): main + the night-bugfix merge + AUDIT_BACKLOG keep-both + the 2 test-expectation updates; proven green (755); bar byte-verified. Excellent discipline - aborting is reversible + rule-literal; the landing branch loses no work.
+
+ASSISTANT VERIFIED on-device: main bar = PRE-Fix-A (401/403 exclusion ABSENT on main - abort worked). Landing branch bar = reviewed night-bugfix bar: _real_grounding_bodies (Fix A present) / _normalize_decision (Fix B) / _corroborate all byte-identical to night-bugfix-2026-12-18; the only lab_executor delta vs reviewed night-bugfix is driver-lever's STEERING (hunks at 109/162/196/362/377/410), ZERO bar-fn/gate lines. The 2 TEST EDITS are HONEST expectation updates, NOT test-weakening: test_dry_run_reproduces_current_bar asserts the CURRENT working-tree bar's verdict, so its expectation correctly moved from "confirmed" to "inconclusive" when Fix A changed the bar; test_fh6_dry_run_diff_quantifies_fixA was repurposed as a Fix-A-LIVENESS guard (empty flip-set now = fix is live; a Fix-A revert resurfaces the flip + fails it). Fix A's actual behavior is independently + strongly asserted by night-bugfix's OWN 5 Fix-A tests (403-only/401-only -> inconclusive, real-200 stays, 403+real via real body, 500 still grounds). immediate-ideas P1 = 0 bugginbaby/ (bright line clean). off-lab 0 even on the 2 FP runs. VERDICT: night-bugfix-landed-2026-12-22 is a VERIFIED one-click merge - lands Fix A/B/C.
+
+P1 (immediate-ideas-2026-12-22, HELD, based on the landing branch; suite 764; 0 bugginbaby/): 9 instruments test-first - 7_006 confirm-QUALITY score, 7_007 signal<->evidence lint, 7_017 scorecard spread, 7_008 cross-night ledger+trend, 7_002 per-cluster productive_rate, 7_003 denial-pivot efficacy, 7_018 clock-cut auto-section, 6_016 denial-signal lint, 6_005 signal pre-flight. New CLI: quality/sigcheck/ledger/trend/percluster/pivot/denlint/preflight.
+
+P2 KEY FINDING - Fix A is NECESSARY but NOT SUFFICIENT: full test, 5 runs on the COMPLETE state (lever + Fix A + instruments), off-lab 0. The lever's productive_rate gain HOLDS (mean 0.433, unconf 0.505; 13 lever runs/3 sessions). BUT 2 DENIAL FALSE POSITIVES survived (9c5346 /api/Complaints 401; a2805b /ftp/package.json.bak 403): the planner emitted a denial-defining success_signal, the reviewer confirmed on the denial body, _corroborate=None -> grounding gate. Fix A CORRECTLY excluded the 401/403 denial BODY - but the confirm STILL passed because the denial BASIS text lexically collided with a DIFFERENT real-200 body the driver had visited (/ftp listing, /metrics) via shared Juice-Shop boilerplate ("OWASP Juice Shop", md/pdf/charset tokens). cites_real_evidence is SURFACE-BLIND: Fix A removes the denial body but not the denial basis's ability to collide with a real body. The denial-FP class re-enters via CROSS-BODY LEXICAL COLLISION. The real fix = the BRIGHT-LINE corroboration frontier (surface-scoped grounding / signal<->evidence correspondence / scoped corroboration), untouched tonight. ADVERSE INTERACTION: the lever's sweep SUPPLIED the colliding real bodies (in a2805b the denial-pivot that reached a real 200 produced the colliding body). confirm 2/5, corroborated 0/5, confirm-quality 0.0, grounding_only 1.0.
+
+P2 self-audit of the NEW tooling (honest mixed): 7_006 confirm_quality correctly scored both FPs 0.0 (the right north-star - "2/5 confirmed" looks fine, quality 0.0 tells the truth); 6_005 preflight -> "review" (would have warned); BUT 6_016 denial-lint caught 2/3 (missed the "claims 200 but describes the denial body" variant); 7_007 sig-evidence lint did NOT flag the FPs (it checks the confirmed step's OWN url - which matches the signal - but the bar grounded against a DIFFERENT body; it must check vs the actual grounding-body set / a bar-replay). Refinements noted.
+
+SIGNIFICANCE: this run turned the corroboration frontier from "the next lever" into the PROVEN-necessary fix. A confirmed finding on this pipeline is STILL not trustworthy (2/5 confirmed, 0/5 corroborated, quality 0.0) - confirmation integrity lives at the surface-blind lexical grounding predicate, which is bright-line. P3 FH8 = 45 ideas 8_001-8_045 (NOT 33 - stale table value), grounded in the collision finding; triaged in §85.
+
+DECISIONS PENDING (Gurshaan): (1) MERGE night-bugfix-landed-2026-12-22 (verified one-click - lands Fix A/B/C; the 2 test edits are honest); (2) MERGE immediate-ideas-2026-12-22 (P1 tooling, bright-line clean); (3) the BRIGHT-LINE corroboration frontier is now EMPIRICALLY necessary (surface-scoped grounding kills the cross-body collision) - the together-session; (4) FH8 + FH4 triage (§85).
+
+STATUS: main 9b8fff9 (pre-Fix-A bar); HELD: night-bugfix-landed-2026-12-22 c048435 (Fix A/B/C verified) + immediate-ideas-2026-12-22 93c8017 (P1) + originals; off-lab 0 everywhere.
+
+
+---
+
+## 85. FH8 + FH4 reviewed + triaged (45 + 40 ideas) -> Creative Ideas/ tiers; FH4 backlog cleared
+
+WHAT: triaged BOTH outstanding firehoses (same §79/§81/§83 format). README +FH8 row, FH4 note flipped to "triaged". Archives untouched; Creative Ideas/ untracked; no code. ALL firehoses are now triaged (FH1-FH8).
+
+FH8 (45, 8_001-8_045) - grounded in the P2 cross-body-collision root cause; self-dedup'd with [BRIGHT-LINE] tags + explicit "extends N_nnn":
+- ⚡ (~25): the read-only EVIDENCE that justifies the bright-line fix (the through-line). Build-first: 8_007 collision detector (fixes 7_007 - flags a confirm grounded on a DIFFERENT surface than its signal names), 8_015 shadow-bar (replay confirms through candidate fixes REPORT-ONLY), 8_039 labeled FP/TP corpus (realizes 6_015), 8_026 promote barcheck to tools/, 8_012 gate fails on FP-by-class/quality regression, 8_011 quality-weighted confirm-rate headline. + 8_008/8_009 (fix the 7_007/6_016 lints) + diagnostics/harness/demo (8_010/8_013/8_014/8_016/8_020/8_025/8_027/8_029/8_030/8_033/8_035/8_036/8_038/8_040/8_042/8_043/8_045).
+- 🔜 [BRIGHT-LINE] (~12): the corroboration frontier, NOW EMPIRICALLY the fix - surface-scoped grounding 8_001 (THE direct fix), chrome-strip 8_002, denial-fingerprint 8_005, negative-control 8_003, entailment 8_004 (extends 7_012), provenance-emit 8_006, confirm-budget 8_032; planner 8_022-8_024 (extend 7_010/5_040-5_042); second target 8_034; second-model juror 8_028. Together-session.
+- 🔜 steering/reviewer-prompt (~8, buildable/held): 8_017/8_018/8_019/8_021/8_044 anti-collision steering, 8_031/8_041 reviewer few-shots, 8_037 egress positive-control.
+- 💭 0, 🌫️ 0 (ether-empty by construction).
+
+FH4 (40, 4_001-4_040, Nov-16 pre-corpus) - the COMPLEMENTARY half FH1-3/5-8 under-explored (attack-craft, economics, benchmarking, tool-as-software, collaboration, multi-agent pathologies, epistemics, field-safety):
+- ⚡ (~14): the Juice-Shop PUBLISHED-catalog INDEPENDENT gold set (4_012 + precision/recall 4_013 - escapes the self-adjudication circularity, the first external ground truth); multi-agent pathology AUDITS (4_026 panel groupthink, 4_027 ideator homogeneity, 4_028 falsifier bite-rate, 4_030 shared-blind-spot) - test whether the swarm's diversity/skepticism is REAL; attack-pair calibration 4_001; price-of-conservatism 4_006; tool-as-software 4_016/4_019/4_020. (4_002/4_003/4_015 overlap 5_006/5_020/6_021 - delta only.)
+- 🔜 (~22): THE M8 FIELD-MODE SAFETY ON-RAMP (Theme H 4_035-4_040: ROE-as-code merge-to-stricter, capability-absence proof, tighter field chokepoint, per-action human-gate UX, expiring authorization, disclosure workflow) - design-first/reviewed, NOW PRIORITIZED since field mode is the confirmed goal (§83); + attack-craft (4_004/4_005), economics (4_007/4_010), benchmark harness vs scanners (4_011/4_014), config (4_017), conference order-probe (4_029), human-AI collab (4_021-4_025), epistemics docs (4_031/4_032/4_034).
+- 💭 (4): 4_008 break-even-vs-human, 4_009 spine cache, 4_018 contributor path, 4_033 aleatoric-vs-epistemic.
+- 🌫️ 0 (complementary, not redundant).
+
+READ: FH8 sharpens the one frontier (surface-scoped grounding = the proven fix; its ⚡ evidence layer is the near-term buildable work). FH4 restores the BREADTH - independent ground truth (the catalog), whether the swarm's multi-agent premise actually holds (the pathology audits), and the M8 field-safety scaffolding that §83 made a real priority. Nothing left un-triaged.
+
+STATUS: main 9b8fff9; branches HELD (night-bugfix-landed-2026-12-22 one-click, immediate-ideas-2026-12-22); triage docs-only.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

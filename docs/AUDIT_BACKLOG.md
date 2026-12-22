@@ -177,3 +177,20 @@ bright line was not touched anywhere; no pipeline ran; no field dispatch path ex
 
 Branches: main 16ba9c3 (docs/config only) · app-lab-mode f9e89cd (797) · field-safety-design dccfbd3 (778) ·
 readme-gen 4f515d9 (769). off-lab 0 (no pipeline run). All commits Co-Authored-By Claude Opus 4.8.
+
+---
+## 2026-12-23 (OSS-readiness + docs pass — docs only to main; nothing deleted/licensed)
+
+Context: an OSS-readiness docs pass. Only docs/config landed on main; no code changed, no code branch
+merged, bright line untouched, off-lab 0 (no pipeline run). License and internal-docs disposition were
+REPORTED, not acted on.
+
+| ID | Sev | Area | Finding / item | Disposition |
+|---|---|---|---|---|
+| **O1** | — (audit) | pre-publish scrub | `docs/OSS_SCRUB_AUDIT.md`: secrets CLEAN (only .env.example tracked); no non-lab IPs; local identifiers (username/home/device) confined to CHAT_REFERENCE.md; tracked internal docs (CHAT_REFERENCE.md, AUDIT_BACKLOG.md, NIGHT_LOG_2026-11-16) inventoried with keep/private/curate options. | **Read-only. DECISIONS for Gurshaan (license, docs disposition, git-history, contacts, leak-guard). Acted on none.** |
+| **O2** | — (docs) | OSS scaffolding | README safety-model banner + sections; RESPONSIBLE_USE / SECURITY / CONTRIBUTING / CODE_OF_CONDUCT; .github issue + PR templates (bright-line checkbox); LICENSE **placeholder** (not chosen); .gitignore tightened. | **Docs landed on main. LICENSE awaits Gurshaan's choice.** |
+| **O3** | — (docs) | per-folder READMEs | 10 source folders covered (overviews from each file's docstring); generator improved to preserve hand-written whys (HELD on readme-gen). | **Docs on main; generator held.** |
+| **O4** | — (docs) | architecture graph | graphify (AST, directed): 597 nodes / 1218 edges / 21 communities / no import cycles → `docs/ARCHITECTURE/` (Mermaid module graph from graphify's graph.json + GRAPH_REPORT.md). SVG needs matplotlib (absent) → Mermaid is the committed visual; graph.json/graphml stay in the gitignored graphify-out/. | **Docs on main.** |
+
+main 1720e36 (docs/config only). Held/unmerged: app-lab-mode f9e89cd · field-safety-design dccfbd3 ·
+readme-gen f7d92a2 · fh8-evidence-2026-12-22 c8db571. All commits Co-Authored-By Claude Opus 4.8.

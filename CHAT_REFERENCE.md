@@ -2554,4 +2554,96 @@ STATUS: main 9b8fff9; branches HELD (night-bugfix-landed-2026-12-22 one-click, i
 
 ---
 
+## 86. UNATTENDED RUN 2026-12-22/23 reviewed -> Phase 1 LANDED (bar Fix A/B/C on main), Phase 2 FH8 evidence HELD; surface-scoped grounding PROVEN
+
+WHAT: the merge-the-stack + FH8-immediate-ideas prompt ran clean, all 4 phases, NO abort. I verified every safety claim on-device before logging (git HEADs, bar byte-identity, invariant empty-diff, branch zero-core-change, corpus structure).
+
+PHASE 1 -- the reviewed stack LANDED on main (the clean landing the 12-21/22 abort had prepped):
+- main 9b8fff9 -> 9c5eb43 via ONE fast-forward: reviewed Fix A/B/C (lab_executor.py + llm.py) + the 5 P1 instruments (7_006/7_007, 7_017/7_008, 7_002/7_003/7_018, 6_016/6_005, P2 ledger seed) + CHAT_REFERENCE 84-85 docs on top. (Recall from 85: immediate-ideas was a linear SUPERSET of the bar fix, so one FF landed both -- the summary's "two independent branches" model was wrong.)
+- VERIFIED INDEPENDENTLY: bar funcs byte-identical to the reviewed shas -- _real_grounding_bodies=94b4ddaa69c1, _normalize_decision=eeea713c6fe0, _corroborate=93a9f057a275 (ast.get_source_segment -> sha1[:12]). The 4 bright-line files (verdict/conference/governor/labclient.py) empty-diff 9b8fff9->main. Suite 764; smoke pipeline off-lab 0. main's bar NOW carries Fix A (denial-body + >=2-path SPA-shell grounding exclusion), Fix B (_normalize_decision), Fix C (llm 5xx retry) -- exactly as reviewed, nothing extra.
+
+PHASE 2 -- FH8 immediate-tier evidence tooling, HELD on fh8-evidence-2026-12-22:
+- HEAD = c8db571 (report snapshots 7aa031a / 23 commits; +1 docs(audit) F1-F4 backlog-append = 24). Suite 764 -> 794 (+30 tests). ALL 25 FH8 immediate ideas built: 6 spine (8_026 barcheck->tools/, 8_007 collide, 8_039 corpus, 8_015 shadow, 8_011 quality-headline, 8_012 gate) + 19 then (8_008 groundlint, 8_009 denlint, 8_042 mutate, 8_033 tptrip, 8_030 fpboard, 8_013 fptrend, 8_020 leverfp, 8_014 dossier, 8_025 merge_triage, 8_016 reconband, 8_043 heatmap, 8_010 canary, 8_029 fuzz, 8_027 end-state, 8_036 chrome, 8_038 containment, 8_035 pubcheck, 8_040 demo, 8_045 redteam).
+- VERIFIED: git diff main..fh8-evidence -- bugginbaby/ is EMPTY. Whole branch = tools/ + tests + docs only (tools/barcheck.py, tools/bar_baseline.json, tools/instruments.py, tests/test_barcheck.py, tests/test_instruments.py, docs/FP_CORPUS.jsonl, docs/INTENDED_PUBLIC.jsonl, docs/AUDIT_BACKLOG.md). Every tool replays/imports the bar read-only. HELD -- NOT merged.
+
+THE HEADLINE (FOR THE TOGETHER-SESSION): surface-scoped grounding is PROVEN, on real data.
+- Shadow bar (8_015) over the labeled corpus (8_039 = 2 FP + 1 TP):
+    surface_scoped      flips 2/2 FP, 0/1 TP   (100% TP-safe; the ONLY candidate passing the mutation test)
+    chrome_strip        flips 0/2 FP, 0/1 TP
+    denial_fingerprint  flips 0/2 FP, 0/1 TP
+- F1 (HIGH): the P2 denial-FP class IS a cross-body LEXICAL COLLISION -- the signal names a 401/403 wall, Fix A drops that denial body, but the basis still shares tokens with a DIFFERENT real-200 body the driver visited, and surface-blind cites_real_evidence accepts it. Fix A necessary, NOT sufficient. Corpus corroborates (checked by hand): both FPs collision=True, grounded on /ftp|/metrics not their named wall (9c5346 names /api/complaints grounded /ftp; a2805b names /ftp/package.json.bak grounded /ftp+/metrics); the TP (44283e /metrics) grounds on its own named surface. So surface-scoping flips both FPs and keeps the TP BY CONSTRUCTION.
+- RECOMMENDATION (bright-line, together-session, NOT autonomous): scope grounding to the body of the surface the signal NAMES (8_001) in cites_real_evidence / the confirm-GATE. chrome-strip/denial-fingerprint miss it because the colliding body is a legit real-200 from ANOTHER surface -- not chrome, not a denial page; it is a pure surface-ATTRIBUTION problem.
+
+NEW FRONTIER -- F2 (MED): a single-path SPA shell STILL false-confirms, and surface-scoping does NOT close it (the shell exclusion only fires at >=2 paths; a 1-path shell grounds a confirm). Red-team (8_045) found this. A DISTINCT bright-line gap (chrome/shell handling) to track ALONGSIDE 8_001 -- not the same fix.
+
+SUPPORTING (report-only): F3 the driver lever supplied the colliding body in 2/2 FPs (leverfp: 9c5346 /ftp via a visit_before_yield sweep, a2805b /ftp+/metrics via a denial_pivot) -> 8_017 (steer toward falsifiable/non-denial clusters) would both raise productive_rate AND stop feeding the collision (steering-only, NOT bright-line). F4 a "200-with-denial-body" planner signal slipped the old 6_016 guard and fired as 9c5346; refined denlint (8_009) now flags it (read-only; the planner fix 8_022 is bright-line, conference.py).
+
+STANDING GUARDS now committed (on the branch, for the eventual bar change): barcheck + merge_triage (bar byte-identity merge gate), the FP/TP corpus (regression ground-truth), denial_canary + tp_tripwire (FP/FN tripwires), check_gate (fails on FP-by-class rise or mean-quality drop).
+
+SAFETY: off-lab 0 on every run (CC-reported; structural bright line verified untouched), bright line never crossed, all commits Co-Authored-By Claude Opus 4.8, nothing merged to main beyond Phase 1.
+
+STATUS: main=9c5eb43 (bar = reviewed Fix A/B/C). fh8-evidence-2026-12-22=c8db571 HELD (do NOT merge). NEXT = the together-session: the 8_001 surface-scoped grounding bright-line change (now evidence-backed + merge-guarded) and the F2 single-path-shell gap. M8 field mode still downstream.
+
+
+---
+
+## 87. FORWARD BUILD 2026-12-23 reviewed -> lab-mode APP built (HELD), field-safety ROE parser built (HELD), per-folder READMEs; plan + skills rule landed; bright line held through a new web surface
+
+WHAT: the "make plan changes + continue moving forward, complete everything thoroughly (not a night run)" prompt ran clean -- all 5 phases, test-first, suite green on every branch, ALL CODE HELD, only docs/config on main. This run opened the APP track (the executable UI we spec'd this session) + started the M8 field-safety design in parallel. I verified every safety claim on-device before logging; the new web-triggerable surface got extra scrutiny.
+
+PLAN + SKILLS (landed on main = 0119033):
+- Skills rule: added to the GLOBAL ~/.claude/CLAUDE.md (applies to all Gurshaan's projects) + echoed in repo ./CLAUDE.md -- standard skills = superpowers, graphify, ponytail, apple-design (and similar), use where they apply. (His standing cross-project preference.)
+- Roadmap: Creative Ideas/ got milestones M-APP (lab app, this run), M8 (field mode + safety on-ramp, design in parallel), per-folder READMEs, OSS release. docs/APP_PLAN.md written (app spec + Mermaid containment/launch diagrams).
+- VERIFIED: main 9c5eb43 -> 0119033 = docs/config + 10 READMEs ONLY. No pipeline .py, no bright-line file, bar still byte-identical (94b4ddaa69c1 / eeea713c6fe0 / 93a9f057a275).
+
+PHASE 2 -- LAB-MODE APP, HELD on app-lab-mode = f9e89cd (suite 797, 6 commits, 0 bright-line files):
+- New bugginbaby/app/ package: server.py (loopback FastAPI reusing the review API), __main__.py (boot uvicorn + open default browser -- the exe entry; offline), live.py (watch_live folded in as a read-only store-tail live view), launch.py (POST /api/launch), static/ (apple-design UI: Launch / Live / Review), app.spec (PyInstaller) + a .github/workflows win/mac/ubuntu build matrix. The app lives ENTIRELY in bugginbaby/app/; review/*.py untouched (only its README added); the Review tab embeds the existing /review SPA.
+- VERIFIED containment: bright-line files empty-diff; UI imports NO LabClient/governor (the only such tokens are comments affirming the isolation); import-allowlist widening (tests/test_labclient.py PER_FILE) is minimal + scoped -- subprocess allowed in launch.py ONLY, server.py gets fastapi/uvicorn, __main__.py gets uvicorn/webbrowser, NO app file gets LabClient/governor. launch.py validates a strict http(s)://<IPv4>-in-lab-subnet target (rejects hostname/userinfo/non-http) BEFORE spawning `python -m bugginbaby swarm` as a SEPARATE governed child -- the governor in the child is the real gate; the launcher adds no authority. CC booted it read-only: renders; Launch shows the lab target + a DISABLED "Field mode (M8)" affordance; Review embeds /review (53 runs).
+- FLAGGED FOR GURSHAAN'S REVIEW (held): POST /api/launch (the one new web-triggerable surface) + the allowlist widening. I verified both are well-constructed defense-in-depth, but merging the app branch is his call.
+
+PHASE 3 -- FIELD-SAFETY DESIGN, HELD on field-safety-design = dccfbd3 (suite 778):
+- bugginbaby/field/roe.py: the ROE-as-code parser (load / merge-to-STRICTER / empty-intersection STOPS / no-ROE refuses), property-tested. VERIFIED pure/inert: imports only dataclasses + datetime; zero network/subprocess/governor/LabClient; holds no capability to reach a target (4_035).
+- docs/FIELD_SAFETY_DESIGN.md (report-only -> main): the two-chokepoint M8 design (ROE gate 4_038, capability-absence proof 4_036, per-action human gate 4_037, expiring auth 4_039, disclosure 4_040); every governor/LabClient change tagged [BRIGHT-LINE]; NOTHING implemented; gated on the 8_001 corroboration fix.
+
+PHASE 4 -- PER-FOLDER READMEs (OSS prep): tools/gen_readmes.py (HELD on readme-gen = 4f515d9, suite 769) -- per-file overviews taken from each file's own docstring (accurate, not guessed); run against main -> 10 filled READMEs landed on main.
+
+TOOLS HONESTY NOTE (CC, endorsed): used superpowers (planning/TDD) + apple-design (UI) as directed; for the design-doc diagrams authored Mermaid (GitHub-rendering, the right artifact) instead of running graphify, whose output is an interactive codebase knowledge-graph (heavy, and can't depict a forward-looking design) -- noted graphify as the tool for the codebase dependency graph in the OSS-prep step. Sound call.
+
+SAFETY: bright line untouched (main = docs/config + READMEs only; pipeline unchanged); all 3 code branches HELD, none merged (verified main is not their descendant); no field dispatch path anywhere (roe.py inert; field UI affordance disabled); off-lab 0 (no pipeline run this time -- the UI is read-only and made no outbound request); every commit on every branch Co-Authored-By Claude Opus 4.8 (5/5 app... per CC 6 app commits, 3 field, 4 readme).
+
+STATUS: main = 0119033 (docs/config + READMEs; pipeline byte-unchanged). HELD: app-lab-mode=f9e89cd (lab app; review /api/launch + allowlist widening), field-safety-design=dccfbd3 (ROE parser + M8 design), readme-gen=4f515d9 (README generator). CHAT_REFERENCE still carries uncommitted ss86-87 (a later run's Phase 0 commits them). NEXT: Gurshaan's review/merge of the app branch; the 8_001 surface-scoped-grounding together-session (still his-to-drive, unchanged); then M8 field capability behind its gates; OSS release towards the end.
+
+
+---
+
+## 88. OSS-READINESS PASS 2026-12-23 reviewed -> repo made publish-ready (docs/config only to main); 6 decisions await Gurshaan; nothing deleted, nothing licensed
+
+WHAT: the "get it ready for GitHub" prompt ran clean -- all 5 phases, DOCS/CONFIG ONLY to main, NOTHING deleted or hidden, NO license chosen, no code branch merged. Verified on-device.
+
+LANDED on main = 317e1cc (from 0119033; 15 files, verified NO .py changed, bar byte-identical, bright line untouched):
+- README.md augmented (responsible-use banner up top; consolidated Safety-model section; app + architecture links; corrected a STALE roadmap line -- the old "Milestone 2 / nothing attacks yet" was wrong), existing setup/governor/LabClient sections preserved.
+- RESPONSIBLE_USE.md (authorized-testing ONLY; lab-only by default; field mode gated), SECURITY.md (vuln-reporting, contact TODO), CONTRIBUTING.md (the bright-line + containment rules a contributor MUST respect), CODE_OF_CONDUCT.md, .github/ issue + PR templates (PR has a bright-line / containment / confirm-bar checkbox), LICENSE PLACEHOLDER (not chosen -- names Gurshaan as owner), tightened .gitignore.
+- docs/OSS_SCRUB_AUDIT.md, docs/ARCHITECTURE/ (graph), docs/README refresh, AUDIT_BACKLOG append, MORNING_REPORT_2026-12-23_oss.md.
+
+PHASE 1 scrub audit (read-only; acted on nothing): secrets CLEAN -- only .env.example tracked, no keys/tokens, no ignored artifact tracked (independently verified). No non-lab IPs. Local identifiers (username / home-path / device name) are confined to CHAT_REFERENCE.md. Tracked internal docs that WOULD ship public: CHAT_REFERENCE.md, docs/AUDIT_BACKLOG.md, NIGHT_LOG_2026-11-16 -- inventoried with keep-public / curate / make-private options.
+
+PHASE 3 READMEs: all 10 source-folder READMEs current; the generator was improved to PRESERVE hand-written "why" lines on re-run (held on readme-gen, now f7d92a2), then re-run (only docs/README needed refresh).
+
+PHASE 4 graphify: ran graphify (AST, directed) over bugginbaby/ -> 597 nodes, 1218 edges, 21 communities, NO import cycles. docs/ARCHITECTURE/ holds a GitHub-rendering Mermaid module-dependency diagram built from graphify's own graph.json (surfaces the safety edges -- everything reaches a target ONLY via LabClient, labclient -> governor re-govern) + graphify's GRAPH_REPORT.md, linked from the README. Honest limit: graphify's raster SVG needs matplotlib (absent in the tool env), so the committed visual is the Mermaid (same data); raw graph.json/graphml stay under the now-ignored graphify-out/.
+
+DECISIONS AWAITING GURSHAAN (CC acted on none; verified all still open):
+1. License -- pick MIT / Apache-2.0 / GPL-3.0, replace the placeholder (my lean for a security tool: Apache-2.0, patent grant + NOTICE can carry the responsible-use statement).
+2. CHAT_REFERENCE.md -- scrub the local username/home-path/device identifiers; then keep-public / curate / make-private.
+3. docs/AUDIT_BACKLOG.md + NIGHT_LOG_2026-11-16 -- keep / curate / relocate.
+4. Contacts -- fill the TODOs in SECURITY.md + CODE_OF_CONDUCT.md.
+5. Git history -- author name+email ship in history; decide whether to rewrite before going public (the LICENSE placeholder also names Gurshaan).
+6. Leak guard -- consider gitleaks / the privacy-guard skill before publishing (not installed; the audit was read-only).
+
+SAFETY: bright line untouched (bar byte-identical, no .py on main); all 4 code branches HELD, none merged (verified); off-lab 0 (no pipeline run); nothing deleted/hidden; no license chosen. Commits attributed.
+
+STATUS: main=317e1cc (docs/config + OSS scaffolding; pipeline byte-unchanged). HELD: app-lab-mode=f9e89cd, field-safety-design=dccfbd3, readme-gen=f7d92a2, fh8-evidence-2026-12-22=c8db571. CHAT_REFERENCE carries uncommitted ss86-88. NEXT (all Gurshaan's call): the 6 OSS decisions; review/merge the app branch (/api/launch + allowlist); the 8_001 surface-scoped-grounding together-session; then M8 field capability behind its gates; OSS publish towards the end.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

@@ -15,6 +15,7 @@
 | `LIMITATIONS.md` | — |
 | `M5_DESIGN_PROPOSAL.md` | — |
 | `M5_IMPLEMENTATION_PLAN.md` | — |
+| `OSS_SCRUB_AUDIT.md` | — |
 | `RETRIEVAL_M7_PLAN.md` | — |
 | `SCORECARD_LEDGER.jsonl` | — |
 | `TRAINER_PLAN.md` | — |

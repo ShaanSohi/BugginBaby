@@ -366,6 +366,41 @@ def signal_contract(c, run_ids: list[str]) -> dict:
             "none_examples": examples["none"]}
 
 
+_DENIAL_SIGNAL = re.compile(r"\b(401|403)\b|unauthoriz|forbidden|only \.?\w+ (and|&)|not allowed|access denied", re.I)
+
+
+def denial_signal_lint(c, run_ids: list[str]) -> dict:
+    """6_016: flag planner success_signals that define a DENIAL (401/403 / 'unauthorized' / 'only .md allowed') as
+    the success condition — the upstream cause of the denial-FP class (E2/M2), the twin of Fix A at the bar. A
+    signal that also names reaching 200 (a transition) is NOT flagged. Read-only; the planner fix is bright-line."""
+    flagged, total = [], 0
+    for rid in run_ids:
+        for r in c.execute("SELECT body FROM reports WHERE run_id=?", (rid,)):
+            b = _jl(r["body"])
+            if b.get("vuln_class") is not None or "plans" not in b:
+                continue
+            for p in (b.get("plans") or []):
+                sig = p.get("success_signal") or ""
+                if not sig:
+                    continue
+                total += 1
+                if _DENIAL_SIGNAL.search(sig) and "200" not in sig:
+                    flagged.append({"run": rid[-6:], "cluster": p.get("cluster_id"), "success_signal": sig[:90]})
+    return {"n_runs": len(run_ids), "plans": total, "denial_signals": len(flagged), "flagged": flagged}
+
+
+def signal_preflight(c, run_ids: list[str]) -> dict:
+    """6_005: a pre-run signal-quality check — the grounding-only fraction (signal_contract) plus the count of
+    denial-defined signals (6_016) folded into a go/review verdict, so a low-ceiling signal set is caught BEFORE
+    it burns a contained pipeline. 'review' if every signal is grounding-only or any defines a denial."""
+    sc = signal_contract(c, run_ids)
+    dl = denial_signal_lint(c, run_ids)
+    gof = sc["grounding_only_fraction"]
+    verdict = "review" if (dl["denial_signals"] > 0 or (gof is not None and gof >= 1.0)) else "ok"
+    return {"n_runs": len(run_ids), "n_plans": sc["n_plans"], "grounding_only_fraction": gof,
+            "denial_signals": dl["denial_signals"], "verdict": verdict}
+
+
 # ---------------------------------------------------------------------------------------------------
 # FH6 ⚡ — operationalize the instruments (scorecards / classifiers / gates). All pure reads.
 # ---------------------------------------------------------------------------------------------------
@@ -714,7 +749,7 @@ def main(argv=None):
                                     "inconclusive", "first200", "malformed", "stability", "catalog", "contract",
                                     "scorecard", "fpclass", "bottleneck", "surfaced", "diff", "floor",
                                     "freshness", "groundedness", "quality", "sigcheck", "ledger", "trend",
-                                    "percluster", "pivot"])
+                                    "percluster", "pivot", "denlint", "preflight"])
     ap.add_argument("run_ids", nargs="*")
     ap.add_argument("--db", default=DB)
     ap.add_argument("--ledger", default="docs/SCORECARD_LEDGER.jsonl", help="7_008 ledger path for ledger/trend")
@@ -723,7 +758,8 @@ def main(argv=None):
     c = _con(a.db)
     corpus = {"aggregate": aggregate_runs, "ratio": aggregate_runs, "stability": recon_stability,
               "catalog": confirmable_surface_catalog, "contract": signal_contract, "scorecard": scorecard,
-              "fpclass": fp_by_class, "diff": dry_run_diff, "quality": confirm_quality, "sigcheck": signal_evidence_lint}
+              "fpclass": fp_by_class, "diff": dry_run_diff, "quality": confirm_quality, "sigcheck": signal_evidence_lint,
+              "denlint": denial_signal_lint, "preflight": signal_preflight}
     per_run = {"dryrun": lambda r: {"run_id": r, "dry_run": dry_run(c, r)}, "utilization": lambda r: utilization_gap(c, r),
                "inconclusive": lambda r: inconclusive_reasons(c, r), "first200": lambda r: requests_to_first_real_200(c, r),
                "malformed": lambda r: malformed_output_rate(c, r), "bottleneck": lambda r: bottleneck_readout(c, r),

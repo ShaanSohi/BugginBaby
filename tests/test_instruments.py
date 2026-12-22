@@ -391,3 +391,21 @@ def test_fh7_clock_cut_section():
     r = ins.clock_cut_section([("safeguards + off-lab 0", True), ("report exists", True), ("P2 full test", False)])
     assert r["cut"] == ["P2 full test"] and r["all_done"] is False
     assert "❌ CUT" in r["table"] and "✅ done" in r["table"]
+
+
+def test_fh6_denial_signal_lint(db):
+    """6_016: flag planner success_signals that define a DENIAL (401/403, 'only .md allowed') as the success
+    condition — the upstream cause of the denial-FP class (E2/M2). A transition signal (-> 200) is NOT flagged."""
+    c = ins._con(db)
+    out = ins.denial_signal_lint(c, ["A"])        # A's conf.1: one 403-defined signal + one 401->200 transition
+    assert out["denial_signals"] == 1             # only the 403-as-success signal, not the 401->200 transition
+    assert any("403" in f["success_signal"] for f in out["flagged"])
+
+
+def test_fh6_signal_preflight(db):
+    """6_005: pre-run signal quality check — grounding-only fraction + denial-defined signals -> a go/review
+    verdict, so a low-ceiling signal set is caught BEFORE a run burns a pipeline."""
+    c = ins._con(db)
+    pf = ins.signal_preflight(c, ["A"])
+    assert "grounding_only_fraction" in pf and pf["denial_signals"] == 1
+    assert pf["verdict"] == "review"              # A has a denial-defined signal -> review

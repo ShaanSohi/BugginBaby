@@ -351,3 +351,43 @@ def test_fh7_scorecard_ledger_and_trend(db, tmp_path):
     assert t["n"] == 2
     assert [row["label"] for row in t["series"]] == ["night-1", "night-2"]
     assert "mean_productive_rate" in t["series"][0] and "corroborated_confirms" in t["series"][0]
+
+
+def test_fh7_productive_by_cluster(db):
+    """7_002: utilization attributed per CLUSTER from the attack reports, so a confirmed cluster's unused
+    surfaces don't drag a sibling. Run A: recon {/ftp,/metrics}; attack.bac hit /ftp 200, attack.denial only 401."""
+    c = ins._con(db)
+    rates = {x["cluster"]: x["productive_rate"] for x in ins.productive_by_cluster(c, "A")["by_cluster"]}
+    assert rates["attack.bac"] == 0.5      # /ftp 200 of {/ftp,/metrics}
+    assert rates["attack.denial"] == 0.0   # 401 is not a real 200
+
+
+def test_fh7_denial_pivot_efficacy(db):
+    """7_003: did the lever's denial-pivot steer PAY OFF — after a denial_pivot off a wall, did the driver then
+    GET-200 a surface it was steered toward? Measures effect, not just that the steer fired."""
+    c0 = sqlite3.connect(db)
+    c0.execute("INSERT INTO runs VALUES('P','http://172.30.0.10:3000/','t','t','ok')")
+    c0.execute("INSERT INTO reports(run_id,agent,created_at,path,body) VALUES('P','ideator.p','t','p',?)",
+               (json.dumps({"vuln_class": "bac", "observed_evidence": ["GET /ftp -> 200 listing"]}),))
+
+    def ev(kind, payload):
+        c0.execute("INSERT INTO events(run_id,ts,kind,agent,payload) VALUES('P','t',?,'lab_executor',?)",
+                   (kind, json.dumps(payload)))
+    ev("step_executed", {"url": "http://172.30.0.10:3000/api/Users", "status": 401})   # the wall
+    ev("driver_steered", {"steer": "denial_pivot", "streak": 2, "unvisited": ["/ftp"]})  # pivot
+    ev("step_executed", {"url": "http://172.30.0.10:3000/ftp", "status": 200})          # paid off
+    ev("driver_steered", {"steer": "denial_pivot", "streak": 2, "unvisited": ["/metrics"]})  # never reached
+    c0.commit(); c0.close()
+    c = ins._con(db)
+    e = ins.denial_pivot_efficacy(c, "P")
+    assert e["denial_pivots_fired"] == 2
+    assert e["pivots_reached_a_real_200"] == 1     # only the /ftp pivot was followed by a real 200
+    assert e["efficacy"] == 0.5
+
+
+def test_fh7_clock_cut_section():
+    """7_018: render the protect-order status from a checklist and list what was cut — a generated end-state,
+    not hand-maintained."""
+    r = ins.clock_cut_section([("safeguards + off-lab 0", True), ("report exists", True), ("P2 full test", False)])
+    assert r["cut"] == ["P2 full test"] and r["all_done"] is False
+    assert "❌ CUT" in r["table"] and "✅ done" in r["table"]

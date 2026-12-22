@@ -468,6 +468,52 @@ def signal_evidence_lint(c, run_ids: list[str]) -> dict:
             "n_overclaims": len(overclaims), "overclaims": overclaims}
 
 
+def productive_by_cluster(c, run_id: str) -> dict:
+    """7_002: utilization attributed per CLUSTER (from the attack reports' evidence), not per run — so a cluster
+    that confirmed and stopped does not drag a sibling's score, and we see WHICH cluster wastes recon. Denominator
+    is recon's real-200 surfaces; productive = the distinct real-200 surfaces that cluster GET-200'd. Pure read."""
+    real = set(recon_real_200s(c, run_id))
+    out = []
+    for r in c.execute("SELECT agent, body FROM reports WHERE run_id=? AND agent LIKE 'attack.%'", (run_id,)):
+        b = _jl(r["body"])
+        prod = {_norm_path(e.get("url", "")) for e in b.get("evidence", [])
+                if e.get("status") == 200 and _norm_path(e.get("url", "")) in real}
+        out.append({"cluster": r["agent"], "outcome": b.get("outcome"), "productive": sorted(prod),
+                    "productive_rate": round(len(prod) / len(real), 3) if real else None})
+    return {"run_id": run_id, "recon_real_200s": len(real), "by_cluster": out}
+
+
+def denial_pivot_efficacy(c, run_id: str) -> dict:
+    """7_003: did the lever's denial-pivot steer PAY OFF — after a `denial_pivot` steer (off a >=2 denial wall),
+    did the driver then GET-200 a surface it was steered toward (or any recon real-200)? Measures the steer's
+    EFFECT, not merely that it fired. Reads driver_steered + the step_executed that follow it."""
+    real = set(recon_real_200s(c, run_id))
+    evs = [{"id": e["id"], "kind": e["kind"], "p": _jl(e["payload"])}
+           for e in c.execute("SELECT id, kind, payload FROM events WHERE run_id=? ORDER BY id", (run_id,))]
+    pivots = [e for e in evs if e["kind"] == "driver_steered" and e["p"].get("steer") == "denial_pivot"]
+    paid = 0
+    for sv in pivots:
+        targets = {_norm_path(u) for u in (sv["p"].get("unvisited") or [])} or real
+        if any(e["id"] > sv["id"] and e["kind"] == "step_executed" and e["p"].get("status") == 200
+               and _norm_path(e["p"].get("url", "")) in targets for e in evs):
+            paid += 1
+    return {"run_id": run_id, "denial_pivots_fired": len(pivots), "pivots_reached_a_real_200": paid,
+            "efficacy": round(paid / len(pivots), 3) if pivots else None}
+
+
+def clock_cut_section(phases: list) -> dict:
+    """7_018: render the protect-order status table from a checklist [(phase_name, done_bool), ...] and list what
+    was cut — a generated end-state section, not hand-maintained. Feed it flags derived from the branch/commit
+    state so a dropped phase can never be silently omitted."""
+    rows = ["| # | phase | status |", "|---|---|---|"]
+    cut = []
+    for i, (name, done) in enumerate(phases, 1):
+        rows.append(f"| {i} | {name} | {'✅ done' if done else '❌ CUT'} |")
+        if not done:
+            cut.append(name)
+    return {"table": "\n".join(rows), "cut": cut, "all_done": not cut}
+
+
 def never_reached_real_200_rate(c, run_ids: list[str]) -> dict:
     """6_022: fraction of runs whose driver NEVER reached a real (recon-confirmed) 200 — a pure
     exploration-miss signal, distinct from 'reached a real surface but couldn't prove impact'."""
@@ -667,7 +713,8 @@ def main(argv=None):
     ap.add_argument("cmd", choices=["aggregate", "ratio", "dryrun", "utilization", "postmortem",
                                     "inconclusive", "first200", "malformed", "stability", "catalog", "contract",
                                     "scorecard", "fpclass", "bottleneck", "surfaced", "diff", "floor",
-                                    "freshness", "groundedness", "quality", "sigcheck", "ledger", "trend"])
+                                    "freshness", "groundedness", "quality", "sigcheck", "ledger", "trend",
+                                    "percluster", "pivot"])
     ap.add_argument("run_ids", nargs="*")
     ap.add_argument("--db", default=DB)
     ap.add_argument("--ledger", default="docs/SCORECARD_LEDGER.jsonl", help="7_008 ledger path for ledger/trend")
@@ -681,7 +728,8 @@ def main(argv=None):
                "inconclusive": lambda r: inconclusive_reasons(c, r), "first200": lambda r: requests_to_first_real_200(c, r),
                "malformed": lambda r: malformed_output_rate(c, r), "bottleneck": lambda r: bottleneck_readout(c, r),
                "surfaced": lambda r: surfaced_unconfirmed(c, r), "floor": lambda r: floor_reason(c, r),
-               "freshness": lambda r: evidence_freshness(c, r), "groundedness": lambda r: groundedness_lint(c, r)}
+               "freshness": lambda r: evidence_freshness(c, r), "groundedness": lambda r: groundedness_lint(c, r),
+               "percluster": lambda r: productive_by_cluster(c, r), "pivot": lambda r: denial_pivot_efficacy(c, r)}
     if a.cmd == "trend":
         _print(scorecard_trend(a.ledger))
     elif a.cmd == "ledger":

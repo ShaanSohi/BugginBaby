@@ -92,7 +92,9 @@ def review(decision, *, impact_grade=None, basis=("the body exposes other users'
     return {"decision": decision, "impact_grade": impact_grade, "basis": list(basis), "rationale": rationale}
 
 
-def a_plan(success_signal="the response returns another user's private record"):
+def a_plan(success_signal="GET /rest/admin returns another user's private record"):
+    # 8_001: the default signal NAMES its surface (/rest/admin, the default drive path), as real planner
+    # signals do — so an uncorroborated confirm grounds under the surface-scoped gate.
     return Plan(cluster_id="c1", title="IDOR on /rest/admin", steps=["login", "tamper id", "confirm"],
                 attack_pair_structure="driver+reviewer", preconditions=["a session"],
                 success_signal=success_signal)

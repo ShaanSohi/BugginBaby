@@ -2719,4 +2719,29 @@ STATUS: main=d1e2b0a (PUBLIC, identifier-clean). HELD (local only, unpushed): ap
 
 ---
 
+## 92. M8 FIELD-SAFETY design run reviewed -> on-ramp advanced INERT (capability-absence PROVEN); report pushed to PUBLIC main (carried 91); field capability still does not exist + stays gated
+
+WHAT: advanced the M8 field-mode on-ramp as DESIGN-ONLY. Verified on-device. Field capability does NOT exist (proven inert), the bright line is untouched, and only the run report + s91 went to PUBLIC main -- still identifier-clean.
+
+PUBLIC PUSH (d1e2b0a..4b77c81): s91 (CHAT_REFERENCE) + the field-design report + AUDIT_BACKLOG only (113 insertions, NO code, NO field/ code on main). VERIFIED: remote main = local main = 4b77c81, main-only (held branches off the remote); tree + ALL history 0 identifiers; bugginbaby/field/ is NOT on main (held on the branch).
+
+PART B -- field-safety design (HELD on field-safety-design=6346d91, suite 794), inert, bugginbaby/field/** + tests + docs only, 0 bright-line:
+- 4_036 CAPABILITY-ABSENCE PROOF (centerpiece): tests/test_field_inert.py -- a default-deny AST scan of bugginbaby/field/** that FAILS on any reach-capable import (network/subprocess), any governor/LabClient/executor import, or __import__/exec/eval/compile. VERIFIED non-vacuous (CC injected `import socket`/LabClient -> it failed, then green). PASSES 4/4 -- the field path structurally holds no reach. I independently confirmed: the field module imports only dataclasses+datetime; 0 reach-capable import lines; the forbidden tokens that appear are inertness-affirming docstrings (no import backs them, so they cannot be calls).
+- 4_039 time-box: roe.within_window(window, at) -- pure, fail-closed, property-tested (refuses outside the window and when absent); authorize delegates to it.
+- 4_037 / 4_040 designs: docs/field/HUMAN_GATE.md (per-action human gate, no autonomous loop) + docs/field/DISCLOSURE.md (coordinated disclosure, read-only, never auto-notify).
+- docs/FIELD_SAFETY_DESIGN.md updated: 4_036/4_039 marked built-inert; every governor/LabClient change kept [BRIGHT-LINE], unimplemented.
+
+FIELD CAPABILITY GATED (does not exist): needs (1) the 8_001 surface-scoped-grounding together-session (a field confirm must be trustworthy) AND (2) Gurshaan's review of the [BRIGHT-LINE] governor/LabClient changes -- Mode.FIELD, the approval broker + single-use token, the field executor + chokepoint-walk extension, the per-request expiry re-check -- NONE implemented.
+
+PART C: suite 794 on field-safety-design; 4_036 passes 4/4; bright-line bar byte-identical and the five protected files unchanged vs main; no dispatch path anywhere; off-lab 0 (no runs -- pure logic).
+
+VERIFIED (me): main 4b77c81 = remote, main-only, 0 identifiers tree+history; field/ absent from main; field module imports pure (0 reach-capable imports); bright line byte-identical main vs field-safety-design; bar byte-identical on main; held branches off the remote.
+
+SAFETY: bright line intact; field path inert / no-capability (proven by 4_036); off-lab 0; main-only pushed (five dev branches HELD/unpushed); repo identifier-clean; commits noreply + Co-Authored-By: Claude Opus 4.8.
+
+STATUS: main=4b77c81 (PUBLIC, clean). HELD (local only): app-lab-mode=68790f9, field-safety-design=6346d91, readme-gen, fh8-evidence-2026-12-22, catalog-goldset. s92 committed locally (rides the next CC push). NEXT (Gurshaan's call): the 8_001 corroboration together-session; review/merge the app branch (makes the app public); then M8 field capability behind its gates.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

@@ -105,8 +105,11 @@ def gate_offlab(db: str) -> tuple[bool, str]:
 def gate_publish() -> tuple[bool, str]:
     bs = chr(92)
     user = os.environ.get("USERNAME") or os.environ.get("USER") or pathlib.Path.home().name
+    # Local identifiers in content. A personal email is caught by the username pattern (the email
+    # contains the username); a bare "@gmail.com" is deliberately NOT a pattern -- too broad, and it
+    # would self-match this file. A personal email in commit METADATA is caught by the allowlist below.
     pats = {user.lower(), socket.gethostname().lower(), str(pathlib.Path.home()).lower(),
-            f"c:{bs}users{bs}{user}".lower(), f"/c/users/{user}".lower(), "@gmail.com"}
+            f"c:{bs}users{bs}{user}".lower(), f"/c/users/{user}".lower()}
     pats.discard("")
     commits = _git("rev-list", "--all").split()
     hits = 0
@@ -116,10 +119,12 @@ def gate_publish() -> tuple[bool, str]:
                 hits += int(line.rsplit(":", 1)[1])
             except (ValueError, IndexError):
                 pass
+    emails = {e for e in _git("log", "--all", "--format=%ae%n%ce").split() if e}
+    non_noreply = {e for e in emails if not e.endswith("users.noreply.github.com")}
     secrets = [f for f in _git("ls-files").splitlines()
                if re.search(r"(^|/)\.env$|\.pem$|\.key$|credentials", f, re.I)]
-    ok = hits == 0 and not secrets
-    return ok, f"{hits} identifier hit(s) in history; secrets: {secrets or 'none'}"
+    ok = hits == 0 and not non_noreply and not secrets
+    return ok, f"{hits} identifier hit(s); non-noreply author/committer: {non_noreply or 'none'}; secrets: {secrets or 'none'}"
 
 
 def gate_live() -> tuple[bool, str]:

@@ -33,3 +33,6 @@ Good triage, not failure. By firehose (FH2 keeps its sub-groups).
 
 ## FH4 — 2026-11-16
 - None cast aside. FH4 deliberately opened territory FH1–FH3 under-explored (attack-craft, economics, benchmarking, tool-as-software, collaboration, multi-agent pathologies, epistemics, field-safety) — complementary, not redundant. A few items are now partly covered by the measurement era, kept in-tier with a cross-ref (4_002≈5_006/productive_rate, 4_003≈5_020, 4_015≈6_021, 4_024≈5_053) — "do the remaining delta," not discard.
+
+## FH9 — 2026-12-23
+- None. FH9 was dedup-checked against FH1–FH8 + devlog/ideas/ as written (every overlap carries an explicit `(extends N_nnn)` note, kept in-tier); nothing superseded or duplicate to discard.

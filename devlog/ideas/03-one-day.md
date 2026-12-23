@@ -44,3 +44,7 @@ Needs infra we don't have, or low enough value to defer indefinitely. By firehos
 - **4_009** content-addressed cache of the deterministic spine — an iteration-speed optimization; the calibration loop isn't the current bottleneck (pairs with the 5_015 cassette if ever needed).
 - **4_018** guided add-a-persona/vuln-class contributor path — contributor scaffolding; discretionary until there are contributors.
 - **4_033** aleatoric vs epistemic uncertainty in the confidence number — a deeper rubric; needs a labeled corpus, sits behind the nearer calibration work.
+
+## FH9 — 2026-12-23
+- **9_030** adversarial bar-hardening loop (wild) — a sandboxed model CRAFTS false-confirms (collision / single-path shell / denial-corroboration); each one it finds becomes a shadow-sim test case fed to `tools/dossier.py`. Continuous generative bar hardening; never touches the live bar. Depends on 9_010; ambitious.
+- **9_032** confidence-calibration public dashboard (wild) — surface the trainer's ECE / Brier / reliability over the live store as a public page. The project's calibration thesis shown publicly; needs enough live-run calibration data first.

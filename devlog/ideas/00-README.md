@@ -44,6 +44,7 @@ Named deliverables that cut across the firehose tiers. Each resolves to a tier f
 | FH6 | `../firehoses/NIGHT_FIREHOSE_6.md` | 6_001–6_032         | 2026-12-19/20 |
 | FH7 | `../firehoses/NIGHT_FIREHOSE_7.md` | 7_001–7_018         | 2026-12-20/21 |
 | FH8 | `../firehoses/NIGHT_FIREHOSE_8.md` | 8_001–8_045         | 2026-12-21/22 |
+| FH9 | `../firehoses/NIGHT_FIREHOSE_9.md` | 9_001–9_032         | 2026-12-23 |
 
 Already built: FH2's metric spine (§56→§50→§77→§117) is on `main`; the rest waits on the first real run.
 Already shipped today (landed as docs on `main`, and dropped from this backlog): the ingress threat model + ingress map
@@ -59,6 +60,8 @@ The first real runs happened, so §27's gate is met and much of FH5 is already r
 - **FH8** (`8_001`–`8_045`, 2026-12-21/22) is triaged, grounded in the P2 cross-body-collision finding: ~25 ⚡ (the read-only evidence that justifies the fix — 8_007 collision detector, 8_015 shadow-bar, 8_039 FP corpus, 8_026 barcheck, 8_012 gate), ~12 🔜 **[BRIGHT-LINE]** (surface-scoped grounding 8_001–8_006 + planner 8_022–8_024 — now the EMPIRICAL fix), ~8 🔜 anti-collision steering/reviewer-prompt, 0 💭, 0 🌫️.
 - **FH6** (`6_001`–`6_032`, 2026-12-19/20) is triaged: all near-term, grounded in the first instrumented baseline — ~20 ⚡ (operationalize the now-built instruments; they ride on the immediate-ideas branch), ~11 🔜 (the measured driver-exploration lever + learning/demo), 0 💭, 1 🌫️ (6_024, folded).
 - **FH7** (`7_001`–`7_018`, 2026-12-20/21) is triaged, grounded in the lever's two-set before/after: 8 ⚡ (tooling on the validated lever), 3 🔜 driver-steering extensions (push 0.42→~1.0), 7 🔜 **[BRIGHT-LINE]** corroboration-frontier items (§C 7_010–7_016 — mostly re-grounded FH5 Lever B items + 7_012, the new L3 signal↔evidence fix), 0 💭, 0 🌫️. The frontier is now explicitly the bright-line planner/corroboration work (`grounding_only_fraction` → 1.0).
+
+- **FH9** (`9_001`–`9_032`, 2026-12-23) is triaged, grounded in the post-8_001 public-repo state: ~19 ⚡ (codify the merge-gate + evidence discipline — `tools/gate.py` 9_006, dossier.py 9_010, the shadow-replay honesty linter 9_008; enforce the bright line on public PRs — barcheck Action 9_015, templates/badge; and close the open issues — connection guard 9_022/#1, live-test seeding 9_028/#4, suite-wide off-lab 9_024), ~11 🔜 (the **[BRIGHT-LINE]** bar frontiers 9_001–9_004 — incl. the REAL next together-session, Lever-B `_corroborate` scoping 9_003/#3; a 2nd lab target 9_012; and the held app-UX views 9_019–9_021), 2 💭 (wild), 0 🌫️.
 
 ## Useful non-ideas (FH1 reference pointers — not backlog items)
 - **§AU** tooling notes → memory.

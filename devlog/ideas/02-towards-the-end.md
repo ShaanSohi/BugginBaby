@@ -155,3 +155,19 @@ All DESIGN + tests, NO attack capability — the concrete safety scaffolding M8 
 - **4_017** one typed validated config object (safety-relevant settings fail-closed → review) · **4_029** controlled conference anchoring/order probe (a positive result → STOP-for-approval conference fix).
 - Human-AI collaboration (corpus/UI, rides the restyle): **4_021** operator-as-swarm-member (inject a hypothesis / veto a plan — still passes the governor + caps) · **4_022** active learning (label the one most-informative case) · **4_023** correction propagation (overturned verdict → labeled example, text not weights) · **4_024** progressive "why did it rule that?" chains (overlaps 5_053) · **4_025** show the system's track record before the operator leans on a verdict.
 - Epistemics (design docs / corpus): **4_031** an explicit "what makes a bug REAL" rubric (reachable × impactful × authz-relevant — scaffolds impact-grounding) · **4_032** the ranked oracle hierarchy (code-check > catalog > adjudication > bare opinion) · **4_034** confidence-of-ABSENCE vs the catalog.
+
+## FH9 — 2026-12-23
+
+### Post-8_001 bar frontiers (report-only; the together-sessions) [BRIGHT-LINE]
+- **9_003** `_corroborate` same-resource scoping (Lever B) — scope the transition / IDOR-differential / sentinel checks to a designated same-resource pair. The REAL next bright-line frontier: the 3 strict-xfail tests + the LIVE run a95a90 (a denial confirmed via the corroboration path, which SKIPS the 8_001 grounding gate). **Issue #3**; extends M4/L10. [BRIGHT-LINE: `_corroborate`]
+- **9_004** route corroborated denial-confirms through the grounding gate too — require even a corroborated confirm to have ≥1 non-denial grounding body; closes the a95a90 class faster than the full Lever-B rework. [BRIGHT-LINE: gate]
+- **9_001** F2 structural single-path SPA-shell exclusion — `recon.is_spa_shell(body, root)` in the grounding input so a 1-path shell is dropped structurally. Theoretical today (0 live, per tonight's dossier) but synthetically reproducible; the shadow fix is held on `f2-evidence`. **Issue #2**. [BRIGHT-LINE: `_real_grounding_bodies` input]
+- **9_002** one shared `_path_under(path, surface)` predicate across the bar scope, the ROE gate, and `collide` — so "the surface a signal names" means one thing everywhere (the exact-vs-prefix bug's root). The pure helper is pre-factorable; wiring it into the bar is the bright-line part. [BRIGHT-LINE-adjacent]
+
+### Infra / lab / eval (near-term, gated on setup)
+- **9_007** live-suite-as-the-gate CI for bright-line PRs — a self-hosted runner with the sealed lab runs the FULL live suite (not just units), since the exact-vs-prefix TP loss was live-only.
+- **9_012** a second sealed lab target (DVWA/WebGoat) + per-app gold set, to test whether the bar's FP classes generalize beyond Juice-Shop shape (containment model unchanged, but it edits the labnet/lab setup — handle with care). **9_027** multi-shell oracle (learn >1 shell per app) rides this; it feeds the bar's shell exclusion. [BRIGHT-LINE-adjacent]
+- **9_029** cross-run corroboration — a finding confirmed in ≥2 independent runs is higher-confidence (emit-only, orthogonal to the bar; needs a run corpus).
+
+### App + review UX (held on `app-lab-mode`; non-bar — ride the app merge)
+- **9_019** collision view: named vs grounded surface per confirm, in the app (reads 9_005's field) · **9_020** "why inconclusive?" inline in the live view (scoped-empty / ungrounded / denial-only + the surfaces) · **9_021** containment black-box recorder panel (the signed run transcript, replayable — field-era accountability).

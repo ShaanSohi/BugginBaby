@@ -314,3 +314,22 @@ safe items are already fixed, so the honest output is issues + a dossier + a fir
 Verified: backlog safe items already fixed (D2/D3/D4/M6/L7/L9/L12/N4); no safe non-bright-line fix warranted.
 Bright line byte-identical (barcheck); off-lab 0; app surface untouched; all dev branches (now incl. f2-evidence)
 HELD/off-remote; repo identifier-clean. Pushed main only (docs/report/firehose).
+
+---
+## 2026-12-23 (issues+ideas run: closed #1/#4/#6, landed 9 FH9 ideas, full bug-hunt)
+
+Context: fixed + closed the non-bright-line issues, landed the FH9 immediate ideas, and ran the full suite + a
+full live pipeline bug-hunt. Every push ran the 5-part gate (tools/gate.py); bright line byte-identical; off-lab 0.
+
+| ID | Sev | Area | Finding / item | Disposition |
+|---|---|---|---|---|
+| **#1** | bug | test hygiene | 29 ResourceWarnings = unclosed sqlite in test_instruments via tools/instruments._con. | **FIXED+CLOSED (9_022 guard + autouse close fixture; 9_023 warnings-as-errors). 6ac4f65.** |
+| **#4** | bug | flaky live | 4-agent swarm status=='ok' flaked under CPU. | **FIXED+CLOSED (9_028 single-agent det. gate + 4-agent tolerant; 9_025 failures telemetry; 3/3 + 2/2 live). 67c7918.** |
+| **#6** | bug | CLI | confer/attack dumped a traceback on LLMError (ideate handled it). | **FIXED+CLOSED (graceful degrade like _ideate). 8c438c1.** |
+| **#5** | — (bright-line) | conference | Phase-3 pipeline: the scorer aborts the whole conference on a truncated-JSON LLMError; the falsifier degrades but the scorer does not (conference.py). | **OPEN, report-only. needs-together-session.** |
+| **#2 / #3** | — (bright-line) | bar | F2 single-path shell / _corroborate Lever B. | **OPEN, report-only (unchanged).** |
+| **FH9 landed** | — (ideas) | tooling/CI/docs | 9_006 gate.py, 9_022/9_023 leak guard+WaE, 9_024 off-lab tripwire, 9_031 BAR_CHANGELOG, 9_016 SAFETY_MODEL, 9_018 bright-line issue template, 9_015 barcheck Action, 9_008/9_009 tp_class_coverage. | **Landed on main, each gated.** |
+| **FH9 deferred** | — (ideas) | tooling | 9_010 dossier.py, 9_005 named-vs-grounded emit, 9_014, 9_017, 9_011, 9_013, 9_026. | **Not landed; still triaged in 01-immediate.md.** |
+
+Phase-3 live run: full suite 780 green (0 leaks); full live suite (`-m live`) all green; real swarm->confer->attack
+(375 requests, off-lab 0, containment held). Caught + fixed a same-run self-regression (9_024 missing import, c44d57c).

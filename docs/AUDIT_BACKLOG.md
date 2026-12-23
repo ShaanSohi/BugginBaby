@@ -346,3 +346,18 @@ byte-identical `_corroborate`. Merge 350c724, main 0712b25. Scoped barcheck + ze
 | **a95a90** | — (observation) | denial grounding | Cited as the Lever-B exemplar, but it is `corroborated=null` (a denial-grounded confirm, pre-8_001) -> Lever-B does not touch it. Its 401 body is what 8_001's denial-exclusion now strips, so it is a stale artifact, not a current corroboration FP. | **No action -- recorded. The corroboration gap Lever-B closes is latent/forward (no corroborated=True confirm in the corpus), like F2.** |
 | **#2 / #5** | — (bright-line) | bar / conference | F2 single-path shell / Conference scorer aborts on a truncated-JSON LLMError. | **OPEN, report-only. Each needs its own together-session.** |
 | **bug-hunt** | — (clean) | pipeline | Live swarm(375 req, off-lab 0) -> confer(exit 0) -> attack(correctly did NOT confirm a /ftp/*.bak 403 denial). | **No new bugs. Bar correct end-to-end post-Lever-B.** |
+
+---
+## 2026-12-23 (together-session: #5 scorer floor + planner skip LANDED; #5 closed; 9_010 dossier; habit recorded)
+
+Context: authorized together-session landing of #5 -- the Conference scorer/planner fail CLOSED on LLMError
+(mirrors falsify). Merge a449d61, main 1d0bea6. Plus the responsible non-bright-line deferred ideas + a bug-test.
+
+| ID | Sev | Area | Finding / item | Disposition |
+|---|---|---|---|---|
+| **#5** | — (bright-line, authorized) | conference | `_rank` scorer + `plan_clusters` planner propagated an LLMError as an unhandled crash, aborting the whole conference. | **LANDED (`_floored_item` + two loop try/excepts). The 3 conf primitives UNCHANGED (700bfa2a831a / a674a3cf5ab2 / 83e5cd76d5e2); 4 files blob-identical; diff confined to 3 hunks. Floored item support=no, score=0. 787 green. CLOSED (Fixes #5).** |
+| **9_010** | — (idea) | tooling | `tools/dossier.py` -- read-only bright-line evidence-dossier scan: confirmed verdicts by bar path -> a candidate's TP-loss ceiling. | **LANDED (84b70b4). Corpus: corroboration-scoping 0-TP-loss, grounding-tightening ceiling 10.** |
+| **9_005 / 9_014 / 9_013 / 9_017** | — (deferred) | ideas | named-vs-grounded emit / issues-as-telemetry / two-bar A/B / eval badge. | **SKIPPED+reported: 9_005 needs a lab_executor edit (barcheck forbids); 9_014 outward-facing creator (no un-tracked delta); 9_013 needs live+swappable-bar; 9_017's precision/recall eval is on the HELD catalog-goldset branch.** |
+| **9_001-9_004 / 9_027 / 9_011 / 2nd-lab** | — (bright-line) | bar / containment | bar-frontier edits / non-GET / 2nd lab target. | **SKIPPED, report-only -- each needs its own together-session.** |
+| **habit** | — (process) | tracker | mark a worked issue `active` on start, remove on landing. | **Recorded as CLAUDE.md standing rule 4; applied to #5.** |
+| **bug-test** | — (clean) | pipeline | Live swarm(375 req, off-lab 0) -> confer completed + flagged WEAK (all support=no, no crash -- #5's fail-closed path) -> attack did NOT confirm. | **No new bugs. Conference fail-closes correctly end-to-end post-#5.** |

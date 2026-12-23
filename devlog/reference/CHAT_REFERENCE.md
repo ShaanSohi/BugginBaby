@@ -2808,4 +2808,23 @@ OPEN / NEXT (all Gurshaan's call): the F2 single-path-shell gap + the _corrobora
 
 ---
 
+## 96. NIGHT RUN (F2 evidence + public issues + FH9) reviewed -> DOCS-ONLY to public main, bright line held all night, no manufactured padding; F2 is THEORETICAL on real data
+
+WHAT: the night run finished within cutoff. Verified on-device. The push to public main was DOCS ONLY -- NO autonomous code change landed, the bright line stayed byte-identical through the whole night, and CC honestly REFUSED to manufacture padding (opened 4 genuine issues; no fake fixes). F2 turns out theoretical on real data. FH9 (32 ideas) is in -- Gurshaan will triage it next.
+
+NIGHT PUSH (435a5b7..13b72b5): DOCS ONLY -- devlog/firehoses/NIGHT_FIREHOSE_9.md (+194), devlog/reference/CHAT_REFERENCE (s95, +23), devlog/reports/MORNING_REPORT_2026-12-23_night.md (+56), docs/AUDIT_BACKLOG.md (+16). VERIFIED: 0 .py changed; bar primitives byte-identical + all 5 protected files blob-identical to pre-night 435a5b7; public main 0 identifiers tree+history. (The one test-file edit CC tried was reverted as redundant -> net 0 code.)
+
+PHASE 1 -- F2 evidence (HELD on f2-evidence=0882229): scanned EVERY stored confirm against the post-8_001 bar -> 0 single-path-shell groundings -> F2 is THEORETICAL on real data today (the bar is not producing this FP in practice -- a genuinely valuable result). Reproduced the synthetic red-team case; shadow fix (a structural is_spa_shell exclusion at 1 path) fixes it, 50/50 fuzz, 0 TP loss. docs/F2_DOSSIER.md + a together-session recommendation HELD on f2-evidence (confirmed 0 on main); the fix itself is [BRIGHT-LINE].
+
+PHASE 2 -- public issues: CC found the backlog's safe items already fixed (prior runs) + the README current -> NO safe non-bright-line code fix was warranted, and it correctly did NOT invent trivial padding. Opened 4 genuine, labeled, identifier-clean issues (+ created the bright-line / needs-together-session labels): #1 ResourceWarning (unclosed sqlite) [bug, open]; #2 F2 single-path SPA-shell [BRIGHT-LINE, open]; #3 _corroborate Lever-B scoping gap (live run a95a90) [BRIGHT-LINE, open]; #4 flaky live-swarm status=='ok' under CPU [bug, safeguard-adjacent, open]. The 2 BRIGHT-LINE issues were left OPEN/unfixed -- VERIFIED (no bar change landed). (Issues are CC-reported; I could not independently fetch the public issues page this turn -- the fetch service rate-limited it twice and the bridge has no gh auth -- Gurshaan can see them on the repo.)
+
+PHASE 3 -- FH9: devlog/firehoses/NIGHT_FIREHOSE_9.md, 32 ideas (9_001-9_032), tool-design level, dedup-checked, [BRIGHT-LINE]-tagged, ASCII, no attack playbooks. Grounded in tonight's state (the F2 frontier, the exact-vs-prefix / live-suite-as-the-gate lesson, a reusable merge-gate + dossier tooling, the public-repo era, review-UX collision views, test-hygiene guards, plus wild ones). TO TRIAGE NEXT (Gurshaan: "we'll go over the firehose next").
+
+SAFETY: bright line byte-identical through a full autonomous night (no bar edit); off-lab 0 (global 7548/0); the app /api/launch surface untouched; main-only pushed; all dev branches HELD / off the remote (f2-evidence, app-lab-mode, field-safety-design, readme-gen, fh8-evidence-2026-12-22, catalog-goldset) -- only corroboration-8001 is merged (prior run); repo identifier-clean; every commit noreply + Co-Authored-By: Claude Opus 4.8.
+
+STATUS: main=13b72b5 (PUBLIC, clean, bar unchanged). HELD: f2-evidence=0882229 (F2 dossier + the [BRIGHT-LINE] shadow fix) + app-lab-mode, field-safety-design, readme-gen, fh8-evidence-2026-12-22, catalog-goldset. GitHub now has a real issue tracker (4 open). s96 committed locally (rides the next CC push). NEXT: triage FH9 (next turn); then Gurshaan's calls -- the F2 together-session (optional, it is theoretical), the Lever-B together-session (#3), merge the app -> public, the eval -> public, M8 field capability behind its gates.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

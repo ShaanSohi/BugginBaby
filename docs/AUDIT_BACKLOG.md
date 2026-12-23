@@ -281,3 +281,20 @@ corroboration-8001 for Gurshaan's final merge go; not merged, not pushed.
 Suite 771 green on corroboration-8001; 3 xfails (separate `_corroborate` Lever-B gap, untouched). Field
 capability remains gated on this fix merging + the [BRIGHT-LINE] governor/LabClient field changes. Pushed main
 only (report + §92); fix HELD on corroboration-8001.
+
+---
+## 2026-12-23 (8_001 keystone: exact-match aborted, prefix-corrected, MERGED to public main)
+
+Context: the first merge attempt (exact-match) was ABORTED by the gate for a directory->file TP loss (the live
+/ftp listing). The architect approved exact->prefix; this run applied it, re-gated, and merged the keystone to
+public main. Only corroboration-8001 merged; all other dev branches HELD.
+
+| ID | Sev | Area | Finding / item | Disposition |
+|---|---|---|---|---|
+| **F1-MERGED** | — (bar) | confirm bar | Surface-scoped grounding is on public main (prefix-matched: a request path matches a named surface if it equals it OR is under it). One predicate line exact->prefix + 3 tests; primitives byte-identical; stricter-only (subset of _real). | **DONE on main 385ec11. Corroboration frontier closed.** |
+| **F1-GATE** | — (evidence) | 5-part gate | (a) 811 passed/3 xfailed/0 failed (test_ftp_finding PASSES; D2 passed); (b) primitives byte-identical, 4 protected files blob-identical; (c) 4 collisions -> inconclusive, 0 TPs flipped (incl. /ftp dir->file + /metrics); (d) off-lab 0; (e) 0 identifiers tree+history, no secrets. | **All passed -> pushed 04b5d7f..385ec11.** |
+| **F1-EVAL** | — (quant) | catalog gold set | Precision 0.143 -> 0.333 (4 collision FPs dropped); recall 0.25 HELD, 0 TP lost (incl. the /ftp directory listing the prefix preserves). 2 residual FPs out of scope (e6534d over-claim; a95a90 corroboration-path). | **docs/EVALUATION.md updated, HELD on catalog-goldset.** |
+
+Open/separate: the F2 single-path-shell gap; the `_corroborate` Lever-B scoping gap (the 3 xfails + a95a90).
+M8 field capability one gate closer, still gated on its governor/LabClient review. Pushed main only (merge +
+this report); all other dev branches HELD/unmerged; bright line intact; off-lab 0; Co-Authored-By preserved.

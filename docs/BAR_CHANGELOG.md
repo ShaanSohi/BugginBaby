@@ -35,4 +35,17 @@ bright line was verified byte-identical at that commit (or, for a deliberate cha
   confirmed verdicts, ALL `corroborated=None` -> Lever-B is a no-op on every one (10 before = 10
   after, 0 TP lost); the live `/ftp` TP still confirms; full suite 784 green.
 
+- **#5 Conference scorer floor + planner skip** (merged into `main`, authorized together-session
+  2026-12-23). The Conference `_rank` scorer loop and `plan_clusters` planner loop propagated an
+  `LLMError` (a truncated-JSON model output under load) as an unhandled crash, aborting the whole
+  conference -- while the falsifier step already degraded gracefully. Fix (mirrors falsify): `_rank`
+  catches `LLMError` and appends `_floored_item(c)` -- a `RankedItem` with `support='no'` and
+  **score = 0.0** (`likelihood * impact`, `impact=0`), built through the untouched primitives, so it
+  can never be prioritized or confirmed; `plan_clusters` catches `LLMError` and skips that cluster
+  (a coverage gap routed to the weak pile for the human, never a false-confirm). **sha-unchanged
+  proof:** `cites_real_evidence` = `700bfa2a831a`, `clamp_likelihood` = `a674a3cf5ab2`,
+  `_enforce_verdict` = `83e5cd76d5e2` -- ALL unchanged; `verdict`/`governor`/`labclient`/`lab_executor`
+  blob-identical; the `conference.py` diff is confined to exactly 3 hunks (the `_floored_item` helper
+  + the two loop try/excepts). Full suite 787 green (incl. 3 new fail-closed tests).
+
 ## Gate-PASS log (auto-appended by tools/gate.py --changelog)

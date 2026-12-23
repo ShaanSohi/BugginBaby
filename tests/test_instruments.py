@@ -14,6 +14,27 @@ SHELL = ('<!doctype html><html><head><title>OWASP Juice Shop</title>'
          '<script src="main.js"></script></head><body><app-root></app-root></body></html>')
 
 
+@pytest.fixture(autouse=True)
+def _close_instrument_connections(monkeypatch):
+    """Own the lifecycle of every read-only connection a test opens via ins._con, closing each at
+    teardown so none is garbage-collected unclosed (9_022 / issue #1)."""
+    opened = []
+    real_con = ins._con
+
+    def tracking(db=ins.DB):
+        c = real_con(db)
+        opened.append(c)
+        return c
+
+    monkeypatch.setattr(ins, "_con", tracking)
+    yield
+    for c in opened:
+        try:
+            c.close()
+        except Exception:
+            pass
+
+
 @pytest.fixture
 def db(tmp_path):
     p = tmp_path / "store.db"

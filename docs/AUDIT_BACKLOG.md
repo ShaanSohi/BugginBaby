@@ -211,3 +211,20 @@ the push awaits `gh`. Bright line untouched; no field dispatch; nothing pushed.
 New HEADs after the history rewrite (all SHAs changed): main 07ccd0d · app-lab-mode 35082c7 ·
 field-safety-design 38c628b · readme-gen cb11925 · fh8-evidence-2026-12-22 01999d1 · catalog-goldset c6fbb28.
 All HELD except main; nothing pushed. Author identity = the noreply; Co-Authored-By trailers preserved.
+
+---
+## 2026-12-22 (history-content identifier scrub + lab-mode app increments)
+
+Context: closed the gap the publish review caught — the tree + email metadata were clean, but pre-scrub
+commits still carried the local-identifier STRINGS in their blobs. Scrubbed history content, strengthened
+the gate, and continued the app (held). Nothing pushed; no remote.
+
+| ID | Sev | Area | Finding / item | Disposition |
+|---|---|---|---|---|
+| **S1** | — (publish) | history scrub | `git filter-repo --replace-text` over ALL 248 commits: username / device / home-paths -> placeholders, old email -> noreply (rules file derived + kept OUTSIDE the repo, never committed). Re-verify: **0** identifiers across every reachable blob+message AND the tree; `git log --all` = noreply only; bar byte-identical. | **Done on main (d39a7d0).** |
+| **S2** | — (gate) | pre-publish gate | Added **check (f) = 0 identifiers across ALL history** to a durable template (`docs/PUBLISH_GATE.md`) with the derive-don't-commit method — the exact gap a tree-only check missed. | **Done on main.** |
+| **S3** | — (app) | lab-mode app | B1 e2e (launch→governed subprocess→live ws→review, off-lab 0; ran live PASS). B2 run lifecycle (recent-runs + status + STOP of our own child; allowlist NOT widened). B3 live-view reconnect de-dup + faithful watch_live counts. B5 gated Field-mode affordance. B4 build-verify (one-file ≈29 MB, headless smoke PASS; spec path bug fixed → CI matrix hardened). | **HELD on app-lab-mode (468324c). 0 bright-line; off-lab 0; no field dispatch.** |
+
+Current HEADs (after Part A's content scrub, all SHAs changed again): main d39a7d0 · app-lab-mode 468324c ·
+field-safety-design 9cc9dbe · readme-gen 21e8f01 · fh8-evidence-2026-12-22 9c2dc58 · catalog-goldset 150b7bb.
+All HELD except main; nothing pushed. Gate (a)-(d)+(f) GREEN, (e) gh pending. Co-Authored-By trailers preserved.

@@ -13,9 +13,25 @@ import pytest
 from bugginbaby.config import load_settings
 from bugginbaby.governor import Mode, govern
 from bugginbaby.lab import inspect_labnet
+from tools.gate import offlab_count
 
 pytestmark = pytest.mark.live
 SETTINGS = load_settings()
+
+
+@pytest.fixture(autouse=True)
+def _assert_off_lab_zero(tmp_path):
+    """9_024: a test-wide containment tripwire. After EVERY live test, any store it wrote under
+    tmp_path must have zero requests that left the loopback gateway / the labnet -- belt-and-suspenders
+    over each test's own per-request assertions."""
+    yield
+    for db in tmp_path.rglob("bugginbaby.db"):
+        con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
+        try:
+            rows = [r[0] for r in con.execute("SELECT payload FROM events WHERE kind='http_request'")]
+        finally:
+            con.close()
+        assert offlab_count(rows) == 0, f"off-lab request(s) in {db}"
 
 
 def docker(*args: str) -> subprocess.CompletedProcess:

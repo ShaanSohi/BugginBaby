@@ -2785,4 +2785,27 @@ SAFETY: nothing pushed; bright line intact; main clean at pre-existing f5020c2; 
 
 ---
 
+## 95. THE KEYSTONE LANDED -> 8_001 surface-scoped grounding (prefix-corrected) is on PUBLIC main; the corroboration frontier is CLOSED
+
+WHAT: the bright-line confirm-bar change the project has built toward for months is DONE on public main (435a5b7). I reviewed the full lab_executor.py diff on public main on-device: it is exactly the approved + corrected change; primitives byte-identical; the /ftp directory->file TP preserved; the cross-body denial-collision FP class closed; public main clean. The exact-vs-prefix design gap was caught by the gate's live suite and corrected -- the whole discipline worked end to end.
+
+PHASE 1 -- the approved correction (corroboration-8001=3d29666): ONE predicate line, exact->prefix -- a request path matches a named surface if path == s OR path.startswith(s + "/") (a named directory scopes its subtree). +3 tests (dir->file kept, parent/sibling dropped, the "/" boundary). Still stricter-only (subset property green). The live test_ftp_finding_confirmed_with_impact now confirms; suite 774; barcheck: only that predicate line + the tests changed, primitives byte-identical.
+
+PHASE 2 -- re-merge, 5-part gate ALL PASS: (a) full suite 811 passed / 3 xfailed / 0 failed (test_ftp passes; the D2 live-swarm test passed too this run); (b) barcheck primitives byte-identical + verdict/conference/governor/labclient blob-identical + _scoped present; (c) live re-check: 4 collisions (9c5346, a2805b, 830e1c, e1c0e5) -> inconclusive, 0 TPs flipped (/metrics + the /ftp dir->file TP preserved); (d) off-lab 0 smoke; (e) publish gate clean. Pushed main 04b5d7f..385ec11.
+
+PHASE 3 -- honest quantification: catalog precision 0.143 -> 0.333 (4 collision FPs dropped); recall 0.25 HELD with 0 TP lost -- including, honestly this time, the /ftp directory-listing TP the prefix match preserves (the exact-match attempt lost it). docs/EVALUATION.md updated on catalog-goldset (741724c, HELD).
+
+PHASE 4 -- report + push: publish gate PASS, 385ec11..435a5b7.
+
+MY VERIFICATION (on public main 435a5b7): the lab_executor diff from pre-fix 04b5d7f is EXACTLY the 3 helpers (_SIG_SURFACE/_norm_path/_signal_surfaces/_scoped_grounding_bodies) + the corrected PREFIX predicate + the one gate line; _real_grounding_bodies / _normalize_decision / _corroborate byte-identical (ast-sha); verdict/conference/governor/labclient blob-identical to pre-fix; _scoped is `[b for b in _real_grounding_bodies(...) if on a named surface]` -- a structural subset; the landed prefix predicate simulates correct (/ftp dir->file TP KEPT, 9c5346 + a2805b DROPPED, /metrics TP KEPT, /ftprandom DROPPED by the "/" boundary); public main 0 identifiers tree + all history; remote main-only = local = 435a5b7; s91-s94 rode this push to public too.
+
+THE MILESTONE: the corroboration frontier -- the project's ceiling for months -- is CLOSED on public main. A confirmed finding is now grounded only on the body of the surface its signal names; the cross-body denial-collision FP class is closed (4 live FPs removed, 0 TP loss). Honest lesson: the approved design was underspecified on exact-vs-prefix; the merge gate's full LIVE suite caught the directory->file TP loss BEFORE public main; the prefix correction fixed it with the same stricter-only guarantee. Test-first + gate + hold-for-review + fail-closed-abort all did their job.
+
+SAFETY: authorized + twice-reviewed bright-line change; primitives byte-identical; stricter-only by construction (no new confirms possible); 0 TP loss; off-lab 0; public main clean; only corroboration-8001 merged (app-lab-mode, field-safety-design, readme-gen, fh8-evidence-2026-12-22, catalog-goldset all HELD / off the remote).
+
+OPEN / NEXT (all Gurshaan's call): the F2 single-path-shell gap + the _corroborate Lever-B scoping gap (the 3 xfails + a95a90) -- separate bright-line frontiers, each its own together-session; review/merge the app branch (/api/launch) -> makes the app public; M8 field capability is now one gate closer (corroboration done) but still gated on its own governor/LabClient bright-line review.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

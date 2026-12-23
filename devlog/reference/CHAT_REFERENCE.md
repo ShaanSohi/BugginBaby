@@ -2695,4 +2695,28 @@ STATUS: main=1f15cd4 (publish-READY -- clean history, gate green except gh). HEL
 
 ---
 
+## 91. POST-PUBLISH run reviewed -> app advanced (HELD), FULL test run (1 pre-existing env-flaky non-breach), EXE demo real+contained, report pushed to PUBLIC main (clean)
+
+WHAT: first run after going public. Continue-app + full-test + exe-demo + report-to-main. Verified on-device. BugginBaby is live at github.com/ShaanSohi/BugginBaby; this run advanced the app (held), ran the whole suite (one pre-existing env-flaky failure, NOT a breach), demoed the packaged exe on a real contained run, and pushed only the run report to PUBLIC main -- still identifier-clean.
+
+PUBLIC PUSH (8763ec7..d1e2b0a): the diff is report + AUDIT_BACKLOG + one .gitignore line ONLY (98 insertions, no code). VERIFIED: remote main = local main = d1e2b0a, main-only (no held branch on the remote); tree 0 identifiers, ALL history 0 (username/device/personal-email); dist/ + demo-shots/ + *.exe NOT tracked (not public); bar byte-identical on public main.
+
+PART B -- app increments (HELD on app-lab-mode=68790f9, suite 813):
+- Launch run-config: pick a roster + request budget; /api/launch validates the roster against the REGISTERED set (no arbitrary path) and clamps budget to [1,50], passing the existing --roster/--max-requests CLI flags (no core change).
+- Findings loop: clicking a recent run, or a "View findings" CTA on finish, opens the deep-linked review -> closes launch -> live-watch -> findings.
+- Merge-readiness: bugginbaby/app/README.md added. Bright-line 0; import allowlist NOT widened; NOT merged. (app-lab-mode's only non-app bugginbaby/ changes are READMEs + app.spec -- no core code.)
+
+PART C -- full test run (live e2e EXECUTED): app-lab-mode 850 passed / 1 failed / 3 xfailed (e2e PASS); main 800 / 1 / 3. off-lab 0 throughout (store 7,539 requests, 0 off-lab; every per-test containment assertion passed). The 1 failure (both branches) = test_swarm_real_model_dials_only_each_targets_gateway (tests/test_lab_live.py): all CONTAINMENT assertions pass; only status=="ok" fails because 4-way concurrent CPU inference returns a partial swarm -- an environment-reliability limit, NOT a breach, NOT from the app changes. VERIFIED the safeguard test is unchanged (main vs app-lab-mode identical); logged AUDIT_BACKLOG D2.
+
+PART D -- executable demo (real, contained): built dist/bugginbaby-app.exe (~29 MB), ran it packaged, drove a live LAB run through the browser: Launch (roster+budget) -> Live (matrix feed, governor containment decision, off-lab guard green) -> Findings (Broken Access Control, Confirmed, high). Demo run off-lab 0. 3 screenshots in demo-shots/ (gitignored, no window title/path/username in frame, NOT committed). To see it: double-click dist/bugginbaby-app.exe (boots 127.0.0.1:8000, opens the browser).
+
+PART E -- gate + push: gate PASS pre-push (0 identifiers tree+history+new files; metadata noreply-only; no tracked secrets; bright line byte-identical; suite green). Committed only the report + AUDIT_BACKLOG + the .gitignore line (not -A, so demo-shots/ and dist/ stayed out); pushed main only.
+
+NOTE (plumbing): main is PUBLIC now, so every main commit is world-visible -- the pre-publish gate (docs/PUBLISH_GATE.md) now governs every push to main. The bridge/VM used for these reviews has NO GitHub auth, so reference-log entries are committed locally and ride the NEXT CC push (CC pushes from the authed Windows side). This s91 is committed locally on main, ahead of the remote until that push.
+
+STATUS: main=d1e2b0a (PUBLIC, identifier-clean). HELD (local only, unpushed): app-lab-mode=68790f9, field-safety-design, readme-gen, fh8-evidence-2026-12-22, catalog-goldset. NEXT (Gurshaan's call): review/merge the app branch (/api/launch + allowlist -> makes the app public); the 8_001 surface-scoped-grounding together-session; M8 field capability behind its gates. Known: the D2 env-flaky live-swarm test (non-breach).
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

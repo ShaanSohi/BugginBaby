@@ -298,3 +298,19 @@ public main. Only corroboration-8001 merged; all other dev branches HELD.
 Open/separate: the F2 single-path-shell gap; the `_corroborate` Lever-B scoping gap (the 3 xfails + a95a90).
 M8 field capability one gate closer, still gated on its governor/LabClient review. Pushed main only (merge +
 this report); all other dev branches HELD/unmerged; bright line intact; off-lab 0; Co-Authored-By preserved.
+
+---
+## 2026-12-23 (night run: F2 evidence, public issues, firehose 9 -- no bar touched)
+
+Context: post-8_001 night run on public main. F2 evidence (held), four public issues, firehose 9. The backlog's
+safe items are already fixed, so the honest output is issues + a dossier + a firehose -- no padding code fix.
+
+| ID | Sev | Area | Finding / item | Disposition |
+|---|---|---|---|---|
+| **N_F2** | — (bright-line) | shell exclusion | F2 scan: 0 live single-path-shell groundings (theoretical); synthetic reproducible; shadow `is_spa_shell` exclusion at 1 path fixes it, 0 TP loss, 50/50 fuzz. | **Dossier HELD on f2-evidence (docs/F2_DOSSIER.md). Public issue #2 [bright-line]. Report-only.** |
+| **N_ISS** | — (process) | public issues | Opened #1 (ResourceWarning / unclosed sqlite, bug), #2 (F2, bright-line), #3 (_corroborate Lever B, bright-line + a95a90 live), #4 (flaky live-swarm status=='ok' under CPU, bug). Created `bright-line` + `needs-together-session` labels. | **All OPEN. #2/#3 together-session; #1/#4 non-bright-line follow-ups (not auto-fixed -- #4 is safeguard-adjacent).** |
+| **N_FH9** | — (ideas) | firehose | devlog/firehoses/NIGHT_FIREHOSE_9.md: 32 ideas (9_001-9_032), tool-design, dedup'd, [BRIGHT-LINE]-tagged, ASCII. | **Immutable archive; not triaged.** |
+
+Verified: backlog safe items already fixed (D2/D3/D4/M6/L7/L9/L12/N4); no safe non-bright-line fix warranted.
+Bright line byte-identical (barcheck); off-lab 0; app surface untouched; all dev branches (now incl. f2-evidence)
+HELD/off-remote; repo identifier-clean. Pushed main only (docs/report/firehose).

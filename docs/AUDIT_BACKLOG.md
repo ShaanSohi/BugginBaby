@@ -246,3 +246,21 @@ Full test run: app-lab-mode 850 passed / 1 failed (D2) / 3 xfailed; main 800 / 1
 (store 7539 requests, 0 off-lab; per-test containment all passed). Current HEADs: main \<this report commit\> ·
 app-lab-mode 68790f9 · field-safety-design 9cc9dbe · readme-gen 21e8f01 · fh8-evidence-2026-12-22 9c2dc58 ·
 catalog-goldset 150b7bb. Pushed main only; the four other branches HELD. Bright line intact; Co-Authored-By preserved.
+
+---
+## 2026-12-22 (M8 field-safety design advanced — INERT, design-only)
+
+Context: moved the field on-ramp forward as design only; adds NO capability to reach any target. All field
+work HELD on field-safety-design; only the report lands on main. Nothing dispatches.
+
+| ID | Sev | Area | Finding / item | Disposition |
+|---|---|---|---|---|
+| **F_036** | — (safety proof) | capability-absence | `tests/test_field_inert.py`: default-deny AST scan of `bugginbaby/field/**` — fails on any reach-capable (network/subprocess) import, any governor/LabClient/executor import, or any `__import__`/`exec`/`eval`/`compile`. **Non-vacuous** (catches injected `import socket`/`LabClient`). PASSES. | **HELD on field-safety-design (6346d91). The field path is proven to hold no reach.** |
+| **F_039** | — (field design) | time-box | `roe.within_window(window, at)` — pure, fail-closed, property-tested (refuses outside window AND when absent); `authorize` delegates to it. No dispatch. | **HELD. Inert predicate.** |
+| **F_037/F_040** | — (field design) | human-gate + disclosure | `docs/field/HUMAN_GATE.md` (per-action human gate, no autonomous loop) + `docs/field/DISCLOSURE.md` (coordinated-disclosure packaging, read-only, never auto-notify). Design only. | **HELD. `docs/FIELD_SAFETY_DESIGN.md` updated; bright-line items tagged, not implemented.** |
+
+Field CAPABILITY stays gated on (1) the 8_001 surface-scoped-grounding together-session and (2) Gurshaan's
+review of the [BRIGHT-LINE] governor/LabClient field changes (Mode.FIELD, approval token/broker, field executor
++ chokepoint-walk extension, per-request expiry re-check) — none implemented. Suite 794 green on
+field-safety-design; bright line byte-identical; off-lab 0 (no runs). Pushed main only (report + §91); field
+work HELD on field-safety-design (6346d91).

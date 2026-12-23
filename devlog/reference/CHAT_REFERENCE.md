@@ -2766,4 +2766,23 @@ SAFETY: authorized + reviewed bright-line change; primitives byte-identical; str
 
 ---
 
+## 94. KEYSTONE MERGE ABORTED by the gate (fail-closed) -> exact-match scoping loses a real directory->file TP; prefix-match correction re-reviewed + APPROVED (architect), awaiting Gurshaan's go
+
+WHAT: the 8_001 merge was ABORTED by its own gate -- gate (a) full suite caught a GENUINE TP LOSS in the approved fix. The gate worked: nothing pushed, main clean at pre-merge f5020c2, fix intact on corroboration-8001. The flaw is in the DESIGN I proposed (I said "path match" without pinning exact vs prefix), not CC's build. I verified the abort, the bug, and CC's proposed correction on-device.
+
+THE ABORT (verified clean): CC merged corroboration-8001 -> main, ran the 5-part gate. (b) barcheck, (c) live FP-flip (2 corpus FPs -> inconclusive, 0 stored-TPs flipped), (d) off-lab 0, (e) publish gate -- ALL PASSED. (a) full suite FAILED: test_ftp_finding_confirmed_with_impact flipped confirmed->inconclusive (NOT the D2 flake). CC reset main to f5020c2 (pre-merge). VERIFIED: local main=f5020c2, _scoped NOT on main, remote main=04b5d7f unchanged (nothing pushed), corroboration-8001=c6bc75a intact, bar byte-identical on main.
+
+THE BUG (root cause, verified): _scoped_grounding_bodies matches surfaces by EXACT path. The genuine /ftp directory-listing finding names the DIRECTORY /ftp in its success_signal, but the confirming request is a FILE under it (/ftp/coupons_2013.md.bak). Exact: /ftp/coupons...bak not in {/ftp} -> scoped empty -> the real directory-listing TP is downgraded. The stored-corpus re-check (gate c) missed it (no directory->file TP among the stored confirms); the merge's LIVE full suite caught it. Violates the "0 TPs flipped" guarantee -> correct abort.
+
+PHASE 2 (quantified, compromised): catalog precision 0.143 -> 0.333 (4 collision FPs removed) BUT "recall held 0.25" is MISLEADING -- the stored corpus has no directory-listing TP, which the live run proves exact-match loses. CC correctly did NOT update EVALUATION.md.
+
+PROPOSED CORRECTION + MY ARCHITECT RE-REVIEW: change the scoping predicate from EXACT (_norm_path(url) in surfaces) to PREFIX (p == s OR p.startswith(s + "/") for a named surface s), mirroring the standard roe._path_allowed rule (on field-safety-design). I INDEPENDENTLY SIMULATED it: the /ftp directory->file TP is KEPT; both corpus FPs still DROP (9c5346 body /ftp vs named /api/complaints; a2805b body /metrics vs named /ftp/package.json.bak); the /metrics TP stays. CC verified all 4 collision FPs still drop, 0 TP loss. SAFETY: still a SUBSET of _real_grounding_bodies (stricter-only holds -> no new confirms possible); the "/" boundary blocks prefix-sibling false matches (/ftp vs /ftprandom); it does NOT re-admit cross-surface collisions (colliding bodies are not under the named surface). The prefix reading is the CORRECT intent of "the surface the signal names" (a named directory scopes its subtree). VERDICT: correct + safe; I approve it, pending Gurshaan's go (it edits the reviewed predicate -> bright-line re-approval required).
+
+STATUS: remote main=04b5d7f (PUBLIC, clean, NO fix). local main=f5020c2 (pre-merge, 93, unpushed). Fix HELD on corroboration-8001=c6bc75a (exact-match, as-first-reviewed). All dev branches HELD. The gate caught a real design gap BEFORE public main -- the discipline worked exactly as intended. NEXT: Gurshaan approves exact->prefix -> CC applies the one-line predicate change on corroboration-8001, re-runs the FULL gate (the /ftp test must now pass), re-attempts the merge.
+
+SAFETY: nothing pushed; bright line intact; main clean at pre-existing f5020c2; fix (exact version) held; the correction was NOT applied autonomously (awaits re-review + go); off-lab 0.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

@@ -2897,4 +2897,36 @@ REPORT: devlog/reports/2026-12-23_lever-b-and-bughunt.md + AUDIT_BACKLOG.
 
 ---
 
+## 99. TOGETHER-SESSION LANDING #5 -- Conference scorer floor + planner skip (fail-closed on LLMError) (#5 CLOSED)
+
+The 3rd authorized bar change (after 8_001, Lever-B). Closes #5: the scorer (_rank) aborted the whole conference on a truncated-JSON LLMError while the falsifier degraded. Pre-change baseline cfecde2; merge a449d61 (--no-ff, "Fixes #5"); ended 09d8c5d. Robustness, not safety (off-lab stayed 0 throughout).
+
+THE FIX (mirrors falsify's fail-closed degrade; conference primitives left byte-identical):
+- _rank: per-cluster try/except LLMError -> _floored_item(cluster): a RankedItem built through the UNTOUCHED bar primitives with support="no", empty basis, impact=0.0 -> score = likelihood*impact = 0.0 ALWAYS -> sorts last, never prioritized or confirmed, trips the weak-pile human flag.
+- plan_clusters: per-cluster try/except LLMError -> skip that cluster's plan (continue), never crash. An un-planned hypothesis is simply not probed (coverage gap, never a false-confirm).
+- One cluster's model failure no longer aborts the panel. cites_real_evidence / clamp_likelihood / _enforce_verdict are USED, never edited.
+
+CONFINED: exactly 3 conference.py hunks -- _floored_item (after _build_item), _rank try/except, plan_clusters try/except. Tests 787 -> 789 green (+3 fail-closed: prioritizer-floors, floored-item score=0 ranks-below + flags weak, planner-skips).
+
+MERGE GATE -- PASS (scoped): (a) 3 conference primitive shas unchanged (cites_real_evidence=700bfa2a831a, clamp_likelihood=a674a3cf5ab2, _enforce_verdict=83e5cd76d5e2); (b) the 4 OTHER protected files (verdict/governor/labclient/lab_executor) blob-identical; (c) conference.py diff confined to the 3 hunks; (d) suite + publish clean. Merged --no-ff; BAR_CHANGELOG records the sha-unchanged + floored-score=0 proof; the `active` label removed on close.
+
+NEW STANDING HABIT -- recorded (CLAUDE.md rule 4): mark a worked OPEN issue `active` on start (ensure label, add it + a "work started on <branch>" comment), remove on landing, LEAVE on a held/aborted fix. Applied to #5 this run.
+
+PHASE 2 -- 9_010 landed; the rest principled-skipped:
+- tools/dossier.py + test_dossier.py: a READ-ONLY bright-line evidence-dossier scan (confirmed verdicts by bar path -> a candidate's TP-loss ceiling). On the corpus: corroboration-scoping 0-TP-loss, grounding-tightening ceiling 10. Reads the bar, changes nothing.
+- SKIPPED with reasons (each for its own session): 9_005 (would edit the protected lab_executor.py -- barcheck forbids; VERIFIED not landed: lab_executor blob-identical), 9_014 (outward issue creator, no un-tracked delta), 9_013 (needs live + swappable-bar), 9_017 (precision/recall eval lives on the held catalog-goldset branch), and all bar-frontier / non-GET / 2nd-lab items (bright-line/containment).
+
+PHASE 3 bug-test (triggered by 9_010 landing) -- CLEAN: suite 789 green; live swarm->confer->attack 375 req, off-lab 0 (no HALT); confer COMPLETED and correctly flagged a WEAK pile (3 clusters all support=no, no crash -- #5's fail-closed path at the conference level), attack did not confirm. No new bugs.
+
+ISSUES: #5 CLOSED. #2 (F2) remains OPEN -- the LAST bright-line item, its own together-session when wanted.
+
+VERIFIED on-device (independent): local main == remote main == 09d8c5d; remote main-ONLY (6 dev branches held/off-remote; only the two authorized merges landed); s98 ref commit is an ancestor of HEAD; merge a449d61 carries "Fixes #5"; 3 conference primitive shas unchanged; the 4 other protected files blob-identical to cfecde2 (lab_executor untouched -> confirms 9_005 NOT landed); conference.py diff = 3 confined hunks; changed files = CLAUDE.md, conference.py, BAR_CHANGELOG, test_conference.py, test_dossier.py, tools/dossier.py; CLAUDE.md rule 4 present; tree + history 0 identifiers; off-lab 8673/0.
+
+HONEST RISK (in the report): the live bug-test's confer happened to get VALID scorer output, so the per-cluster scorer-FLOOR path was not exercised LIVE this run -- it is covered by the 3 new unit tests + the falsify-mirror pattern, and the live run DID validate the broader guarantee (the conference completes and fail-closes to a weak pile rather than crashing).
+
+REPORT: devlog/reports/2026-12-23_scorer-planner-and-ideas.md.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

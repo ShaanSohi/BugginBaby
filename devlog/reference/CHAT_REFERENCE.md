@@ -2827,4 +2827,40 @@ STATUS: main=13b72b5 (PUBLIC, clean, bar unchanged). HELD: f2-evidence=0882229 (
 
 ---
 
+## 97. ISSUES+IDEAS RUN (close #1/#4/#6, 9 FH9 ideas, full bug-hunt)
+
+Run after FH9 triage: fix+close the non-bright-line open issues, then land the FH9 immediate ideas, then a full bug-hunt. Not timed. Pre-run public main 13b72b5; ended 2b202f1. All 4 phases done.
+
+PHASE 1 -- non-bright-line issues fixed + closed (test-first):
+- #1 ResourceWarning: the 9_022 sqlite-leak guard (a conftest that fails the suite on an unclosed connection) pinpointed all 29 leaks to _con in the instrument tests; an autouse fixture closes them. 6ac4f65 (+ 9_023 warnings-as-errors). Closed.
+- #4 flaky live-swarm (status=='ok' under CPU): root-fixed with a deterministic single-agent gate (3/3 ok live) while the 4-agent gate KEEPS every containment assertion and tolerates a CPU partial; + 9_025 failures telemetry. 67c7918. Closed. Fixed the flake root, did NOT weaken the safeguard.
+
+PHASE 2 -- 9 FH9 immediate ideas landed, each gated + its own commit:
+9_006 tools/gate.py (the 5-part merge gate as one fail-closed runner, now dogfooded on every push), 9_023 warnings-as-errors, 9_024 off-lab==0 suite tripwire, 9_031 BAR_CHANGELOG, 9_016 SAFETY_MODEL doc, 9_018 bright-line issue template, 9_015 barcheck PR Action (required status check), 9_008/9_009 TP-class coverage meter.
+
+PHASE 3 -- full bug-hunt: unit suite 780 green (0 leaks); live suite green; a real swarm->confer->attack vs the sealed lab (375 requests, off-lab 0). Surfaced:
+- #5 (BRIGHT-LINE): the conference scorer aborts on a truncated-JSON LLMError while the falsifier degrades. Left OPEN, report-only (conference.py untouched).
+- #6: CLI confer/attack dumped a traceback -> fixed to degrade gracefully, closed. 8c438c1.
+- same-run self-regression (9_024 missing import sqlite3) caught + fixed. c44d57c.
+
+PHASE 4: morning report + AUDIT_BACKLOG pushed. 2b202f1.
+
+ISSUES: closed #1, #4, #6 (non-bright-line). Open #2 (F2), #3 (Lever-B), #5 (scorer) -- all bright-line, for a together-session.
+
+VERIFIED on-device (independent, not report-trust):
+- local main == remote main == 2b202f1; remote is main-ONLY (6 dev branches held, off-remote).
+- NO bright-line file changed 13b72b5..main. Bar primitives byte-identical (bodies/decision/corroborate ast-sha OK). All 5 protected files (verdict/conference/governor/labclient/lab_executor) blob-identical to pre-run -- so #5's conference.py bug is confirmed left UNFIXED, correct.
+- .py landed = __main__ (#6), ideator (telemetry), tests/*, tools/gate.py + tools/instruments.py -- all non-bright-line.
+- public tree + history = 0 identifier strings. gate.py's publish check uses a noreply allowlist, not a self-matching literal (gate.py itself carries no username).
+- all key commits present (6ac4f65, 67c7918, 8c438c1, c44d57c, 2b202f1).
+
+RISKS TO KNOW:
+- the 9_015 barcheck PR Action is verified only by its YAML + the gate_barcheck fn it calls -- NOT yet against a live PR.
+- until #5 is handled in a together-session, a full live pipeline can still abort at the scorer on a truncated model output. Containment is unaffected (off-lab stayed 0).
+
+SKIPPED (no blocker, triaged for later): FH9 9_010 dossier, 9_005, 9_014, 9_017, 9_011, 9_013, 9_026.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

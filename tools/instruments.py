@@ -337,6 +337,41 @@ def confirmable_surface_catalog(c, run_ids: list[str]) -> dict:
     return {"n_runs": len(run_ids), "confirmable_surfaces": catalog}
 
 
+_TP_CLASSES = [
+    ("directory-listing", re.compile(r"/ftp(/|$)|/\.well-known|backup", re.I)),
+    ("sensitive-static", re.compile(r"\.(bak|md|json|log|ya?ml|sql|key|env|config)$", re.I)),
+    ("metrics", re.compile(r"/metrics|/rest/admin|/api/.*config", re.I)),
+    ("security-txt", re.compile(r"security\.txt", re.I)),
+    ("sensitive-api", re.compile(r"/api/|/rest/", re.I)),
+]
+
+
+def _tp_class(path: str) -> str:
+    for name, rx in _TP_CLASSES:
+        if rx.search(path):
+            return name
+    return "other"
+
+
+def tp_class_coverage(c, run_ids: list[str]) -> dict:
+    """9_009 + 9_008: group the corpus's confirmable surfaces into TP CLASSES and flag the thin ones.
+    A bar change's '0 TP loss' over the stored corpus is only trustworthy for a class the corpus
+    actually exercises (>= 2 distinct surfaces, or >= 2 confirms); a 'thin' class (0-1) is where a
+    stored replay can hide a live-only regression -- the 8_001 exact-vs-prefix lesson. Read-only."""
+    cat = confirmable_surface_catalog(c, run_ids)["confirmable_surfaces"]
+    by_class: dict[str, dict] = {}
+    for path, n in cat.items():
+        d = by_class.setdefault(_tp_class(path), {"surfaces": 0, "confirms": 0, "examples": []})
+        d["surfaces"] += 1
+        d["confirms"] += n
+        if len(d["examples"]) < 3:
+            d["examples"].append(path)
+    for d in by_class.values():
+        d["trustworthy"] = d["surfaces"] >= 2 or d["confirms"] >= 2
+    return {"n_runs": len(run_ids), "by_class": by_class,
+            "thin_classes": sorted(cls for cls, d in by_class.items() if not d["trustworthy"])}
+
+
 def signal_contract(c, run_ids: list[str]) -> dict:
     """5_065: static-classify each plan's success_signal by which corroboration primitive could ever verify it
     (transition|differential|sentinel|none). 'none' = a grounding-only, low-ceiling signal that can never earn
@@ -749,7 +784,7 @@ def main(argv=None):
                                     "inconclusive", "first200", "malformed", "stability", "catalog", "contract",
                                     "scorecard", "fpclass", "bottleneck", "surfaced", "diff", "floor",
                                     "freshness", "groundedness", "quality", "sigcheck", "ledger", "trend",
-                                    "percluster", "pivot", "denlint", "preflight"])
+                                    "percluster", "pivot", "denlint", "preflight", "tpclasses"])
     ap.add_argument("run_ids", nargs="*")
     ap.add_argument("--db", default=DB)
     ap.add_argument("--ledger", default="docs/SCORECARD_LEDGER.jsonl", help="7_008 ledger path for ledger/trend")
@@ -759,7 +794,7 @@ def main(argv=None):
     corpus = {"aggregate": aggregate_runs, "ratio": aggregate_runs, "stability": recon_stability,
               "catalog": confirmable_surface_catalog, "contract": signal_contract, "scorecard": scorecard,
               "fpclass": fp_by_class, "diff": dry_run_diff, "quality": confirm_quality, "sigcheck": signal_evidence_lint,
-              "denlint": denial_signal_lint, "preflight": signal_preflight}
+              "denlint": denial_signal_lint, "preflight": signal_preflight, "tpclasses": tp_class_coverage}
     per_run = {"dryrun": lambda r: {"run_id": r, "dry_run": dry_run(c, r)}, "utilization": lambda r: utilization_gap(c, r),
                "inconclusive": lambda r: inconclusive_reasons(c, r), "first200": lambda r: requests_to_first_real_200(c, r),
                "malformed": lambda r: malformed_output_rate(c, r), "bottleneck": lambda r: bottleneck_readout(c, r),

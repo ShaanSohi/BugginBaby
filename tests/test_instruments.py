@@ -171,6 +171,16 @@ def test_2c_confirmable_surface_catalog(db):
     assert cat.get("/ftp") == 1   # /ftp confirmed in run A
 
 
+def test_tp_class_coverage_groups_and_flags_thin(db):
+    """9_009/9_008: the corpus's confirmable surfaces grouped into TP classes, with thin (under-covered)
+    classes flagged -- the classes where a '0 TP loss' replay can hide a live-only regression."""
+    c = ins._con(db)
+    cov = ins.tp_class_coverage(c, ["A", "B"])
+    assert "directory-listing" in cov["by_class"]            # /ftp confirmed -> directory-listing
+    assert cov["by_class"]["directory-listing"]["surfaces"] >= 1
+    assert "directory-listing" in cov["thin_classes"]        # one surface/one confirm -> not trustworthy
+
+
 def test_2c_signal_contract(db):
     c = ins._con(db)
     sc = ins.signal_contract(c, ["A"])

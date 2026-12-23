@@ -21,3 +21,9 @@ ponytail (smallest complete change), apple-design (UI look & feel). Load each vi
    governor, the LabClient allowlist/caps, `clamp_likelihood`/`_BANDS`/floors, `adjudicate`, `_enforce_verdict`, the
    review read-only/loopback guarantees, or the chokepoint AST walk — **needs human review**. (The trainer's `import math`
    tripped the default-deny import allowlist; the fix was `** 0.5`, not widening the list.) [FH3 §265]
+
+4. **Mark a worked issue ACTIVE when you start it.** Before working any OPEN GitHub issue (any bugfix), first make it
+   visibly active: ensure the `active` label exists (`gh label create active --color FBCA04 --description "being worked
+   on" || true`), then `gh issue edit <n> --add-label active` + a one-line comment `work started on <branch>`. On
+   landing, the commit/merge `Fixes #n` closes it; then remove the `active` label. On a held or aborted fix, LEAVE it
+   `active`+open (it reflects held WIP). This keeps the public tracker honest about what is in flight.

@@ -333,3 +333,16 @@ full live pipeline bug-hunt. Every push ran the 5-part gate (tools/gate.py); bri
 
 Phase-3 live run: full suite 780 green (0 leaks); full live suite (`-m live`) all green; real swarm->confer->attack
 (375 requests, off-lab 0, containment held). Caught + fixed a same-run self-regression (9_024 missing import, c44d57c).
+
+---
+## 2026-12-23 (together-session: Lever-B surface-scoped corroboration LANDED; #3 closed)
+
+Context: authorized together-session landing of Lever-B (issue #3) -- a fail-safe WRAPPER around the
+byte-identical `_corroborate`. Merge 350c724, main 0712b25. Scoped barcheck + zero-TP-loss gate, then a bug-hunt.
+
+| ID | Sev | Area | Finding / item | Disposition |
+|---|---|---|---|---|
+| **#3** | — (bright-line, authorized) | corroboration | `_corroborate` transition/differential/sentinel were surface-blind -> cross-surface corroboration on the HIGH-confidence path. | **LANDED (`_corroborate_scoped` wrapper; `_corroborate` sha 93a9f057a275 UNCHANGED; 4 files blob-identical; diff confined to 3 helpers + 1 gate line; 784 green). TP preservation: 10/10 corpus confirms are corroborated=None -> no-op (0 TP lost); live /ftp confirms. CLOSED (Fixes #3).** |
+| **a95a90** | — (observation) | denial grounding | Cited as the Lever-B exemplar, but it is `corroborated=null` (a denial-grounded confirm, pre-8_001) -> Lever-B does not touch it. Its 401 body is what 8_001's denial-exclusion now strips, so it is a stale artifact, not a current corroboration FP. | **No action -- recorded. The corroboration gap Lever-B closes is latent/forward (no corroborated=True confirm in the corpus), like F2.** |
+| **#2 / #5** | — (bright-line) | bar / conference | F2 single-path shell / Conference scorer aborts on a truncated-JSON LLMError. | **OPEN, report-only. Each needs its own together-session.** |
+| **bug-hunt** | — (clean) | pipeline | Live swarm(375 req, off-lab 0) -> confer(exit 0) -> attack(correctly did NOT confirm a /ftp/*.bak 403 denial). | **No new bugs. Bar correct end-to-end post-Lever-B.** |

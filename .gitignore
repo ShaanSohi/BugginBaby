@@ -21,6 +21,7 @@ graphify-out/
 .review-demo/
 talk/
 .agents/
+demo-shots/
 desktop.ini
 skills-lock.json
 *.orig

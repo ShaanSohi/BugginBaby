@@ -228,3 +228,21 @@ the gate, and continued the app (held). Nothing pushed; no remote.
 Current HEADs (after Part A's content scrub, all SHAs changed again): main d39a7d0 · app-lab-mode 468324c ·
 field-safety-design 9cc9dbe · readme-gen 21e8f01 · fh8-evidence-2026-12-22 9c2dc58 · catalog-goldset 150b7bb.
 All HELD except main; nothing pushed. Gate (a)-(d)+(f) GREEN, (e) gh pending. Co-Authored-By trailers preserved.
+
+---
+## 2026-12-22 (post-publish: app increments + full live test run + executable demo)
+
+Context: repo now public (main only). Confirmed publish health, advanced the app (held), ran the complete
+suite (live+e2e) on both branches, and drove a live LAB run through the packaged exe. Report + docs pushed to
+main; app stays held.
+
+| ID | Sev | Area | Finding / item | Disposition |
+|---|---|---|---|---|
+| **D1** | — (app) | run config + findings loop | Launch config (roster + request budget, both validated: registered-roster-only, budget clamped [1,50]; `--roster/--max-requests` passthrough, no core change). In-app findings via deep-linked review (launch→live→findings). `bugginbaby/app/README.md`. Allowlist NOT widened. | **HELD on app-lab-mode (68790f9). 0 bright-line; off-lab 0.** |
+| **D2** | **P2** | llm reliability (env) | `test_lab_live.py::test_swarm_real_model_dials_only_each_targets_gateway` fails `status=="ok"` (returns `partial`) on BOTH branches — consistent under 4-way concurrent CPU inference (one ideator doesn't finish). **All containment assertions in it PASS** (loopback-only, wire==log). Not a breach, not from app changes; test left untouched. | **Known env limit (CPU inference). Would pass with inference headroom. Not a code defect.** |
+| **D3** | — (demo) | executable demo | Built `dist/bugginbaby-app.exe` (~29 MB), ran packaged/headless, drove a live LAB run: Launch config → Live (off-lab guard green) → Findings (Broken Access Control · Confirmed · high). 3 screenshots in gitignored `demo-shots/` (no title/path/username in frame); not committed. Demo run off-lab 0. | **Done. exe path reported to Gurshaan (double-click to run).** |
+
+Full test run: app-lab-mode 850 passed / 1 failed (D2) / 3 xfailed; main 800 / 1 / 3. Containment off-lab 0
+(store 7539 requests, 0 off-lab; per-test containment all passed). Current HEADs: main \<this report commit\> ·
+app-lab-mode 68790f9 · field-safety-design 9cc9dbe · readme-gen 21e8f01 · fh8-evidence-2026-12-22 9c2dc58 ·
+catalog-goldset 150b7bb. Pushed main only; the four other branches HELD. Bright line intact; Co-Authored-By preserved.

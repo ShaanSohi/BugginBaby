@@ -334,7 +334,8 @@ def _scoped_grounding_bodies(success_signal: str, responses: list,
     if not surfaces:
         return []
     on_surface = {r.body for r, (url, sig) in zip(responses, sent_sigs)
-                  if r is not None and r.body and _norm_path(url) in surfaces}
+                  if r is not None and r.body
+                  and any(_norm_path(url) == s or _norm_path(url).startswith(s + "/") for s in surfaces)}
     return [b for b in real if b in on_surface]
 
 

@@ -78,6 +78,35 @@ def test_scoped_unions_several_named_surfaces():
     assert lab_executor._scoped_grounding_bodies(sig, responses, sent_sigs) == [body]
 
 
+# --- prefix scoping (8_001 correction): a named directory scopes its subtree; the '/' boundary holds ---
+
+def test_scoped_keeps_a_file_under_a_named_directory():
+    """The approved exact->prefix correction (the live /ftp directory-listing TP): a signal naming a DIRECTORY
+    (/ftp) keeps a confirming body on a FILE UNDER it (/ftp/coupons_2013.md.bak)."""
+    body = "backup coupons dump: real confidential contents"
+    responses = [R(200, body)]
+    sent_sigs = [_at("/ftp/coupons_2013.md.bak")]
+    sig = "a GET of a file under /ftp returns HTTP 200 whose body is the real backup file"
+    assert lab_executor._scoped_grounding_bodies(sig, responses, sent_sigs) == [body]
+
+
+def test_scoped_drops_a_body_not_under_the_named_file():
+    """Prefix does NOT re-admit the collisions: a /ftp directory body is NOT under the named FILE
+    /ftp/package.json.bak (the 830e1c / e1c0e5 class) -> dropped -> inconclusive."""
+    responses = [R(200, "directory listing of /ftp")]
+    sent_sigs = [_at("/ftp")]
+    sig = "the /ftp/package.json.bak endpoint returns a 403"
+    assert lab_executor._scoped_grounding_bodies(sig, responses, sent_sigs) == []
+
+
+def test_scoped_prefix_respects_the_path_boundary():
+    """A named /ftp matches /ftp and /ftp/... but NOT a sibling like /ftprandom (the '/' boundary)."""
+    responses = [R(200, "unrelated body")]
+    sent_sigs = [_at("/ftprandom")]
+    sig = "a GET under /ftp returns the backup"
+    assert lab_executor._scoped_grounding_bodies(sig, responses, sent_sigs) == []
+
+
 def test_scoped_empty_when_signal_names_no_surface():
     """Approved fallback: a success_signal that names no URL path grounds nothing (stricter)."""
     responses = [R(200, "some real body content")]

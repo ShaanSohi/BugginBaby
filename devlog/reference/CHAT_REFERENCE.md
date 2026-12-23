@@ -2744,4 +2744,26 @@ STATUS: main=4b77c81 (PUBLIC, clean). HELD (local only): app-lab-mode=68790f9, f
 
 ---
 
+## 93. 8_001 SURFACE-SCOPED GROUNDING implemented + architect-reviewed -> HELD on corroboration-8001 for Gurshaan's FINAL merge go (the keystone)
+
+WHAT: the approved bright-line confirm-bar change is IMPLEMENTED, verified, and HELD on corroboration-8001 (c6bc75a). I reviewed the ACTUAL diff on-device (the together-session's review gate): it is exactly the approved design, stricter-only BY CONSTRUCTION, primitives byte-identical, tests honest. The fix is NOT on main yet -- it awaits Gurshaan's final merge go.
+
+THE CHANGE (corroboration-8001=c6bc75a): 3 new PURE helpers in lab_executor.py (_SIG_SURFACE regex, _norm_path, _signal_surfaces [ports the collide detector's extraction], _scoped_grounding_bodies) + ONE gate line:
+  bodies = _real_grounding_bodies(responses, sent_sigs)
+  -> bodies = _scoped_grounding_bodies(success_signal, responses, sent_sigs)
+_scoped = [b for b in _real_grounding_bodies(...) if b's request-URL path is a surface the success_signal NAMES] -- a SUBSET of _real by construction (union over named surfaces; empty-set fallback when none named / none on a named surface). So it can only turn confirm->inconclusive, never create a confirm.
+
+MY ON-DEVICE REVIEW (the review gate): the lab_executor.py diff is EXACTLY the gate line + the 3 helpers, nothing else; _corroborate / _real_grounding_bodies / _normalize_decision byte-identical (ast-sha); conference/verdict/governor/labclient.py blob-identical to main (so cites_real_evidence / adjudicate untouched); _scoped is a structural subset filter (verified from source, not only property-tested); the adapted existing bar tests are HONEST realism -- path-less synthetic success_signals now NAME the surface they already drive to; assertions + bodies unchanged, still assert confirmed -- NOT weakening. test_scoped_grounding.py pins: extraction == corpus named_surface (3/3), the 2 P2 FPs -> scoped empty, the /metrics TP kept, the union, the no-surface fallback, and a 400-case scoped<=real subset property.
+
+VERIFY (CC, on corroboration-8001): suite 771 passed / 3 xfailed (the 3 xfails = the SEPARATE _corroborate Lever-B gap, untouched). LIVE-bar re-check (replayed every confirmed cluster through the new bar + cross-checked with collide): of 7 confirms, 4 denial-collisions flip to INCONCLUSIVE -- the 2 labeled corpus FPs (9c5346, a2805b) + 2 MORE of the same class (830e1c, e1c0e5); the 2 TPs (44283e, e6534d) STAY confirmed; 0 TPs flipped, 0 pathless flips. off-lab 0 on a smoke run. HONEST NOTE: the fix flips 4 genuine FPs on the live bar, not just the 2 labeled -- a larger-but-correct precision gain, 0 TP loss.
+
+PUBLIC PUSH this run (4b77c81..04b5d7f): report + AUDIT_BACKLOG + s92 only. VERIFIED: fix NOT on main (main has no _scoped_grounding_bodies); public main clean (0 identifiers tree+history); remote main-only = local; held branches off the remote.
+
+STATUS: THE FIX IS HELD on corroboration-8001=c6bc75a, verified + architect-reviewed, awaiting Gurshaan's FINAL "merge it". On his go: CC merges corroboration-8001 -> main through the publish gate + pushes -> surface-scoped grounding lands on public main (the keystone done; the corroboration frontier closed). The F2 single-path-shell gap stays separate/open. M8 field capability stays gated but moves one gate closer once this merges.
+
+SAFETY: authorized + reviewed bright-line change; primitives byte-identical; stricter-only by construction (no new confirms possible); 0 TP loss; off-lab 0; fix not yet on main; commits noreply + Co-Authored-By: Claude Opus 4.8.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

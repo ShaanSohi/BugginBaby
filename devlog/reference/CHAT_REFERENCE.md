@@ -2863,4 +2863,38 @@ SKIPPED (no blocker, triaged for later): FH9 9_010 dossier, 9_005, 9_014, 9_017,
 
 ---
 
+## 98. TOGETHER-SESSION LANDING -- Lever-B surface-scoped corroboration (#3 CLOSED)
+
+The 2nd authorized bar change (after 8_001). Closes the _corroborate cross-surface gap: its transition/differential/sentinel checks saw a flat status list and corroborated across UNRELATED responses. Landed on public main. Pre-change main 2b202f1; merge 350c724 (--no-ff, "Fixes #3"); ended cfecde2.
+
+THE FIX (same pattern as 8_001 -- pinned primitive left byte-identical, stricter WRAPPER added):
+- _corroborate_scoped(success_signal, responses, sent_sigs): base = _corroborate(...) [UNTOUCHED]; if base is not True -> return base verbatim; else return True only if _corroboration_is_grounded(...), else demote True -> None.
+- _corroboration_is_grounded: re-derives which branch made base True (same precedence transition > sentinel > differential) and requires surface-coherence: transition = frm then a later to on the SAME exact path; differential = a differing pair on the SAME non-root resource collection (R2, via _collection/_same_collection); sentinel = marker in a body that survives _real_grounding_bodies (shells + 401/403 stripped).
+- FAIL-SAFE by construction: the only transition possible is True -> None (strong confirm -> grounding-gated). False and None pass through UNCHANGED -> can NEVER create a confirm from a False/None. The owner reviewed+authorized this design (R2 for the differential; xfails to be rewritten not xpass-flipped).
+- Gate: the SINGLE caller line swapped to _corroborate_scoped(success_signal, responses, sent_sigs). _corroborate itself unchanged.
+
+TESTS: harness extended resp(..., path=) to give responses distinct target_url surfaces. The 3 xfail characterizations REWRITTEN as passing scoped tests (each cross-surface case demoted + a same-resource companion preserved) + a monotonicity property test pinning the fail-safe (scoped never more permissive than base). Suite 784 green.
+
+MERGE GATE -- PASS (zero-TP-loss, scoped barcheck):
+- 3 primitive shas unchanged: _corroborate=93a9f057a275, _real_grounding_bodies=94b4ddaa69c1, _normalize_decision=eeea713c6fe0.
+- the 4 OTHER protected files (verdict/conference/governor/labclient) blob-identical.
+- lab_executor diff CONFINED: exactly ONE existing line changed (the gate swap); the rest is the additive helper block.
+- TP preservation PROVEN: corpus has 10 confirmed verdicts, ALL corroborated=None -> Lever-B is a no-op on every one (10 before = 10 after); live /ftp TP still confirms; monotonicity pins "never creates a confirm".
+- merged --no-ff; BAR_CHANGELOG appended with the sha-unchanged proof; tools.gate passes against the updated baseline; pushed.
+
+PHASE 3 bug-hunt -- CLEAN: full suite 784; live swarm->confer->attack 375 requests, off-lab 0 (no HALT); attack correctly REFUSED /ftp/package.json.bak -> 403 denial (no false-confirm; the bar is correct end-to-end post-Lever-B). No new bugs.
+
+ISSUES: #3 CLOSED. #2 (F2) and #5 (scorer) remain OPEN -- bright-line, each needs its own together-session.
+
+HONEST FINDING (in the report): a95a90, cited as the Lever-B exemplar, is actually corroborated=null -- a pre-8_001 denial-grounded confirm -- so Lever-B correctly does NOT touch it. NO corroborated=True confirm exists in the corpus today, so Lever-B is a LATENT/FORWARD gap closed PREVENTIVELY, not an active-FP fix. The confirm bar is now surface-scoped on BOTH axes: grounding (8_001) and corroboration (Lever-B).
+
+VERIFIED on-device (independent): local main == remote main == cfecde2; remote main-ONLY (6 dev branches held/off-remote, only the merge landed); merge 350c724 carries "Fixes #3"; 3 primitive shas unchanged; 4 other protected files blob-identical to pre-change; lab_executor diff confined to the 1-line gate swap + additive helpers; only lab_executor.py + test_lab_executor.py changed; tree + history 0 identifiers; off-lab 8298/0.
+
+RISK TO KNOW: #5 (Conference scorer aborts on a truncated-JSON LLMError while the falsifier degrades) is still latent -- this run's confer happened to get coherent model output, but under load a conference can still abort. Bright-line; stays open for its own together-session.
+
+REPORT: devlog/reports/2026-12-23_lever-b-and-bughunt.md + AUDIT_BACKLOG.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

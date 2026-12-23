@@ -2669,4 +2669,30 @@ STATUS: main=f2a806e (publish-prep, LOCAL; NOT publish-safe until history conten
 
 ---
 
+## 90. SCRUB + APP run reviewed -> history now genuinely clean (89 gap CLOSED); lab-mode app advanced (HELD); STILL LOCAL, nothing on GitHub yet
+
+WHAT: the combined pre-publish history-scrub + continue-building-the-app run finished. Verified on-device. History is now truly identifier-free (the 89 leak is closed), the app advanced on its held branch, and NOTHING is pushed -- 0 remotes; the repo does not exist on GitHub yet (confirmed against Gurshaan's own repo list -- BugginBaby is not among his 4 repos).
+
+PART A -- history scrub (main=1f15cd4): git filter-repo --replace-text rewrote ALL history (local username / device name / home-path variants -> placeholders, old personal email -> the noreply) from a rules file DERIVED from the environment and kept OUTSIDE the repo -- no literal ever typed into a tracked file, report, or commit message. RE-VERIFIED INDEPENDENTLY: 0 username blobs, 0 device blobs, 0 in commit messages, 0 personal-email blobs across every reachable commit; author+committer = only the noreply; current tree 0. The 89 history-content leak is CLOSED. Gate check (f) ("0 identifier strings across ALL history") is now durable in docs/PUBLISH_GATE.md with the derive-don't-commit method, so a tree-only check can never let a history leak through again.
+
+PART B -- lab-mode app (HELD on app-lab-mode=468324c, suite 805):
+- B1 end-to-end test ran LIVE and PASSED: launch spawns the governed subprocess, /ws/live streams it, review loads it, off-lab 0 (asserted + global store check: 0 of 7,539 requests off-lab). Skips cleanly if lab/Ollama are down.
+- B2 run lifecycle: recent-runs + live status + STOP (terminates only our own child; 404 otherwise). Import allowlist NOT widened (Popen.terminate, no new import).
+- B3 live-view robustness: fixed a reconnect feed-duplication bug; faithful watch_live stage/dials/finds/done line; off-lab guard first-class (green@0, red otherwise).
+- B5 polish: Field mode is a clearly gated affordance (lock + tooltip + aria), reinforcing no-field-dispatch.
+- B4 build-verify: one-file artifact ~29 MB, headless smoke PASS; fixed a latent .spec path-doubling bug (bugginbaby/bugginbaby/...) -> hardens the win/mac/ubuntu CI matrix.
+
+VERIFIED (me): 0 remotes (nothing pushed; corroborated by Gurshaan's GitHub screenshot). Bright line intact -- verdict/conference/governor/labclient/lab_executor all identical OID main vs app-lab-mode; bar byte-identical on main. PUBLISH_GATE.md present; 8 app files on app-lab-mode.
+
+NOTE: the environment is Windows (not the prompt's assumed Linux), so CC built/verified a WINDOWS one-file artifact; Linux/macOS come from the CI matrix. B4 added dist/+build/ to app-lab-mode's .gitignore (main already had them).
+
+PRE-PUBLISH GATE: (a) suite, (b) emails noreply-only, (c) tree 0, (d) secrets+ignores, (f) history 0 -- all GREEN. (e) gh auth = PENDING (owner-performed, interactive). It is the ONLY remaining blocker.
+
+SAFETY: bright line intact; off-lab 0; no field dispatch; nothing pushed; pre-scrub backup bundle saved outside the repo; all commits noreply identity + Co-Authored-By: Claude Opus 4.8. Suites: main 764, app-lab-mode 805.
+
+STATUS: main=1f15cd4 (publish-READY -- clean history, gate green except gh). HELD: app-lab-mode=468324c, field-safety-design=9cc9dbe, readme-gen=21e8f01, fh8-evidence-2026-12-22=9c2dc58, catalog-goldset=150b7bb. NEXT: Gurshaan runs `gh auth login` as ShaanSohi (interactive) -> CC pushes main ONLY (gated) -> BugginBaby appears at github.com/ShaanSohi/BugginBaby. Then app review/merge + the 8_001 corroboration together-session remain his to drive.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

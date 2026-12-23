@@ -3,4 +3,7 @@ pythonpath = ["."]
 testpaths = ["tests"]
 markers = ["live: needs the Docker lab running (docker compose up -d --wait)", "llm: calls the real local model via Ollama (slow: minutes)"]
 addopts = "-m 'not live and not llm' -p no:langsmith_plugin"
-filterwarnings = ["ignore:.asyncio.iscoroutinefunction. is deprecated:DeprecationWarning:langsmith.*"]  # 3rd-party, py3.14
+filterwarnings = [
+    "error::ResourceWarning",  # 9_023: a leaked resource (unclosed sqlite/socket/file) fails the suite; see tests/sqlite_guard.py (issue #1)
+    "ignore:.asyncio.iscoroutinefunction. is deprecated:DeprecationWarning:langsmith.*",  # 3rd-party, py3.14
+]

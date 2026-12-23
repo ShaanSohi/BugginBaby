@@ -339,6 +339,57 @@ def _scoped_grounding_bodies(success_signal: str, responses: list,
     return [b for b in real if b in on_surface]
 
 
+# ---- Lever-B: surface-scoped corroboration (together-session, authorized 2026-12-23) ----
+# A stricter WRAPPER around _corroborate (which stays byte-identical). Fail-safe by construction: a True is
+# kept only if the mechanical corroboration is coherent on ONE resource/route (and, for sentinels, not
+# shell-only); otherwise True is DEMOTED to None (defer to the 8_001 grounding gate). False and None pass
+# through UNCHANGED -> this can only ever make the gate STRICTER, never create a confirm.
+
+
+def _collection(path: str) -> str:
+    """Resource collection of a path = its parent (object-id last segment removed). '/api/BasketItem/1'
+    and '/2' share '/api/basketitem'; a root-level path maps to '' so unrelated roots never share one."""
+    return _norm_path(path).rsplit("/", 1)[0]
+
+
+def _same_collection(a: str, b: str) -> bool:
+    """R2: two paths address the SAME non-root collection (a real cross-object pair). /api/BasketItem/1 vs
+    /2 -> True; /metrics vs /legal.md -> False (not an IDOR)."""
+    ca = _collection(a)
+    return ca not in ("", "/") and ca == _collection(b)
+
+
+def _corroboration_is_grounded(success_signal: str, responses: list, sent_sigs) -> bool:
+    """Re-derive WHICH _corroborate branch yielded True (SAME regex precedence: transition > sentinel >
+    differential) and require it be surface-coherent."""
+    sig = success_signal or ""
+    real = [r for r in responses if r is not None]
+    m = _TRANSITION.search(sig)
+    if m:
+        frm, to = int(m.group(1)), int(m.group(2))
+        for i, ri in enumerate(real):                       # SAME resource flipped: frm then a LATER to
+            if ri.status == frm:                            # on the SAME exact path
+                pi = _norm_path(ri.target_url)
+                if any(rj.status == to and _norm_path(rj.target_url) == pi for rj in real[i + 1:]):
+                    return True
+        return False
+    sm = _SENTINEL.search(sig)
+    if sm and real:                                         # sentinel must be in a REAL body
+        grounded = _real_grounding_bodies(responses, sent_sigs)   # shells + 401/403 already stripped
+        return any(sm.group(1) in b for b in grounded)
+    if _DIFFERENTIAL.search(sig):                           # real IDOR: differing pair, SAME collection
+        return any(responses_differ(a, b) and _same_collection(a.target_url, b.target_url)
+                   for a, b in zip(real, real[1:]))
+    return False
+
+
+def _corroborate_scoped(success_signal: str, responses: list, sent_sigs) -> bool | None:
+    base = _corroborate(success_signal, responses)          # UNTOUCHED pinned primitive
+    if base is not True:
+        return base                                         # False / None pass through UNCHANGED
+    return True if _corroboration_is_grounded(success_signal, responses, sent_sigs) else None
+
+
 def _safe_cluster(cluster_id: str) -> str:
     """The agent name becomes a report id and a notebook filename, so it must match the store's
     `[a-z0-9_]+(\\.[a-z0-9_]+)*` rule. Fold the cluster_id down to one safe segment (lowercase,
@@ -555,7 +606,7 @@ class LabExecutor:
                 # (corroborate + M2 grounding + adjudicate) — this bar is UNCHANGED. Prove-and-stop:
                 # a surviving confirmed ends the loop with its impact grade.
                 if decision == "confirmed":
-                    corroborated = _corroborate(success_signal, responses)
+                    corroborated = _corroborate_scoped(success_signal, responses, sent_sigs)  # Lever-B: surface-scoped
                     # M2: an uncorroborated 'confirmed' must at least be GROUNDED — its cited basis must share a
                     # real token with a captured response body (the same check the Conference judges use). A
                     # confirm that cites nothing real is a rubber-stamp -> never stands as confirmed.

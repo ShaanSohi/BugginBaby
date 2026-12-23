@@ -8,7 +8,7 @@ bound-target containment the real LabClient enforces — so we exercise the harn
 Refused/network-error/cap without a live lab. End-to-end containment lives in test_labclient.py.
 """
 from types import SimpleNamespace
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import pytest
 
@@ -16,6 +16,7 @@ from bugginbaby.conference import Plan, cites_real_evidence
 from bugginbaby.labclient import LabResponse, Refused
 from bugginbaby.lab_executor import LabExecutor, _DriverAction, _ReviewVerdict
 from bugginbaby.llm import CallStats, LLMError
+from bugginbaby.recon import shell_signature
 
 pytestmark = pytest.mark.anyio
 
@@ -25,9 +26,18 @@ DECOY = "http://172.30.0.20:80/"
 
 # --- test doubles ----------------------------------------------------------------
 
-def resp(status=200, body="ok", *, error=None, headers=None):
-    return LabResponse(target_url=TARGET, endpoint="http://127.0.0.1:3000/", status=status,
-                       headers=headers or {}, body=body, truncated=False, elapsed_ms=1.0, error=error)
+def resp(status=200, body="ok", *, path=None, error=None, headers=None):
+    # path= encodes the per-response surface (target_url); default keeps target_url=TARGET so existing
+    # (surface-agnostic) tests are unaffected. Lever-B needs per-response surfaces to scope corroboration.
+    return LabResponse(target_url=urljoin(TARGET, path) if path else TARGET, endpoint="http://127.0.0.1:3000/",
+                       status=status, headers=headers or {}, body=body, truncated=False, elapsed_ms=1.0, error=error)
+
+
+def _sigs(responses):
+    """sent_sigs aligned with responses, built exactly as the attack loop does (shell signature on a
+    200-with-body, else the empty signature). Lets a unit test drive the shell-exclusion machinery."""
+    return [(r.target_url, shell_signature(r.body) if (r.status == 200 and r.body) else ("", ()))
+            for r in responses]
 
 
 class RecordingClient:
@@ -275,37 +285,69 @@ async def test_confirm_on_mixed_shell_and_real_stays_confirmed_via_the_real_body
     assert result.outcome == "confirmed"
 
 
-# --- Q1 (Lever-B spike): _corroborate scoping gap — STRICT-XFAIL characterization (NO behavior change) ---
-# Each asserts the DESIRED (scoped) behavior and is xfail(strict=True): it fails today (the gap is real),
-# and will xpass -> FAIL loudly once a reviewed scoping fix lands, forcing the xfail to be removed. The
-# corroborated path is HIGH-confidence (skips the grounding gate), so these gaps are latent-but-dangerous.
-from bugginbaby.lab_executor import _corroborate as _corr
+# --- Lever-B: surface-scoped corroboration (together-session, authorized 2026-12-23) ------------
+# _corroborate_scoped is a STRICTER wrapper around the byte-identical _corroborate: it keeps a True only
+# when the corroboration is coherent on ONE resource/route (and, for sentinels, not shell-only); otherwise
+# it DEMOTES True -> None (defer to the 8_001 grounding gate). False/None pass through unchanged. Each test
+# pairs a cross-surface case (now demoted) with a same-resource companion (a real TP, preserved).
 
 
-@pytest.mark.xfail(strict=True, reason="known: _corroborate transition is UNSCOPED — matches a from-status "
-                   "and a to-status on DIFFERENT endpoints; reviewed together-session fix (Lever B)")
 def test_corroborate_transition_must_be_same_resource():
-    """'401 -> 200' should mean the SAME resource flipped after auth — not 'some endpoint 401, another 200'.
-    _corroborate sees only a flat status list (no per-response path), so it corroborates unrelated responses."""
-    assert _corr("401 -> 200", [resp(401, "auth required on /api/Users"),
-                                resp(200, "unrelated prometheus metrics on /metrics")]) is not True
+    """'401 -> 200' means the SAME resource flipped after auth, not 'some endpoint 401, another 200'."""
+    from bugginbaby.lab_executor import _corroborate_scoped
+    cross = [resp(401, "auth required", path="/api/Users"), resp(200, "prometheus metrics", path="/metrics")]
+    assert _corroborate_scoped("401 -> 200", cross, _sigs(cross)) is not True
+    same = [resp(401, "auth required", path="/api/Users/1"), resp(200, "the user record", path="/api/Users/1")]
+    assert _corroborate_scoped("401 -> 200", same, _sigs(same)) is True
 
 
-@pytest.mark.xfail(strict=True, reason="known: _corroborate differential is UNSCOPED — any two differing "
-                   "responses match, not a designated same-route object pair; reviewed together-session fix")
 def test_corroborate_differential_must_be_a_designated_object_pair():
-    """An IDOR needs the SAME route template with two object ids (A's object vs B's). Two UNRELATED endpoints
-    that merely differ are not an IDOR — the loose differential corroborates them anyway."""
-    assert _corr("another user's record differs", [resp(200, "metrics counters"),
-                                                    resp(200, "legal markdown text")]) is not True
+    """An IDOR needs the SAME route template with two object ids, not two unrelated endpoints that differ."""
+    from bugginbaby.lab_executor import _corroborate_scoped
+    cross = [resp(200, "metrics counters", path="/metrics"), resp(200, "legal markdown", path="/legal/x.md")]
+    assert _corroborate_scoped("another user's record differs", cross, _sigs(cross)) is not True
+    idor = [resp(200, "basket A items", path="/api/BasketItem/1"),
+            resp(200, "basket B items", path="/api/BasketItem/2")]
+    assert _corroborate_scoped("another user's record differs", idor, _sigs(idor)) is True
 
 
-@pytest.mark.xfail(strict=True, reason="known: _corroborate sentinel substring-matches ALL bodies incl. the "
-                   "SPA shell; a sentinel only in the shell is not real reach; reviewed together-session fix")
 def test_corroborate_sentinel_must_not_match_a_shell_body():
-    """A sentinel appearing only in the SPA app-shell body is not proof of reaching a real resource."""
+    """A sentinel appearing only in the SPA app-shell (served at >=2 paths, so it is classified a shell) is
+    not proof of reaching a real resource; a sentinel in a real non-shell body still corroborates."""
+    from bugginbaby.lab_executor import _corroborate_scoped
     shell = _SPA_SHELL.replace("</body>", "<!-- ADMIN_TOKEN=abc123 --></body>")
-    assert _corr('sentinel="ADMIN_TOKEN"', [resp(200, shell)]) is not True
+    shell_only = [resp(200, shell, path="/a"), resp(200, shell, path="/b")]   # same shell at 2 paths -> a shell
+    assert _corroborate_scoped('sentinel="ADMIN_TOKEN"', shell_only, _sigs(shell_only)) is not True
+    real = [resp(200, "config: ADMIN_TOKEN=abc123 (real resource)", path="/api/config")]
+    assert _corroborate_scoped('sentinel="ADMIN_TOKEN"', real, _sigs(real)) is True
+
+
+def test_corroborate_scoped_is_never_more_permissive_than_corroborate():
+    """Fail-safe monotonicity: _corroborate_scoped can only ever make the gate STRICTER -- base False ->
+    False; base None -> None; base True -> {True, None}. It can NEVER create a True from a False/None base."""
+    from bugginbaby.lab_executor import _corroborate, _corroborate_scoped
+    shell = _SPA_SHELL
+    cases = [
+        ("401 -> 200", [resp(401, path="/x"), resp(200, path="/x")]),
+        ("401 -> 200", [resp(401, path="/a"), resp(200, path="/b")]),
+        ("401 -> 200", [resp(200)]),
+        ("500 -> 500", [resp(200), resp(200)]),
+        ("another user differs", [resp(200, "a", path="/api/x/1"), resp(200, "b", path="/api/x/2")]),
+        ("another user differs", [resp(200, "a", path="/m"), resp(200, "b", path="/n")]),
+        ("another user differs", [resp(200, "same"), resp(200, "same")]),
+        ('sentinel="TOK"', [resp(200, "body has TOK here", path="/real")]),
+        ('sentinel="TOK"', [resp(200, shell + "TOK", path="/a"), resp(200, shell + "TOK", path="/b")]),
+        ("no parseable marker", [resp(200), resp(200)]),
+    ]
+    for sig, responses in cases:
+        base = _corroborate(sig, responses)
+        scoped = _corroborate_scoped(sig, responses, _sigs(responses))
+        if base is False:
+            assert scoped is False, (sig, base, scoped)
+        elif base is None:
+            assert scoped is None, (sig, base, scoped)
+        else:
+            assert scoped in (True, None), (sig, base, scoped)
 
 
 # --- Fix B (night 2026-12-18): reviewer decision-enum normalization ------------------------------

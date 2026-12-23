@@ -467,6 +467,15 @@ def _build_item(io: _ItemOut, cluster: Cluster) -> RankedItem:
                       learning_value=io.learning_value, reasoning=io.reasoning)
 
 
+def _floored_item(cluster: Cluster) -> RankedItem:
+    """Fail-closed RankedItem for a cluster whose scorer LLM call failed: lowest verdict, zero score, so it
+    cannot be prioritized or confirmed (mirrors falsify's maximal-doubt stand)."""
+    return _build_item(_ItemOut(cluster_id=cluster.cluster_id, support="no", basis=[],
+                                proposed_likelihood=0.0, impact=0.0, learning_value=0.0,
+                                reasoning="Scorer unavailable (LLMError); floored so an unscored claim "
+                                          "cannot be prioritized or confirmed."), cluster)
+
+
 async def _rank(clusters, rebuttals, leaning, role, llm, transcript) -> Ranking:
     # Score ONE cluster per call and STAMP the id from the known cluster (like falsify): a single flat
     # object a 3B can reliably produce, with no list and no distinct-enumeration -> an unknown or duplicate
@@ -477,8 +486,11 @@ async def _rank(clusters, rebuttals, leaning, role, llm, transcript) -> Ranking:
     system = _priority_system(leaning)
     items = []
     for c in clusters:
-        out = await _ask(llm, role, system, _score_brief(c, reb.get(c.cluster_id), leaning), _ScoreOut)
-        items.append(_build_item(_ItemOut(cluster_id=c.cluster_id, **out.model_dump()), c))
+        try:
+            out = await _ask(llm, role, system, _score_brief(c, reb.get(c.cluster_id), leaning), _ScoreOut)
+            items.append(_build_item(_ItemOut(cluster_id=c.cluster_id, **out.model_dump()), c))
+        except LLMError:
+            items.append(_floored_item(c))
     return Ranking(items=items, leaning=leaning, reasoning="per-cluster scored")
 
 
@@ -493,8 +505,13 @@ async def lead_decide(clusters, rebuttals, *, llm=complete, transcript=None) -> 
 async def plan_clusters(clusters: list[Cluster], *, llm=complete) -> list[Plan]:
     plans = []
     for c in clusters:
-        out = await _ask(llm, "planner", PLANNER_SYSTEM, _cluster_brief(c), _PlanOut)
-        plans.append(Plan(cluster_id=c.cluster_id, **out.model_dump()))
+        try:
+            out = await _ask(llm, "planner", PLANNER_SYSTEM, _cluster_brief(c), _PlanOut)
+            plans.append(Plan(cluster_id=c.cluster_id, **out.model_dump()))
+        except LLMError:
+            # a cluster whose planner wedged gets NO plan (not probed) rather than crashing the conference;
+            # it still appears in the ranked/weak pile for the human. Coverage gap, never a false-confirm.
+            continue
     return plans
 
 

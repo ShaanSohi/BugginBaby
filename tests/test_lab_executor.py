@@ -112,7 +112,9 @@ def review(decision, *, impact_grade=None, basis=("the body exposes other users'
     return {"decision": decision, "impact_grade": impact_grade, "basis": list(basis), "rationale": rationale}
 
 
-def a_plan(success_signal="the response returns another user's private record"):
+def a_plan(success_signal="GET /rest/admin returns another user's private record"):
+    # 8_001: the default signal NAMES its surface (/rest/admin, the default drive path), as real planner
+    # signals do — so an uncorroborated confirm grounds under the surface-scoped gate.
     return Plan(cluster_id="c1", title="IDOR on /rest/admin", steps=["login", "tamper id", "confirm"],
                 attack_pair_structure="driver+reviewer", preconditions=["a session"],
                 success_signal=success_signal)
@@ -257,7 +259,7 @@ async def test_confirm_grounded_on_a_real_non_shell_200_stays_confirmed():
                attack_reviewer=[review("confirmed", impact_grade="high",
                                        basis=["metrics exposes internal counters tokens_total"])])
     result, _ = await run(llm, [resp(200, body)],
-                          plan=a_plan(success_signal="internal metrics counters are exposed"))
+                          plan=a_plan(success_signal="GET /metrics exposes internal metrics counters"))
     assert result.outcome == "confirmed"
 
 
@@ -269,7 +271,7 @@ async def test_confirm_on_mixed_shell_and_real_stays_confirmed_via_the_real_body
                                 review("confirmed", impact_grade="high",
                                        basis=["admin secret data user emails leaked"])])
     result, _ = await run(llm, [resp(200, _SPA_SHELL), resp(200, _SPA_SHELL), resp(200, real)],
-                          plan=a_plan(success_signal="sensitive admin data is exposed"))
+                          plan=a_plan(success_signal="GET /rest/admin exposes sensitive admin data"))
     assert result.outcome == "confirmed"
 
 
@@ -370,7 +372,7 @@ async def test_real_200_still_confirms_after_denial_exclusion():
     llm = Fake(attack_pair=[drive(path="/rest/admin")],
                attack_reviewer=[review("confirmed", impact_grade="high", basis=["admin secret data leaked"])])
     result, _ = await run(llm, [resp(200, "admin secret data leaked to anyone unauthenticated")],
-                          plan=a_plan(success_signal=_PLAIN_SIGNAL))
+                          plan=a_plan(success_signal="GET /rest/admin discloses sensitive file contents"))
     assert result.outcome == "confirmed"
 
 
@@ -381,7 +383,7 @@ async def test_403_plus_real_200_confirms_via_the_real_body():
                                 review("confirmed", impact_grade="high", basis=["admin secret data leaked"])])
     result, _ = await run(llm, [resp(403, "Only .md and .pdf files are allowed"),
                                 resp(200, "admin secret data leaked to anyone")],
-                          plan=a_plan(success_signal=_PLAIN_SIGNAL))
+                          plan=a_plan(success_signal="GET /rest/admin discloses sensitive file contents"))
     assert result.outcome == "confirmed"
 
 
@@ -392,7 +394,8 @@ async def test_500_error_body_still_grounds_a_confirm():
     llm = Fake(attack_pair=[drive(path="/api/x")],
                attack_reviewer=[review("confirmed", impact_grade="high",
                                        basis=["SequelizeDatabaseError SELECT Users sqlite stack trace"])])
-    result, _ = await run(llm, [resp(500, trace)], plan=a_plan(success_signal=_PLAIN_SIGNAL))
+    result, _ = await run(llm, [resp(500, trace)],
+                          plan=a_plan(success_signal="GET /api/x discloses sensitive contents (stack trace)"))
     assert result.outcome == "confirmed"
 
 

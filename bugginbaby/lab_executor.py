@@ -297,6 +297,48 @@ def _real_grounding_bodies(responses: list, sent_sigs: list[tuple[str, tuple]]) 
             if r is not None and r.body and sig not in shells and r.status not in (401, 403)]
 
 
+# 8_001 surface-scoped grounding — the approved confirm-bar change. Pure, self-contained; the bar primitives
+# (_corroborate / cites_real_evidence / adjudicate / _normalize_decision) stay byte-identical — this only
+# filters the gate's INPUT, like the SPA-shell/denial exclusion already inside _real_grounding_bodies.
+_SIG_SURFACE = re.compile(r"/[\w./%-]+")
+
+
+def _norm_path(url: str) -> str:
+    """A URL or path -> its bare, lowercased path (scheme+host and query stripped). Matches the extraction the
+    collide detector / FP-corpus builder uses, so the bar and the evidence agree on a surface."""
+    return re.sub(r"^https?://[^/]+", "", url or "").split("?")[0].rstrip("/").lower() or "/"
+
+
+def _signal_surfaces(success_signal: str) -> list[str]:
+    """The surface(s) a success_signal NAMES — every url-path-like token, normalized, in text order (deduped).
+    The FIRST is the collide detector's `named_surface`; scoping unions over all of them (a confirm may
+    legitimately ground on any surface the signal names)."""
+    out: list[str] = []
+    for m in _SIG_SURFACE.findall(success_signal or ""):
+        p = _norm_path(m)
+        if p not in out:
+            out.append(p)
+    return out
+
+
+def _scoped_grounding_bodies(success_signal: str, responses: list,
+                             sent_sigs: list[tuple[str, tuple]]) -> list[str]:
+    """`_real_grounding_bodies`, SCOPED to the surface(s) the success_signal names: keep only the real bodies
+    whose request URL path matches a named surface (case-insensitive; union when several are named). Approved
+    fallback -> empty set when the signal names no surface, or no kept body is on a named surface.
+
+    STRICTER-ONLY: the result is a SUBSET of `_real_grounding_bodies(responses, sent_sigs)` (it only filters),
+    so it can only ever turn a confirm INTO an inconclusive, never create one."""
+    real = _real_grounding_bodies(responses, sent_sigs)
+    surfaces = set(_signal_surfaces(success_signal))
+    if not surfaces:
+        return []
+    on_surface = {r.body for r, (url, sig) in zip(responses, sent_sigs)
+                  if r is not None and r.body
+                  and any(_norm_path(url) == s or _norm_path(url).startswith(s + "/") for s in surfaces)}
+    return [b for b in real if b in on_surface]
+
+
 def _safe_cluster(cluster_id: str) -> str:
     """The agent name becomes a report id and a notebook filename, so it must match the store's
     `[a-z0-9_]+(\\.[a-z0-9_]+)*` rule. Fold the cluster_id down to one safe segment (lowercase,
@@ -521,7 +563,7 @@ class LabExecutor:
                         # SPA-shell fix: exclude shell-echo bodies from the grounding set BEFORE the
                         # (unchanged) cites_real_evidence check, so a confirm resting only on SPA-shell 200s
                         # grounds against nothing real -> the existing ungrounded->INCONCLUSIVE downgrade fires.
-                        bodies = _real_grounding_bodies(responses, sent_sigs)
+                        bodies = _scoped_grounding_bodies(success_signal, responses, sent_sigs)  # 8_001: scope to named surface
                         if not cites_real_evidence(verdict.basis, bodies):
                             decision = "inconclusive"
                     if decision == "confirmed":

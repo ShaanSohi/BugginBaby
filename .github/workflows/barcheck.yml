@@ -1,0 +1,51 @@
+name: barcheck
+
+# 9_015: mechanically enforce the bright line on public PRs. If a PR changes a bar primitive or a
+# protected file, the barcheck fails UNLESS the PR carries the `bright-line` label (an acknowledged,
+# maintainer-reviewed change). A bar edit without the label is blocked. Pure stdlib + git; no deps.
+
+on:
+  pull_request:
+    paths:
+      - "bugginbaby/verdict.py"
+      - "bugginbaby/conference.py"
+      - "bugginbaby/governor.py"
+      - "bugginbaby/labclient.py"
+      - "bugginbaby/lab_executor.py"
+      - "tools/gate.py"
+
+jobs:
+  barcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bright line must be byte-identical to base (unless labeled bright-line)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          git fetch origin "$BASE_REF":"refs/remotes/origin/$BASE_REF"
+          python - <<'PY'
+          import os, sys
+          from tools.gate import gate_barcheck
+          base = "origin/" + os.environ["BASE_REF"]
+          labels = {s for s in os.environ.get("LABELS", "").split(",") if s}
+          ok, detail = gate_barcheck(base)
+          print(detail)
+          if ok:
+              print("Bright line byte-identical -- OK.")
+              sys.exit(0)
+          if "bright-line" in labels:
+              print("Bright line CHANGED, but the PR carries the 'bright-line' label -- "
+                    "allowed; a maintainer together-session must still approve it.")
+              sys.exit(0)
+          print("::error::A bar primitive / protected file changed WITHOUT the 'bright-line' label. "
+                "Open a [bright-line] issue and get maintainer review, or add the label if this is an "
+                "intended, reviewed change. See docs/SAFETY_MODEL.md.")
+          sys.exit(1)
+          PY

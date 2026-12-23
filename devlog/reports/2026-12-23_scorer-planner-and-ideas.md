@@ -49,7 +49,7 @@ the human. A wedged planner skips that cluster (a coverage gap, never a false-co
   (TP-loss ceiling) is already covered by 9_010.
 - **9_017** reproducible-eval badge -- the precision/recall eval (`tools/goldset_eval.py`) is on the HELD
   `catalog-goldset` branch, not on main; the badge needs that eval to land first (its own session).
-- **02-towards-the-end:** the cleanest non-bright-line candidate is §244 (hallucinated-endpoint detector, a
+- **02-towards-the-end:** the cleanest non-bright-line candidate is s244 (hallucinated-endpoint detector, a
   read-only instrument) -- deferred this run to keep the required phases well-attended; a good future win.
 - **Bar-frontier / containment:** 9_001-9_004, 9_027 (all bar edits), 9_011 (non-GET -> LabClient/containment),
   2nd-lab-target work (labnet) -- all BRIGHT-LINE, report-only, each needs its own together-session.

@@ -135,6 +135,9 @@ async def test_swarm_records_partial_failure(store):
     finished = {e["agent"]: e["payload"]["status"] for e in await store.events(summary["run_id"])
                 if e["kind"] == "agent_finished"}
     assert finished["broken_access_control.insider"] == "llm_error"
+    # 9_025 partial-swarm telemetry: the summary names WHICH agents failed and with what status.
+    assert summary["failures"].get("broken_access_control.insider") == "llm_error"
+    assert len(summary["failures"]) == 2 and set(summary["failures"].values()) == {"llm_error"}
 
 
 @pytest.mark.anyio

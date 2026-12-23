@@ -313,6 +313,7 @@ async def _summary(store: Store, run_id: str, results: list, started: float) -> 
         "run_id": run_id,
         "status": "ok" if results and ok == len(results) else ("failed" if ok == 0 else "partial"),
         "agents": dict(Counter(st for _, st in results)),
+        "failures": {agent: st for agent, st in results if st != "ok"},  # 9_025: which ideator failed + its status
         "max_concurrent": max((e["payload"]["running"] for e in events if e["kind"] == "agent_started"), default=0),
         "wall_s": round(time.monotonic() - started, 1),
         "requests": sum(1 for e in events if e["kind"] == "http_request"),

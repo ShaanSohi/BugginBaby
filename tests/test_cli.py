@@ -22,3 +22,29 @@ def test_usage_error_is_not_lab():
     with pytest.raises(SystemExit) as e:
         cli.main([])
     assert e.value.code != 0
+
+
+def test_confer_handles_llmerror_gracefully(monkeypatch, capsys, tmp_path):
+    """#6: a model failure during the Conference degrades to a clean exit 1, not a traceback."""
+    import asyncio
+
+    from bugginbaby import conference
+    from bugginbaby.llm import LLMError
+    from bugginbaby.store import Store
+
+    monkeypatch.setenv("BUGGINBABY_DATA", str(tmp_path))
+
+    async def seed():
+        async with await Store.open(tmp_path) as s:
+            rid = await s.start_run("http://172.30.0.10:3000/")
+            await s.event(rid, "run_started", "swarm")
+            return rid
+
+    rid = asyncio.run(seed())
+
+    async def boom(*a, **k):
+        raise LLMError("model output truncated")
+
+    monkeypatch.setattr(conference, "run_conference", boom)
+    assert cli.main(["confer", rid]) == 1
+    assert "model" in capsys.readouterr().out.lower()

@@ -103,6 +103,7 @@ def _confer(args) -> int:
     from rich.console import Console
 
     from bugginbaby import conference
+    from bugginbaby.llm import LLMError
     from bugginbaby.store import Store
 
     load_dotenv()
@@ -114,7 +115,11 @@ def _confer(args) -> int:
                 return None
             return await conference.run_conference(args.run_id, store=store)
 
-    result = asyncio.run(run())
+    try:
+        result = asyncio.run(run())
+    except LLMError as e:
+        console.print(f"[red]model failure:[/red] {e}")
+        return 1
     if result is None:
         console.print(f"unknown run {args.run_id}")
         return 2
@@ -140,6 +145,7 @@ def _attack(args) -> int:
 
     from bugginbaby.conference import Plan, RankedItem
     from bugginbaby.executor import select_executor
+    from bugginbaby.llm import LLMError
     from bugginbaby.store import Store
 
     load_dotenv()
@@ -164,7 +170,11 @@ def _attack(args) -> int:
             from bugginbaby.lab_executor import attack_ranked_plans
             return await attack_ranked_plans(args.run_id, ranked, plans, store=store, executor=executor)
 
-    result = asyncio.run(run())
+    try:
+        result = asyncio.run(run())
+    except LLMError as e:
+        console.print(f"[red]model failure:[/red] {e}")
+        return 1
     if result is None:
         console.print(f"unknown run {args.run_id}")
         return 2

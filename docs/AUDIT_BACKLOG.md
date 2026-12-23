@@ -264,3 +264,20 @@ review of the [BRIGHT-LINE] governor/LabClient field changes (Mode.FIELD, approv
 + chokepoint-walk extension, per-request expiry re-check) — none implemented. Suite 794 green on
 field-safety-design; bright line byte-identical; off-lab 0 (no runs). Pushed main only (report + §91); field
 work HELD on field-safety-design (6346d91).
+
+---
+## 2026-12-22 (8_001 surface-scoped grounding — APPROVED bright-line confirm-bar change, HELD)
+
+Context: implemented the together-session-approved confirm-bar change EXACTLY (surface-scoped grounding).
+Resolves the P2 cross-body-collision FP class (AUDIT_BACKLOG F1 / the 44283e-era precision problem). HELD on
+corroboration-8001 for Gurshaan's final merge go; not merged, not pushed.
+
+| ID | Sev | Area | Finding / item | Disposition |
+|---|---|---|---|---|
+| **F1-FIX** | — (bar) | confirm bar | At the gate, an uncorroborated confirm grounds only on bodies from the surface its success_signal NAMES. New helpers `_signal_surfaces` + `_scoped_grounding_bodies` (subset of `_real_grounding_bodies`, property-tested stricter-only); ONE gate line changed. Primitives byte-identical; verdict/conference/governor/labclient unchanged. | **HELD on corroboration-8001 (c6bc75a). For final merge go.** |
+| **F1-VERIFY** | — (evidence) | live-bar re-check | Extraction reproduces the FP-corpus named_surface (3/3). LIVE-bar replay: 4/4 collision confirms flip to inconclusive (the 2 corpus FPs 9c5346/a2805b + 2 same-class collisions 830e1c/e1c0e5), **0 TPs flipped** (44283e + e6534d stay confirmed), 0 pathless flips. off-lab 0 (smoke run). | **Verified. Precision class resolved; ≥2 FPs removed, 0 TP loss.** |
+| **F1-TESTS** | — (test realism) | bar tests | Existing bar tests with synthetic path-less success_signals adapted to name their surface (default a_plan + 5 confirm tests) — realistic, preserves intent. Inconclusive/corroborated tests unchanged. | **For merge review (flagged in the report).** |
+
+Suite 771 green on corroboration-8001; 3 xfails (separate `_corroborate` Lever-B gap, untouched). Field
+capability remains gated on this fix merging + the [BRIGHT-LINE] governor/LabClient field changes. Pushed main
+only (report + §92); fix HELD on corroboration-8001.

@@ -865,3 +865,45 @@ async def test_cluster_evidence_is_deduped():
                                               "broken_access_control.recon_maximalist"], "broken_access_control")))
     clusters = await cluster_findings(findings, llm=llm)
     assert clusters[0].evidence == ["E1", "shared", "E2"]
+
+
+# --- #5: scorer floor + planner skip -- fail-closed on LLMError (authorized together-session 2026-12-23) ---
+# Mirrors test_falsify_degrades_to_maximal_doubt_on_llmerror_not_crash: a scorer/planner LLMError must NOT
+# crash the conference. The scorer FLOORS that cluster (lowest verdict, zero score -> cannot be prioritized
+# or confirmed); the planner SKIPS it (a coverage gap, never a false-confirm).
+
+
+@pytest.mark.anyio
+async def test_prioritizer_degrades_to_floor_on_llmerror_not_crash():
+    from bugginbaby.llm import LLMError
+
+    def boom(role, system, user, schema):
+        raise LLMError("prioritizer wedged")
+
+    ranking = await prioritize([cluster(cid="c1")], [], "conservative", llm=boom)
+    assert len(ranking.items) == 1 and ranking.items[0].cluster_id == "c1"
+    assert ranking.items[0].judgment.support == "no" and ranking.items[0].score == 0.0
+
+
+def test_floored_scorer_item_ranks_below_real_and_flags_weak():
+    from bugginbaby.conference import _floored_item
+    floored = _floored_item(cluster(cid="c1"))
+    assert floored.score == 0.0 and floored.judgment.support == "no"
+    real = ranked_item("c2", 0.8, 0.7)                                    # a genuine scored item
+    assert floored.score < real.score                                     # a floored item sorts below a real one
+    res = assemble("run", ranking_of(floored), [], "consensus", CFG, 5)   # all-floored ranking
+    assert res.weak is True
+
+
+@pytest.mark.anyio
+async def test_planner_skips_cluster_on_llmerror_not_crash():
+    from bugginbaby.llm import LLMError
+
+    def planner_cb(user):
+        if "c1" in user:
+            raise LLMError("planner wedged")
+        return {"title": "t", "steps": ["s"], "attack_pair_structure": "single",
+                "preconditions": ["p"], "success_signal": "GET /x -> 200"}
+
+    plans = await plan_clusters([cluster(cid="c1"), cluster(cid="c2")], llm=Fake(planner=planner_cb))
+    assert [p.cluster_id for p in plans] == ["c2"]                        # c1 skipped (no plan), c2 planned, no crash

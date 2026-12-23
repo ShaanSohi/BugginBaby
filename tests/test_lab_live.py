@@ -3,6 +3,7 @@ import ipaddress
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import time
 

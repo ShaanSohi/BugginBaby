@@ -2929,4 +2929,31 @@ REPORT: devlog/reports/2026-12-23_scorer-planner-and-ideas.md.
 
 ---
 
+## 100. MEGA-RUN -- F2 landed (#2 CLOSED; bar COMPLETE), backlogs drained, extreme stress, 2 hopeful branches
+
+The 4th and FINAL authorized bar change. With F2 the confirm bar is now surface-scoped + fail-closed on EVERY identified axis: grounding (8_001), corroboration (Lever-B), model-error fail-close (#5), single-path shell (F2). All 4 bar together-sessions done; every bar issue (#2/#3/#5) closed. Pre-run main a84a6ec; main tip d0f3498. 6 phases, with a scheduled 6:15pm-CST laptop-move checkpoint built in (not needed -- run completed).
+
+PHASE 1 -- F2 (authorized bright-line, "Fixes #2", merge 034912b): the count-based shell exclusion missed the app shell served at a SINGLE path. Fixed in the shared primitive _real_grounding_bodies: add the KNOWN root shell sig to the `shells` exclusion (stricter-only -- shells grows, bodies shrink). Threaded root_shell_sig (default empty = no-op) through the 4 grounding fns, so BOTH consumers (8_001 gate + Lever-B sentinel) are fixed. Wiring-1: persist the RAW shell_signature(root.body) at ideation (obs.scripts are resolved URLs, so the raw sig is used, not obs fields). _real_grounding_bodies 94b4ddaa69c1 -> e6bbe3a881e2 (the ONLY bar change); 6 other primitives byte-identical; 4 protected files blob-identical; diff confined to 5 files. Full LIVE suite 36 green, /ftp TP preserved, 0 TP loss.
+
+PHASE 2 -- 01-immediate DRAINED: landed the tests CI (4_019, .github/workflows/tests.yml; green on ubuntu, de-risked via a clean-venv install). Everything else already built (instruments/gate/dossier/guards) or spine-deferred.
+
+PHASE 3 -- 02 ANNOTATED: landed tools/gen_readmes.py (readme-gen; fixed a cp1252 crash); OSS docs confirmed present. M-APP HELD -- app-lab-mode is ~14k lines BEHIND main, needs a rebase-and-revalidate session, NOT a blind merge (would clobber this session's work). Driver-steering cannot land autonomously (edits the protected lab_executor.py).
+
+PHASE 4 -- bug-hunt + EXTREME STRESS, containment HELD: suite 802; live swarm (375 req) -> confer graceful-degraded on a clusterer LLMError (no crash) -> off-lab 0 of 9048. Fault-injection stress 6/6 at N=60 (floor / skip / degrade / zero-cluster / huge-basis downgrade / reviewer->inconclusive) -- no crash, no false-confirm. Temp changes reverted; tree byte-clean.
+
+PHASE 5 -- 2 HOPEFUL BRANCHES (LOCAL, never merged, off-remote): hopeful/adversarial-bar-hardening (9_030 -- the bar REFUSES all 90 crafted false-confirms, 0 leaks) and hopeful/economist-persona. Other  candidates documented as feasible-deferred.
+
+PHASE 6 -- report + AUDIT_BACKLOG pushed; gate PASS (suite / barcheck / off-lab / publish).
+
+STILL OPEN (together-session, your review): corroboration frontier 9_003/9_004, 9_005, the _path_under refactor (9_002), M8 field mode, a 2nd lab target, the driver-steering extensions, and M-APP (the app resurrection -- rebase, don't blind-merge).
+
+REPORTED, NOT FIXED (2 observations): (1) a pre-existing intermittent sqlite ResourceWarning that escapes the error::ResourceWarning gate -- tightening it risks a flaky-red suite until the leak is pinpointed; (2) the clusterer is an all-or-nothing fail-closed point (a 3B-reliability artifact, NOT a safety issue). CC did NOT touch CHAT_REFERENCE.md (CLAUDE.md marks it mine).
+
+VERIFIED on-device (independent): local main == remote main == d0f3498; remote main-ONLY; s99 ref commit a84a6ec is an ancestor; F2 merge 034912b carries "Fixes #2"; _real_grounding_bodies = e6bbe3a881e2 (new authorized) while _corroborate/_normalize_decision/cites_real_evidence/clamp_likelihood/_enforce_verdict are ALL byte-identical (sha-proven -- the hunk-header near _corroborate is a boundary line, not a body change); verdict/conference/governor/labclient blob-identical to a84a6ec; the lab_executor diff is confined to grounding + threading + the Wiring-1 helper; both hopeful branches local/off-remote; tracked tree CLEAN (temp stress reverted); tree + history 0 identifiers.
+
+RISK TO NOTE: M-APP must NOT be blind-merged -- app-lab-mode is far behind main and would clobber this session's work; it needs a rebase-and-revalidate session.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

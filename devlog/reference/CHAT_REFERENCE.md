@@ -2956,4 +2956,33 @@ RISK TO NOTE: M-APP must NOT be blind-merged -- app-lab-mode is far behind main 
 
 ---
 
+## 101. NIGHT RUN -- adversarial bar-hardening guard LANDED, economist HELD, sqlite leak fixed (bar COMPLETE + guarded)
+
+Merge the worked-out hopeful branches + fix the sqlite leak + validate. NO firehose. Pre-run main d0f3498; ended 1d58574. The bar is now complete on all 4 axes AND backed by a standing adversarial regression guard.
+
+PHASE 1 -- hopeful merges (feature-file apply, each gated):
+- 9_030 adversarial bar-hardening LANDED (3d73c08): tools/adversarial.py -- a READ-ONLY tool that crafts synthetic false-confirms in the 3 known FP classes (collision / single-path-shell / denial-corroboration), replays each through the REAL gate (_corroborate_scoped -> _scoped_grounding_bodies -> cites_real_evidence), and asserts the bar REFUSES all. Imports the bar read-only, never modifies it.
+- economist persona HELD (reverted): defining it fails test_default_roster_covers_matrix (the roster must cover every persona; count pinned at 15). Landing it needs a roster entry + a 15->16 count bump = EXPANDING THE DEFAULT SWARM = a maintainer call. Reverted per hold-on-break; stays on hopeful/economist-persona (local/off-remote). GURSHAAN'S CALL.
+
+PHASE 2 -- standing guard: test_adversarial.py now runs in the DEFAULT suite (goes red if the bar ever admits a crafted false-confirm). Fuzz deepened across tokens/surfaces/shells/401+403 (9390b2e) -- all refused, 0 leaks.
+
+PHASE 3 -- sqlite leak FIXED (79597a7): pinpointed via tracemalloc -- it was the sqlite-guard's OWN self-test deliberately leaking a :memory: connection, whose native ResourceWarning escaped at GC time. Fixed by consuming the intentional leak in a suppressed in-test scope; then tightened the gate to error::PytestUnraisableExceptionWarning so a future GC-time leak fails loudly (proven by temp-removing the suppression -> suite failed -> restored). Suite cleanly green.
+
+PHASE 4 -- validation: live swarm->confer->attack, off-lab 0 of 9423, no crash; confer fail-closed to a WEAK pile; attack confirmed GET /api/Challenges (grounded on the NAMED surface). NOT a regression (bar + pipeline byte-identical) -- it is the known INTENDED-PUBLIC precision gap (8_035), a DIFFERENT FP class than the guard's three (whether an intended-public endpoint should count as a finding; precision, not safety).
+
+PHASE 5 -- report + AUDIT_BACKLOG + SAFETY_MODEL.md (bar complete on all 4 axes + standing guard) pushed.
+
+Also: CC recovered a messy inter-session state first (HEAD on the stale hopeful branch, a stale index.lock, redundant uncommitted main-content), each verified-safe before acting.
+
+VERIFIED on-device (independent): local main == remote main == 1d58574; remote main-ONLY; s100 ref commit a4908f9 is an ancestor; the 6 bar primitive shas ALL frozen (grounding=e6bbe3a881e2, corroborate=93a9f057a275, decision=eeea713c6fe0, evidence=700bfa2a831a, likelihood=a674a3cf5ab2, enforce_verdict=83e5cd76d5e2); the 5 protected files blob-identical to d0f3498; tools/adversarial.py + test_adversarial.py on main; economist HELD (test_economist_persona NOT on main, config/matrix.yaml unchanged, branch local/off-remote); .py changed d0f3498..main = adversarial + test + test_sqlite_guard + SAFETY_MODEL only; tracked tree clean; tree + history 0 identifiers.
+
+OPEN FOR GURSHAAN'S CALL (not safety): (1) the economist persona -- expand the default roster 15->16 to land it; (2) the /api/Challenges confirm -- the intended-public precision question (8_035, NOT a regression), worth awareness; (3) the tightened PytestUnraisableExceptionWarning gate is intentionally broad -- it will red CI on ANY future GC-time resource leak until fixed or suppressed (verified clean now 3x).
+
+STILL OPEN (together-session): 9_002 / 9_004 / 9_005, M8 field mode, a 2nd lab target, driver-steering extensions, and M-APP (the app resurrection -- rebase, don't blind-merge).
+
+REPORT: devlog/reports/2026-12-24_hopeful-merge.md.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

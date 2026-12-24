@@ -89,6 +89,7 @@ class Observation(BaseModel):
     refused: list[dict] = []
     requests: int = 0
     truncated_bodies: int = 0
+    root_shell_sig: tuple = ("", ())      # F2 (#2): shell_signature(GET /) raw -- persisted for the attack gate
 
     def summary(self, max_chars: int = 6000) -> str:
         lines = [f"target: {self.target_url}", f"root status: {self.status}", f"title: {self.title}",
@@ -182,6 +183,7 @@ async def observe(target_url: str, client: LabClient, *, max_requests: int = 25,
             obs.headers_of_interest["set-cookie"] = ", ".join(_COOKIE_NAME.findall(root.headers["set-cookie"]))
         soup = BeautifulSoup(root.body, "html.parser")
         obs.title = soup.title.get_text(strip=True) if soup.title else None
+        obs.root_shell_sig = shell_signature(root.body)   # F2 (#2): raw app-shell fingerprint of GET /
         base = root.target_url
         for tag, attr in (("script", "src"), ("a", "href")):
             for el in soup.find_all(tag, **{attr: True}):

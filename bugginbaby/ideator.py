@@ -201,6 +201,7 @@ def build_ideator(client: LabClient, store: Store, llm=complete, *,
         hyp = honest_evidence(s["hypothesis"], obs)  # truthful status-tagged evidence; demote 401-only claims
         report = {"target": s["target_url"], "vuln_class": s["vuln_class"], "persona": s["persona"],
                   "model": s["stats"].model, **hyp.model_dump(),
+                  "root_shell_sig": [obs.root_shell_sig[0], list(obs.root_shell_sig[1])],  # F2 (#2): for the attack gate
                   "recon_summary": f"{obs.requests} GET requests via the loopback gateway; root status {obs.status}; "
                                    f"{len(obs.api_paths)} API paths referenced in scripts; {len(obs.probed)} probed; "
                                    f"{len(obs.refused)} off-origin/refused URLs logged, not fetched."}

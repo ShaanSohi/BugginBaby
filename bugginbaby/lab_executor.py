@@ -244,6 +244,20 @@ def _target_from_store_reports(reports: list[dict]) -> str | None:
     return next((r.get("target") for r in reports if r.get("target")), None)
 
 
+def _root_shell_sig_from_reports(reports: list[dict]) -> tuple:
+    """F2 (#2): the recon root app-shell signature (shell_signature of GET /, persisted by the ideator),
+    used by the gate to exclude a single-path shell echo. JSON round-trips a tuple to a list, so rebuild
+    the (title, (script_srcs,)) tuple; absent/malformed -> ("", ()) (no-op: pre-F2 behavior)."""
+    for r in reports:
+        rs = r.get("root_shell_sig")
+        if rs:
+            try:
+                return (rs[0], tuple(rs[1]))
+            except (IndexError, TypeError):
+                return ("", ())
+    return ("", ())
+
+
 def _corroborate(success_signal: str, responses: list[LabResponse]) -> bool | None:
     """A mechanical second opinion on a reviewer 'confirmed', using verdict.py primitives where the
     success_signal is checkable: a status transition (e.g. '401 -> 200') observed across the captured
@@ -272,7 +286,8 @@ def _corroborate(success_signal: str, responses: list[LabResponse]) -> bool | No
     return None
 
 
-def _real_grounding_bodies(responses: list, sent_sigs: list[tuple[str, tuple]]) -> list[str]:
+def _real_grounding_bodies(responses: list, sent_sigs: list[tuple[str, tuple]],
+                           root_shell_sig: tuple = ("", ())) -> list[str]:
     """The grounding set handed to cites_real_evidence at the confirm gate, with SPA-shell echoes REMOVED.
     A shell is an HTML fingerprint (recon.shell_signature: <title> + <script src>) served at >=2 DISTINCT
     paths this attack — an SPA returns the same index.html for any unknown route, so such a body is not real
@@ -287,12 +302,19 @@ def _real_grounding_bodies(responses: list, sent_sigs: list[tuple[str, tuple]]) 
 
     This filters only the gate's INPUT; the bar primitives (_corroborate / cites_real_evidence / adjudicate)
     are untouched. Stricter-only: it can only SHRINK the grounding set, so it can only ever turn a confirm
-    INTO an inconclusive, never the reverse."""
+    INTO an inconclusive, never the reverse.
+
+    F2 (2026-12-23, authorized, #2): `root_shell_sig` (recon's shell_signature of GET /, persisted and read
+    at the gate) is ALSO excluded even when it appears at only ONE path this attack -- the >=2-path count
+    detector below misses a single-path app-shell echo. Empty ("", ()) == the pre-F2 behavior (no-op); a
+    known sig only GROWS `shells`, so this stays stricter-only."""
     paths_by_sig: dict[tuple, set[str]] = {}
     for url, sig in sent_sigs:
         if sig != ("", ()):
             paths_by_sig.setdefault(sig, set()).add(url)
     shells = {sig for sig, urls in paths_by_sig.items() if len(urls) >= 2}
+    if root_shell_sig != ("", ()):          # F2 (#2): the KNOWN app shell is a shell even at ONE path
+        shells.add(root_shell_sig)
     return [r.body for r, (url, sig) in zip(responses, sent_sigs)
             if r is not None and r.body and sig not in shells and r.status not in (401, 403)]
 
@@ -322,14 +344,15 @@ def _signal_surfaces(success_signal: str) -> list[str]:
 
 
 def _scoped_grounding_bodies(success_signal: str, responses: list,
-                             sent_sigs: list[tuple[str, tuple]]) -> list[str]:
+                             sent_sigs: list[tuple[str, tuple]],
+                             root_shell_sig: tuple = ("", ())) -> list[str]:
     """`_real_grounding_bodies`, SCOPED to the surface(s) the success_signal names: keep only the real bodies
     whose request URL path matches a named surface (case-insensitive; union when several are named). Approved
     fallback -> empty set when the signal names no surface, or no kept body is on a named surface.
 
     STRICTER-ONLY: the result is a SUBSET of `_real_grounding_bodies(responses, sent_sigs)` (it only filters),
     so it can only ever turn a confirm INTO an inconclusive, never create one."""
-    real = _real_grounding_bodies(responses, sent_sigs)
+    real = _real_grounding_bodies(responses, sent_sigs, root_shell_sig)
     surfaces = set(_signal_surfaces(success_signal))
     if not surfaces:
         return []
@@ -359,7 +382,8 @@ def _same_collection(a: str, b: str) -> bool:
     return ca not in ("", "/") and ca == _collection(b)
 
 
-def _corroboration_is_grounded(success_signal: str, responses: list, sent_sigs) -> bool:
+def _corroboration_is_grounded(success_signal: str, responses: list, sent_sigs,
+                               root_shell_sig: tuple = ("", ())) -> bool:
     """Re-derive WHICH _corroborate branch yielded True (SAME regex precedence: transition > sentinel >
     differential) and require it be surface-coherent."""
     sig = success_signal or ""
@@ -375,7 +399,7 @@ def _corroboration_is_grounded(success_signal: str, responses: list, sent_sigs) 
         return False
     sm = _SENTINEL.search(sig)
     if sm and real:                                         # sentinel must be in a REAL body
-        grounded = _real_grounding_bodies(responses, sent_sigs)   # shells + 401/403 already stripped
+        grounded = _real_grounding_bodies(responses, sent_sigs, root_shell_sig)   # shells + 401/403 already stripped
         return any(sm.group(1) in b for b in grounded)
     if _DIFFERENTIAL.search(sig):                           # real IDOR: differing pair, SAME collection
         return any(responses_differ(a, b) and _same_collection(a.target_url, b.target_url)
@@ -383,11 +407,12 @@ def _corroboration_is_grounded(success_signal: str, responses: list, sent_sigs) 
     return False
 
 
-def _corroborate_scoped(success_signal: str, responses: list, sent_sigs) -> bool | None:
+def _corroborate_scoped(success_signal: str, responses: list, sent_sigs,
+                        root_shell_sig: tuple = ("", ())) -> bool | None:
     base = _corroborate(success_signal, responses)          # UNTOUCHED pinned primitive
     if base is not True:
         return base                                         # False / None pass through UNCHANGED
-    return True if _corroboration_is_grounded(success_signal, responses, sent_sigs) else None
+    return True if _corroboration_is_grounded(success_signal, responses, sent_sigs, root_shell_sig) else None
 
 
 def _safe_cluster(cluster_id: str) -> str:
@@ -485,6 +510,7 @@ class LabExecutor:
 
         # Resolve + bind the one target (findings carry it); a target we cannot bind is inconclusive.
         reports = await store.reports(run_id)
+        root_shell_sig = _root_shell_sig_from_reports(reports)  # F2 (#2): known app shell -> single-path exclusion
         # Task 1: ground the driver in the REAL endpoints + evidence recon observed for this cluster,
         # so it attacks real surfaces instead of inventing paths. Computed once (recon is already done).
         grounding = _grounding_brief(*_evidence_for_cluster(cluster_id, reports))
@@ -606,7 +632,7 @@ class LabExecutor:
                 # (corroborate + M2 grounding + adjudicate) — this bar is UNCHANGED. Prove-and-stop:
                 # a surviving confirmed ends the loop with its impact grade.
                 if decision == "confirmed":
-                    corroborated = _corroborate_scoped(success_signal, responses, sent_sigs)  # Lever-B: surface-scoped
+                    corroborated = _corroborate_scoped(success_signal, responses, sent_sigs, root_shell_sig)  # Lever-B + F2
                     # M2: an uncorroborated 'confirmed' must at least be GROUNDED — its cited basis must share a
                     # real token with a captured response body (the same check the Conference judges use). A
                     # confirm that cites nothing real is a rubber-stamp -> never stands as confirmed.
@@ -614,7 +640,7 @@ class LabExecutor:
                         # SPA-shell fix: exclude shell-echo bodies from the grounding set BEFORE the
                         # (unchanged) cites_real_evidence check, so a confirm resting only on SPA-shell 200s
                         # grounds against nothing real -> the existing ungrounded->INCONCLUSIVE downgrade fires.
-                        bodies = _scoped_grounding_bodies(success_signal, responses, sent_sigs)  # 8_001: scope to named surface
+                        bodies = _scoped_grounding_bodies(success_signal, responses, sent_sigs, root_shell_sig)  # 8_001 + F2
                         if not cites_real_evidence(verdict.basis, bodies):
                             decision = "inconclusive"
                     if decision == "confirmed":

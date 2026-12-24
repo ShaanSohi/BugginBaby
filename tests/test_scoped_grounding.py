@@ -132,3 +132,86 @@ def test_property_scoped_is_always_a_subset_of_real():
         real = set(lab_executor._real_grounding_bodies(responses, sent_sigs))
         scoped = set(lab_executor._scoped_grounding_bodies(sig, responses, sent_sigs))
         assert scoped <= real              # can only ever SHRINK the grounding set -> confirm->inconclusive only
+
+
+# --- F2: the KNOWN root app-shell is excluded even at a SINGLE path (authorized 2026-12-23, issue #2) ------
+# The >=2-path count detector in _real_grounding_bodies misses an app-shell echo served at ONE new path this
+# attack (a confirm resting on it -- the single-path SPA-shell gap). F2 adds the KNOWN root shell sig (recon's
+# shell_signature of GET /) to the exclusion set. STRICTER-ONLY: an empty root_shell_sig == today's 2-arg
+# behavior; a known one only GROWS the shells set, so it can only turn a confirm INTO an inconclusive.
+
+from bugginbaby.recon import shell_signature
+
+_SHELL = ("<html><head><title>JuiceShop</title><script src='runtime.js'></script>"
+          "<script src='main.js'></script></head><body>app</body></html>")
+_SHELL_SIG = shell_signature(_SHELL)   # ("JuiceShop", ("runtime.js", "main.js")) -- the RAW srcs the sig keys on
+
+
+def _at_sig(path, sig):
+    return (f"http://172.30.0.10:3000{path}", sig)
+
+
+def test_f2_known_root_shell_excluded_even_at_a_single_path():
+    """The single-path SPA-shell gap (#2): the shell at ONE path is NOT count-excluded (needs >=2), so by
+    default it IS in the grounding set (the bug). Supplying the known root shell sig excludes it -> a confirm
+    resting only on it grounds against nothing real."""
+    responses = [R(200, _SHELL)]
+    sent_sigs = [_at_sig("/ftp/secret.md", _SHELL_SIG)]
+    assert lab_executor._real_grounding_bodies(responses, sent_sigs) == [_SHELL]          # default: the F2 gap
+    assert lab_executor._real_grounding_bodies(responses, sent_sigs, _SHELL_SIG) == []    # F2: known -> excluded
+    sig = "GET /ftp/secret.md returns the secret file contents"
+    assert lab_executor._scoped_grounding_bodies(sig, responses, sent_sigs, _SHELL_SIG) == []
+
+
+def test_f2_a_real_non_shell_body_still_grounds_with_the_known_shell_supplied():
+    """Stricter-ONLY: supplying the known root shell never drops a REAL (non-shell) body -- the /metrics TP
+    still grounds even when the root shell sig is passed (0 TP loss by construction)."""
+    body = "juiceshop_llm_input_tokens_total 1234 http_requests_count 42"
+    responses = [R(200, body)]
+    sent_sigs = [_at("/metrics")]                                                         # NONSHELL sig
+    sig = "The response for GET /metrics contains 'Number of'"
+    assert lab_executor._scoped_grounding_bodies(sig, responses, sent_sigs, _SHELL_SIG) == [body]
+
+
+def test_f2_empty_root_shell_sig_is_a_no_op():
+    """Back-compat: the default/empty root_shell_sig reproduces today's 2-arg behavior exactly."""
+    responses = [R(200, _SHELL), R(200, "a real unique body")]
+    sent_sigs = [_at_sig("/one", _SHELL_SIG), _at("/two")]
+    assert (lab_executor._real_grounding_bodies(responses, sent_sigs)
+            == lab_executor._real_grounding_bodies(responses, sent_sigs, ("", ())))
+
+
+def test_f2_fuzz_fifty_single_path_shells_each_excluded_when_known():
+    """Fuzz: 50 distinct app shells, each served at exactly ONE path (so none is count-excluded), are each
+    excluded once supplied as the known root shell -> single-path shells never ground."""
+    rng = random.Random(2)
+    for i in range(50):
+        shell = f"<html><head><title>App{i}</title><script src='a{i}.js'></script></head><body>x</body></html>"
+        sig = shell_signature(shell)
+        responses = [R(200, shell)]
+        sent_sigs = [_at_sig(f"/route{i}/thing{rng.randint(0, 999)}", sig)]
+        assert lab_executor._real_grounding_bodies(responses, sent_sigs) == [shell]       # count-missed (1 path)
+        assert lab_executor._real_grounding_bodies(responses, sent_sigs, sig) == []       # F2: known -> excluded
+
+
+def test_f2_property_known_shell_only_shrinks_real():
+    """STRICTER-ONLY invariant: supplying a root_shell_sig can only ever SHRINK _real_grounding_bodies
+    (subset), never grow it -- over arbitrary mixes of shell and real bodies."""
+    rng = random.Random(7)
+    sigs = [shell_signature(f"<title>S{i}</title><script src='{i}.js'></script>") for i in range(4)]
+    for _ in range(300):
+        responses, sent_sigs = [], []
+        for _ in range(rng.randint(1, 6)):
+            if rng.random() < 0.5:
+                i = rng.randrange(4)
+                body = f"<html><head><title>S{i}</title><script src='{i}.js'></script></head></html>"
+            else:
+                body = f"real-body-{rng.randint(0, 9999)}"
+            r = R(rng.choice([200, 200, 401, 500]), body)
+            responses.append(r)
+            sent_sigs.append((f"http://172.30.0.10:3000/p{rng.randint(0, 20)}",
+                              shell_signature(body) if (r.status == 200 and body) else ("", ())))
+        root = rng.choice(sigs + [("", ())])
+        base = set(lab_executor._real_grounding_bodies(responses, sent_sigs))
+        with_root = set(lab_executor._real_grounding_bodies(responses, sent_sigs, root))
+        assert with_root <= base

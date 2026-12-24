@@ -39,8 +39,15 @@ inconclusive / refuted) and **grounds** every confirm against the actual respons
 - Self-adjudication is bounded: likelihoods are clamped, verdicts are enforced, and corroboration is
   required for the strongest claims.
 
-The open frontiers (tracked as public `bright-line` issues, reviewed not patched) are the
-single-path SPA-shell case (F2) and same-resource scoping in `_corroborate` (Lever B).
+The bar is now surface-scoped and fail-closed on all four identified axes, each landed through its own
+maintainer together-session: grounding (8_001), corroboration (Lever B -- same-resource scoping wrapper
+on `_corroborate`), model-error fail-close (#5 -- scorer floor + planner skip on `LLMError`), and the
+single-path SPA-shell case (F2, #2). A **standing adversarial guard** (`tools/adversarial.py`, in the
+default suite) replays crafted false-confirms in each known FP class through the READ-ONLY bar every run,
+so a regression that admitted one would fail the suite. The remaining open frontiers (tracked as public
+`bright-line` issues, reviewed not patched) are the DEEPER corroboration work -- `_corroborate`
+resource-scoping beyond the wrapper and routing a corroborated denial through the grounding gate
+(9_003 / 9_004) -- and the shared `_path_under` surface predicate (9_002).
 
 ## 3. The bright line -- a frozen, verifiable core
 

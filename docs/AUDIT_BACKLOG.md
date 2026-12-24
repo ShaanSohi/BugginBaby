@@ -381,3 +381,17 @@ full bug-hunt + extreme stress, exploratory hopeful branches. Scheduled checkpoi
 | **obs-2** | nit | conference | Clusterer is an all-or-nothing fail-closed point (one model failure aborts the whole confer, gracefully). | **Reported -- a 3B-reliability artifact, not a safety issue.** |
 | **9_030** | - (hopeful) | tooling | Adversarial bar-hardening loop (crafts synthetic false-confirms, read-only replay). | **LOCAL branch hopeful/adversarial-bar-hardening. Bar REFUSES all 90 crafted FPs (0 leaks). NOT merged.** |
 | **economist** | - (hopeful) | persona | whole-system incentive/arbitrage persona. | **LOCAL branch hopeful/economist-persona. Loads + injects into the ideator prompt. NOT merged.** |
+
+## NIGHT RUN -- 2026-12-24 (hopeful-branch merge + standing adversarial guard + sqlite-leak fix)
+
+Context: non-bright-line night run, NO firehose. 7 bar primitives byte-identical throughout. Report:
+devlog/reports/2026-12-24_hopeful-merge.md. (Recovered a stale inter-session state first -- HEAD on the stale
+hopeful branch + a stale git index.lock + redundant uncommitted main-content -- all verified-safe.)
+
+| ID | Sev | Area | Finding / item | Disposition |
+|---|---|---|---|---|
+| **9_030** | - (LANDED) | tooling | Adversarial bar-hardening guard -- crafts synthetic false-confirms (collision / single-path shell / denial), read-only replay through the bar. | **LANDED (3d73c08 + deepened 9390b2e) as a STANDING suite guard. Fuzz sweeps tokens/surfaces/shells/401+403; all refused (0 leaks). Resolves the 9_030 hopeful branch.** |
+| **economist** | - (HELD) | persona | whole-system incentive/arbitrage persona. | **HELD -- defining it in the matrix fails test_default_roster_covers_matrix (roster must cover every persona; count pinned at 15). Landing needs a roster entry + count bump 15->16 (default-swarm expansion), a maintainer-approved follow-up. Stays on hopeful/economist-persona.** |
+| **obs-1 (sqlite)** | nit -> FIXED | test infra | The intermittent ResourceWarning was the guard's OWN self-test deliberately leaking a :memory: connection; its native warning escaped at GC time. | **FIXED (79597a7): consume the intentional leak in a suppressed in-test scope; gate TIGHTENED (error::PytestUnraisableExceptionWarning) so a future GC-time leak fails loudly -- PROVEN by removing the suppression. Suite clean 3x.** |
+| **live-validate** | - (clean) | pipeline | Live swarm(375 req; 10 ok / 5 llm_error, partial) -> confer WEAK pile (fail-closed) -> attack CONFIRMED /api/Challenges (grounded on the named surface). | **off-lab 0 of 9423. Containment PROVEN. Merges + fix did NOT break the pipeline.** |
+| **obs-3 (precision)** | nit | bar precision | The /api/Challenges confirm is an INTENDED-PUBLIC catalog endpoint grounded legitimately on its own body -- a precision gap (8_035 intended-public allowlist), NOT a collision/shell/denial FP, NOT a regression (bar byte-identical). | **Reported. A candidate future adversarial-guard class once 8_035 defines "intended-public".** |

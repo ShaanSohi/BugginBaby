@@ -2,6 +2,19 @@
 
 Needs infra we don't have, or low enough value to defer indefinitely. By firehose (FH2 keeps its thematic sub-groups).
 
+## Status — 2026-12-24 (night run)
+
+- **9_030 adversarial bar-hardening — LANDED** on main (`tools/adversarial.py` + test) as a STANDING
+  bar-regression guard in the DEFAULT suite: it crafts synthetic false-confirms in the 3 known FP classes
+  (collision / single-path shell / denial-corroboration) and replays each through the READ-ONLY bar; the
+  suite goes RED if the bar ever admits one. Current: all crafted false-confirms refused (0 leaks).
+- **Economist persona (FH1 H/AZ) — HELD (not landed).** The definition is sound and injects into the ideator
+  prompt, but adding it to the matrix WITHOUT a roster entry fails the roster-covers-matrix invariant
+  (`tests/test_swarm.py::test_default_roster_covers_matrix`): the default roster must cover every matrix
+  persona, and it pins `len(roster) == 15`. Landing it needs a roster entry for the economist + bumping that
+  count (15 -> 16) -- i.e. EXPANDING the default swarm by one ideator (a per-run cost/behavior change). Left
+  for a maintainer-approved follow-up; the feature stays on `hopeful/economist-persona`.
+
 ## FH1
 - **FH1 §F3/§AB** — Live cockpit: read-only subscribe to an in-flight run. Safe by the same AST proof, but future.
 - **FH1 §H/§AZ** — New personas: the "economist" (business-logic, richest findings) first.

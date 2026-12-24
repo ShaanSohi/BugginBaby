@@ -48,4 +48,25 @@ bright line was verified byte-identical at that commit (or, for a deliberate cha
   blob-identical; the `conference.py` diff is confined to exactly 3 hunks (the `_floored_item` helper
   + the two loop try/excepts). Full suite 787 green (incl. 3 new fail-closed tests).
 
+- **F2 single-path app-shell exclusion** (merged into `main`, authorized together-session 2026-12-23;
+  issue #2). The confirm gate's SPA-shell exclusion was COUNT-based -- a shell fingerprint (title + script
+  srcs) was dropped only when served at >=2 DISTINCT paths this attack. The app shell echoed at just ONE
+  new path (e.g. an unknown route under /ftp) slipped through and could ground an uncorroborated confirm.
+  Fix: the KNOWN root shell signature -- recon's `shell_signature(GET /)`, persisted by the ideator and
+  read ONCE at the gate -- is ALSO added to the exclusion set, threaded through the shared grounding
+  primitives (`_real_grounding_bodies` + `_scoped_grounding_bodies` + `_corroboration_is_grounded` +
+  `_corroborate_scoped`), so it fixes BOTH the 8_001 grounding gate and Lever-B's sentinel path at once.
+  **Stricter-only:** `shells` only GROWS, so a confirm can only turn INTO an inconclusive, never the
+  reverse; an empty sig == pre-F2 behavior (no-op), so an absent recon sig changes nothing. **Wiring note:**
+  the RAW `shell_signature(root.body)` is persisted, NOT `(obs.title, obs.scripts)` -- `obs.scripts` are
+  RESOLVED urls, not the raw `<script src>` the signature keys on, which would silently no-op on relative
+  srcs. **sha-change proof:** `_real_grounding_bodies` = `94b4ddaa69c1` -> `e6bbe3a881e2` (the ONLY
+  bar-primitive change, authorized); `_corroborate` = `93a9f057a275` and `_normalize_decision` =
+  `eeea713c6fe0` UNCHANGED; `cites_real_evidence`/`clamp_likelihood`/`_enforce_verdict`/`adjudicate`
+  untouched (verdict/conference/governor/labclient blob-identical). **0-TP proof:** the full LIVE suite is
+  green (36 passed) -- the genuine `/ftp` backup-file exposure STILL confirms (`GET /ftp/acquisitions.md ->
+  200`), the false IDOR stays refused, off-lab 0; a stored replay would have missed a live-only flip (the
+  8_001 lesson), so the gate ran live. Full unit suite 795 green (incl. 6 new F2 tests: single-path
+  exclusion, real-body preservation, no-op back-compat, 50-shell fuzz, subset property, end-to-end wiring).
+
 ## Gate-PASS log (auto-appended by tools/gate.py --changelog)

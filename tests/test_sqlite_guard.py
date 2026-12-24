@@ -1,5 +1,7 @@
 """Tests for the sqlite connection-leak guard (9_022, issue #1)."""
+import gc
 import sqlite3
+import warnings
 
 from sqlite_guard import ConnLeakGuard
 
@@ -8,8 +10,14 @@ def test_flags_connection_gc_without_close():
     g = ConnLeakGuard()
     g.install()
     try:
-        sqlite3.connect(":memory:")  # opened, no ref kept -> gc'd unclosed = a leak
-        assert len(g.leaks()) == 1
+        with warnings.catch_warnings():
+            # the leak here is INTENTIONAL (it proves the guard flags it); force its GC inside this
+            # suppressed scope so its native sqlite ResourceWarning is consumed HERE and never escapes to
+            # the suite as an intermittent unraisable (PytestUnraisableExceptionWarning) warning.
+            warnings.simplefilter("ignore", ResourceWarning)
+            sqlite3.connect(":memory:")  # opened, no ref kept -> gc'd unclosed = a leak
+            gc.collect()
+            assert len(g.leaks()) == 1
     finally:
         g.uninstall()
 

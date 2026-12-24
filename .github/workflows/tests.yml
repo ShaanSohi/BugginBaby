@@ -1,0 +1,25 @@
+name: tests
+
+# 4_019 -- the safeguard tests (the unit-tier containment checks, governor fuzz, bar grounding /
+# scoped-grounding incl. F2, the conference fail-closed paths, the sqlite-leak guard) run on every push
+# to main AND every PR, so a change that breaks a safeguard is caught in CI, not only on a local run.
+# Unit tier ONLY: the project's pytest addopts already select `-m 'not live and not llm'`, so this needs
+# no Docker lab and no Ollama -- the live/llm tiers stay a local/maintainer step. Complements barcheck.yml
+# (which guards the bright line); this guards the behavior. Verified: a clean `pip install -r
+# requirements.txt` + the suite is green (795 passed).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install --disable-pip-version-check -r requirements.txt
+      - run: python -m pytest -p no:cacheprovider -q

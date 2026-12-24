@@ -580,3 +580,24 @@ def test_spa_shell_200_is_a_citation_floor_not_an_entailment_check():
     assert cites_real_evidence(no_collision, [_SPA_SHELL]) is False        # (a) holds: no shared token
     with_collision = ["/etc/passwd returned root:x:0:0 — full password file disclosed"]
     assert cites_real_evidence(with_collision, [_SPA_SHELL]) is True        # (b) limit: collision passes the floor
+
+
+# --- F2: the KNOWN root app-shell at a SINGLE path is excluded end-to-end (authorized 2026-12-23, #2) ------
+
+async def test_f2_single_path_root_shell_excluded_end_to_end():
+    """F2 wiring (Wiring-1): recon persists the root app-shell sig; the attack reads it from the store and
+    threads it into the gate, so a 'confirmed' resting ONLY on that shell served at ONE new path (missed by
+    the >=2-path count detector) grounds against nothing real -> the existing ungrounded->inconclusive
+    downgrade fires. WITHOUT the fix this confirms (the shell's own 'JuiceShop' token satisfies the basis)."""
+    shell = ("<html><head><title>JuiceShop</title><script src='runtime.js'></script>"
+             "</head><body>app</body></html>")
+    root_sig = shell_signature(shell)
+    store = FakeStore(findings=[{"root_shell_sig": [root_sig[0], list(root_sig[1])],
+                                 "vuln_class": "broken_access_control", "persona": "insider"}])
+    llm = Fake(attack_pair=[drive(path="/ftp/secret.md")],
+               attack_reviewer=[review("confirmed", impact_grade="high",
+                                       basis=["GET /ftp/secret.md -> 200 JuiceShop secret file disclosed"])])
+    result, _ = await run(llm, [resp(200, shell, path="/ftp/secret.md")], store=store,
+                          plan=a_plan(success_signal="GET /ftp/secret.md returns the secret file contents"))
+    assert result.outcome == "inconclusive"
+    assert result.outcome != "confirmed"

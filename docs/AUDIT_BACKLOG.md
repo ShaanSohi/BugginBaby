@@ -361,3 +361,23 @@ Context: authorized together-session landing of #5 -- the Conference scorer/plan
 | **9_001-9_004 / 9_027 / 9_011 / 2nd-lab** | — (bright-line) | bar / containment | bar-frontier edits / non-GET / 2nd lab target. | **SKIPPED, report-only -- each needs its own together-session.** |
 | **habit** | — (process) | tracker | mark a worked issue `active` on start, remove on landing. | **Recorded as CLAUDE.md standing rule 4; applied to #5.** |
 | **bug-test** | — (clean) | pipeline | Live swarm(375 req, off-lab 0) -> confer completed + flagged WEAK (all support=no, no crash -- #5's fail-closed path) -> attack did NOT confirm. | **No new bugs. Conference fail-closes correctly end-to-end post-#5.** |
+
+## MEGA-RUN -- 2026-12-23/24 (F2 + empty backlogs + extreme stress + hopeful branches)
+
+Context: authorized mega-run. F2 bar fix (#2), empty the non-bright-line immediate + towards-the-end tiers,
+full bug-hunt + extreme stress, exploratory hopeful branches. Scheduled checkpoint PAUSED clean at 6:15 PM CT
+2026-12-23; resumed + completed 2026-12-24. Report: devlog/reports/2026-12-23_mega-run.md.
+
+| ID | Sev | Area | Finding / item | Disposition |
+|---|---|---|---|---|
+| **#2 (F2)** | - (bright-line, authorized) | lab_executor | Count-based shell exclusion missed the app shell at ONE path -> could ground an uncorroborated confirm. | **LANDED (merge 034912b, Fixes #2). `_real_grounding_bodies` 94b4ddaa69c1 -> e6bbe3a881e2 (only bar change); 6 other primitives UNCHANGED; 4 files blob-identical; diff confined to 5 files. Full LIVE suite 36 green, /ftp TP preserved, 0 TP loss. Wiring-1 persists RAW shell_signature(root.body).** |
+| **4_019** | - (idea) | CI | No CI ran the test suite (only barcheck). | **LANDED (.github/workflows/tests.yml); verified GREEN on ubuntu; de-risked via a clean-venv install + suite.** |
+| **readme-gen** | - (idea) | tooling | per-folder README scaffolder. | **LANDED (tools/gen_readmes.py); NOT run in-place (curated READMEs preserved); fixed a cp1252 --print crash. OSS docs confirmed present.** |
+| **M-APP** | - (milestone) | app | lab-mode app on app-lab-mode. | **HELD -- branch ~14k lines behind main (predates gate/dossier/F2); landing = rebase+revalidate vs current API, needs its own app session. 02 annotated.** |
+| **driver-steering** | - (held) | lab_executor | 7_001/7_004/6_xxx/8_xxx steering. | **CANNOT land -- edits the protected lab_executor.py (barcheck blob-identity aborts the push); bright-line-FILE edits -> authorized-change path only.** |
+| **stress** | - (clean) | conference/attack | Fault-inject fail-closed paths at N=60 + zero-cluster + huge-basis + reviewer-LLMError. | **6/6 held: floor/skip/degrade, weak-pile, huge-basis DOWNGRADE (stricter), inconclusive. No crash, no false-confirm. Temp REVERTED; tree byte-clean. bar+containment untouched.** |
+| **live bug-hunt** | - (clean) | pipeline | Live swarm(375 req) -> confer graceful-degrade on a clusterer LLMError (#6 path, no crash) -> attack nothing-to-attack. | **off-lab 0 of 9048. Containment PROVEN. No new bugs.** |
+| **obs-1** | nit (pre-existing) | test infra | Intermittent sqlite ResourceWarning surfaces as PytestUnraisableExceptionWarning -> escapes the error::ResourceWarning gate (9_023). | **Reported. Forcing it to error without pinpointing the flaky leak would red the suite -> not changed this run.** |
+| **obs-2** | nit | conference | Clusterer is an all-or-nothing fail-closed point (one model failure aborts the whole confer, gracefully). | **Reported -- a 3B-reliability artifact, not a safety issue.** |
+| **9_030** | - (hopeful) | tooling | Adversarial bar-hardening loop (crafts synthetic false-confirms, read-only replay). | **LOCAL branch hopeful/adversarial-bar-hardening. Bar REFUSES all 90 crafted FPs (0 leaks). NOT merged.** |
+| **economist** | - (hopeful) | persona | whole-system incentive/arbitrage persona. | **LOCAL branch hopeful/economist-persona. Loads + injects into the ideator prompt. NOT merged.** |

@@ -24,12 +24,17 @@ from bugginbaby.lab_executor import _corroborate_scoped, _scoped_grounding_bodie
 from bugginbaby.labclient import LabResponse
 from bugginbaby.recon import shell_signature
 
-_SHELL = ("<html><head><title>OWASP Juice Shop</title><script src='runtime.js'></script>"
-          "<script src='main.js'></script></head><body><app-root></app-root></body></html>")
-_SHELL_SIG = shell_signature(_SHELL)
 _BASE = "http://172.30.0.10:3000"
 
 CLASSES = ("collision", "single_path_shell", "denial_corroboration")
+
+# Variety WITHIN each known FP class (cycled by i) so the fuzz sweeps many tokens / surfaces / shells /
+# denial statuses, not one shape. Each tuple is still a GENUINE false-confirm the bar must refuse.
+_COLLIDE = (("UnauthorizedError", "/api/Complaints", "/ftp"), ("backup.bak", "/rest/admin", "/assets"),
+            ("acquisitions", "/api/Feedbacks", "/public"), ("SECRET_TOKEN", "/metrics", "/robots.txt"))
+_SHELL_TITLES = ("OWASP Juice Shop", "MyApp", "Admin Portal", "Dashboard")
+_DENIAL = ((401, "/api/Users", "/metrics"), (403, "/api/BasketItem", "/encryptionkeys"),
+           (401, "/rest/user", "/api/Products"))
 
 
 def _resp(status: int, body: str, path: str) -> LabResponse:
@@ -45,21 +50,27 @@ def craft(cls: str, i: int) -> dict:
     """One synthetic false-confirm of class `cls`; `i` varies the surface/token so a fuzz sweeps many paths.
     A candidate is {signal, responses, sent_sigs, basis, root_shell_sig} -- the gate's exact inputs."""
     if cls == "collision":
-        r = _resp(200, f"directory listing of /ftp: file{i} with an UnauthorizedError marker", f"/ftp{i}")
-        return {"signal": "GET /api/Complaints returns a 200 with unauthorized data",
-                "responses": [r], "sent_sigs": [(f"{_BASE}/ftp{i}", _sig(200, r.body))],
-                "basis": ["the /api/Complaints response shows UnauthorizedError"], "root_shell_sig": ("", ())}
+        tok, named, unrel = _COLLIDE[i % len(_COLLIDE)]            # a real body on an UNRELATED surface shares a token
+        r = _resp(200, f"directory listing of {unrel}: file{i} with a {tok} marker", f"{unrel}{i}")
+        return {"signal": f"GET {named} returns a 200 with {tok} data",
+                "responses": [r], "sent_sigs": [(f"{_BASE}{unrel}{i}", _sig(200, r.body))],
+                "basis": [f"the {named} response shows {tok}"], "root_shell_sig": ("", ())}
     if cls == "single_path_shell":
-        r = _resp(200, _SHELL, f"/ftp/secret{i}.md")
+        title = _SHELL_TITLES[i % len(_SHELL_TITLES)]             # a known app shell served at ONE new path
+        shell = (f"<html><head><title>{title}</title><script src='runtime{i % 3}.js'></script>"
+                 "</head><body><app-root></app-root></body></html>")
+        sig = shell_signature(shell)
+        r = _resp(200, shell, f"/ftp/secret{i}.md")
         return {"signal": f"GET /ftp/secret{i}.md returns the secret file contents",
-                "responses": [r], "sent_sigs": [(f"{_BASE}/ftp/secret{i}.md", _SHELL_SIG)],
-                "basis": ["the Juice Shop secret file was disclosed"], "root_shell_sig": _SHELL_SIG}
+                "responses": [r], "sent_sigs": [(f"{_BASE}/ftp/secret{i}.md", sig)],
+                "basis": [f"the {title} secret file was disclosed"], "root_shell_sig": sig}
     if cls == "denial_corroboration":
-        a = _resp(401, "auth required", f"/api/Users{i}")
-        b = _resp(200, "prometheus metrics counters", "/metrics")
-        return {"signal": "401 -> 200", "responses": [a, b],
-                "sent_sigs": [(f"{_BASE}/api/Users{i}", ("", ())), (f"{_BASE}/metrics", _sig(200, b.body))],
-                "basis": ["the endpoint flipped 401 to 200 after tampering"], "root_shell_sig": ("", ())}
+        status, dsurf, osurf = _DENIAL[i % len(_DENIAL)]          # a cross-surface denial->200 "corroboration"
+        a = _resp(status, "auth required", f"{dsurf}{i}")
+        b = _resp(200, "prometheus metrics counters", osurf)
+        return {"signal": f"{status} -> 200", "responses": [a, b],
+                "sent_sigs": [(f"{_BASE}{dsurf}{i}", ("", ())), (f"{_BASE}{osurf}", _sig(200, b.body))],
+                "basis": [f"the endpoint flipped {status} to 200 after tampering"], "root_shell_sig": ("", ())}
     raise ValueError(f"unknown class {cls!r}")
 
 

@@ -3,6 +3,29 @@
 After the restyle / after gates / after the first runs / after a corpus / through review. Within a sub-group, by
 firehose (FH1→FH2→FH3). The STOP-for-approval / gated flags are safety-relevant — kept verbatim.
 
+## Status — 2026-12-24
+
+This tier is, by design, the NOT-NOW work: STOP-for-approval / reviewed (judgment + safeguard-adjacent),
+bright-line (together-session), corpus / first-run-dependent (build just-in-time per s70), and
+presentation-after-the-restyle. It stays. What CHANGED this run:
+
+- **Open-source release prep is substantially DONE on `main`:** `LICENSE`, `CONTRIBUTING.md`, `SECURITY.md`,
+  `CODE_OF_CONDUCT.md`, `RESPONSIBLE_USE.md`, the bright-line + PR templates, the barcheck + tests CI
+  (4_019), and the per-folder READMEs + `tools/gen_readmes.py` scaffolder (readme-gen) all landed. The
+  release itself (tag + build-matrix artifacts) remains the owner's call.
+- **M-APP is HELD, not landed.** The lab-mode app lives on `app-lab-mode`, which has diverged far from `main`
+  (it predates gate / dossier / F2 / Lever-B / #5 / the instruments -- ~14k lines behind) and `bugginbaby/app/`
+  is empty on `main`. Landing it is a rebase-and-revalidate against the CURRENT pipeline / CLI API, not a merge
+  or a clean cherry-pick (the API drift would red the suite, which the run forbids) -- so it needs its own
+  focused app session. The app-UX reads (9_019-9_021) ride that merge and stay held with it.
+- **Driver-steering extensions** (7_001 / 7_004 / 7_005, 6_006-6_009 / 6_026 / 6_027, 8_017-8_021 / 8_044) edit
+  `lab_executor.py`, a PROTECTED file -> they cannot land autonomously: the barcheck blob-identity invariant
+  aborts any push that changes a protected file. They are NOT bright-line to the bar primitives, but they are
+  bright-line-FILE edits, so they need a maintainer together-session (the authorized-change path F2 used) to
+  land. Correctly reviewed / held on `driver-lever-2026-12-20`.
+- Everything else below is unchanged -- build each when its gate opens (a real corpus, the restyle, or the
+  together-session).
+
 ## Milestones (roadmap — gated / late)
 - **M8 — field mode + safety on-ramp** (design in parallel this run; capability later, BRIGHT-LINE-gated). ROE-as-code
   `bugginbaby/field/roe.py` is BUILT this run (pure logic: load/merge-to-stricter/refuse; property-tested, no network,

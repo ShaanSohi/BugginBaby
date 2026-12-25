@@ -209,3 +209,64 @@ async def test_contradicted_confirmed_is_recorded_inconclusive(tmp_path):
         assert "inconclusive" in [e["kind"] for e in await store.events(run_id)]
     finally:
         await store.close()
+
+
+# --- 9_005: named-vs-grounded surface emit at the confirm gate (EMIT-ONLY) --------
+# The gate EMITS (never decides on) the surfaces the signal NAMED, the surfaces whose bodies actually
+# GROUNDED, and the reason each confirm attempt was downgraded. Emit-only: the bar primitives and every
+# `decision = ...` line stay byte-identical (scoped barcheck). Powers app 9_019 (collision view) / 9_020.
+
+def _terminal(events):
+    """The one terminal verdict event (its kind is the outcome)."""
+    return [e for e in events if e["kind"] in ("confirmed", "refuted", "inconclusive")][-1]
+
+
+async def test_confirm_event_emits_named_and_grounded_surfaces(tmp_path):
+    store = await Store.open(tmp_path)
+    try:
+        # a clean confirm on the NAMED surface /rest/admin (the basis cites real body tokens)
+        llm = Fake(attack_pair=[drive(path="/rest/admin")],
+                   attack_reviewer=[review("confirmed", impact_grade="high", basis=["admin SECRET emails"])])
+        run_id, result, _ = await seed_and_run(store, llm, [resp(200, "admin: SECRET, user emails")])
+        assert result.outcome == "confirmed"
+
+        ev = _terminal(await store.events(run_id))
+        assert ev["kind"] == "confirmed"
+        assert ev["payload"]["named_surfaces"] == ["/rest/admin"]
+        assert "/rest/admin" in ev["payload"]["grounded_surfaces"]
+        assert ev["payload"]["downgrade_reasons"] == []        # nothing was downgraded
+    finally:
+        await store.close()
+
+
+async def test_ungrounded_confirm_downgrade_reason_is_emitted(tmp_path):
+    store = await Store.open(tmp_path)
+    try:
+        # reviewer 'confirmed' but its basis cites NOTHING in the captured body -> the existing
+        # ungrounded-scoped downgrade fires; the run exhausts to the cap -> inconclusive.
+        llm = Fake(attack_pair=[drive(path="/rest/admin")],
+                   attack_reviewer=[review("confirmed", impact_grade="high", basis=["unrelated zzz token"])])
+        run_id, result, _ = await seed_and_run(store, llm, [resp(200, "nothing to see")], max_requests=3)
+        assert result.outcome == "inconclusive"
+
+        ev = _terminal(await store.events(run_id))
+        assert "ungrounded-scoped" in ev["payload"]["downgrade_reasons"]
+        assert ev["payload"]["named_surfaces"] == ["/rest/admin"]
+    finally:
+        await store.close()
+
+
+async def test_errored_confirm_downgrade_reason_is_emitted(tmp_path):
+    store = await Store.open(tmp_path)
+    try:
+        # reviewer 'confirmed' on an ERRORED response (no body to stand on) -> error-no-body downgrade.
+        llm = Fake(attack_pair=[drive(path="/rest/admin")],
+                   attack_reviewer=[review("confirmed", impact_grade="high")])
+        run_id, result, _ = await seed_and_run(
+            store, llm, [resp(502, "", error="upstream timeout")], max_requests=3)
+        assert result.outcome == "inconclusive"
+
+        ev = _terminal(await store.events(run_id))
+        assert "error-no-body" in ev["payload"]["downgrade_reasons"]
+    finally:
+        await store.close()

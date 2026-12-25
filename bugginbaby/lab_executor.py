@@ -362,6 +362,21 @@ def _scoped_grounding_bodies(success_signal: str, responses: list,
     return [b for b in real if b in on_surface]
 
 
+def _surface_emit(success_signal: str, responses: list, sent_sigs, root_shell_sig: tuple = ("", ())) -> dict:
+    """9_005 EMIT-ONLY: the surfaces the signal NAMED vs the surfaces whose bodies actually GROUNDED
+    (through the byte-identical scoped gate). Pure -- it CALLS the grounding primitives and decides
+    NOTHING; it only feeds the gate's terminal event so the app can show named-vs-grounded (9_019) and
+    why a confirm did not stand (9_020). A surface NAMED but absent from `grounded` is an ungrounded claim."""
+    grounded_bodies = set(_scoped_grounding_bodies(success_signal, responses, sent_sigs, root_shell_sig))
+    grounded: list[str] = []
+    for r, (url, _sig) in zip(responses, sent_sigs):
+        if r is not None and r.body and r.body in grounded_bodies:
+            p = _norm_path(url)
+            if p not in grounded:
+                grounded.append(p)
+    return {"named_surfaces": _signal_surfaces(success_signal), "grounded_surfaces": grounded}
+
+
 # ---- Lever-B: surface-scoped corroboration (together-session, authorized 2026-12-23) ----
 # A stricter WRAPPER around _corroborate (which stays byte-identical). Fail-safe by construction: a True is
 # kept only if the mechanical corroboration is coherent on ONE resource/route (and, for sentinels, not
@@ -475,6 +490,7 @@ class LabExecutor:
         total_ms = 0.0                   # sum of LabResponse.elapsed_ms over the real sends
         t0 = time.perf_counter()         # wall clock for time_to_verdict_ms
         telemetry: dict = {"llm_calls": 0, "llm_latency_ms": 0.0}
+        confirm_downgrades: list[str] = []   # 9_005 EMIT: reasons the confirm gate downgraded a 'confirmed' this run
 
         async def ask(role: str, system: str, user: str, schema):
             out, stats = await asyncio.to_thread(llm, role, system, user, schema)
@@ -503,7 +519,11 @@ class LabExecutor:
             and persist the report to the store (guarded: a minimal store without save_report, like the
             Task-5 unit doubles, simply skips persistence)."""
             result = finish(outcome, impact_grade, reason)
-            await record(outcome, impact_grade=impact_grade, reason=reason, **event_payload)
+            # 9_005 EMIT-ONLY: annotate the terminal event with named-vs-grounded surfaces + the confirm
+            # downgrade reasons this run. A pure read of state already computed; no decision is affected.
+            emit = _surface_emit(success_signal, responses, sent_sigs, root_shell_sig)
+            await record(outcome, impact_grade=impact_grade, reason=reason,
+                         downgrade_reasons=list(confirm_downgrades), **emit, **event_payload)
             if getattr(store, "save_report", None) is not None:
                 await _save_attack_report(store, result)
             return result
@@ -626,6 +646,8 @@ class LabExecutor:
                 # A network-level error is never a firm verdict — not REFUTED (the stated rule) and
                 # not a shaky CONFIRMED either: an errored request has no body to stand on. INCONCLUSIVE.
                 if r.error and decision in ("refuted", "confirmed"):
+                    if decision == "confirmed":
+                        confirm_downgrades.append("error-no-body")   # 9_005 EMIT (read before reassign)
                     decision = "inconclusive"
 
                 # The ONLY mid-loop terminal verdict is a CONFIRMED that SURVIVES the full confirm bar
@@ -643,6 +665,7 @@ class LabExecutor:
                         bodies = _scoped_grounding_bodies(success_signal, responses, sent_sigs, root_shell_sig)  # 8_001 + F2
                         if not cites_real_evidence(verdict.basis, bodies):
                             decision = "inconclusive"
+                            confirm_downgrades.append("ungrounded-scoped")   # 9_005 EMIT
                     if decision == "confirmed":
                         outcome, grade, low_conf = adjudicate("confirmed", verdict.impact_grade, corroborated)
                         if outcome == "confirmed":

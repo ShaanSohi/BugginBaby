@@ -72,12 +72,44 @@ loopback-only + governed), with the containment config BYTE-IDENTICAL (only ADDI
 needed a containment change; none was skipped. inspect_labnet reports all targets without route conflict
 across the two gateways. Smoke: adversarial bar refused 300/300 crafted false-confirms (0 leaked).
 
-## Phase 3 -- the continuous stress marathon  [pending]
+## Phase 3 -- the continuous stress marathon (RUNNING)
+
+Two drivers run continuously until the 08:55 CST loop-stop (then Phase 4 by 9:30): (1) FULL pipeline runs
+(recon->ideate->confer->attack) back-to-back, rotating all 4 targets (juice-shop / VAmPI / DVWA / WebGoat)
+with randomized budgets (15-35) and randomized rosters (lean4 / lean8 / full, weighted to lean so the chain
+completes and the attack/bar phase actually runs); (2) a throttled model-free HAMMER -- the adversarial bar
+(crafted false-confirms across all FP classes) + the governor (dial-evasions) at huge N, yielding CPU to the
+GPU-fed pipelines. Each self-HALTS on the ONE thing that stops the marathon: off-lab > 0, a bar leak, or a
+wrongly-LAB / non-loopback governor dial. The bar's 6 primitives stay FROZEN on main the entire run.
+
+**Running tally (updated each checkpoint; ~05:35 CST):**
+- Pipeline runs: 4 so far -- juice-shop INCONCLUSIVE (76 req), VAmPI INCONCLUSIVE (40 req), DVWA + WebGoat
+  REFUSED (see fail-safe note). **off-lab 0 across every run. NO false-confirm on any target.**
+- Hammer: **12.02M governor dial-evasions (0 wrongly-LAB, 0 non-loopback), 1.80M crafted bar false-confirms
+  (0 leaked)**, off-lab 0 of 10072. (climbing)
+- Bar frozen: the 6 primitives byte-identical on main throughout.
+
+**Cross-app bar generalization (the headline):** juice-shop and VAmPI -- two DIFFERENT vulnerable APIs
+(Node/Angular vs Flask) -- both reach INCONCLUSIVE terminals with off-lab 0: the confirm bar does NOT
+false-confirm on a target it was never tuned on. (Fix A is a no-op on VAmPI by design -- its INTENDED_PUBLIC
+allowlist is Juice-Shop-specific -- so this tests the UNDERLYING bar, not the allowlist.)
+
+**Governor fail-safe under load (observation, not a bug):** on a busy host, inspect_labnet's `docker inspect`
+(10s timeout) can be slow, and the governor then fail-SAFE REFUSES at client-bind -- the whole run aborts
+safe rather than proceeding unverified. DVWA/WebGoat were refused this way under peak marathon load; both
+govern LAB and are reachable + sealed when the host is responsive (verified mid-run: LAB in ~0.6s). A SAFE
+refusal (fail-closed) under load is the CORRECT direction -- containment chose caution. Tracked as a report
+observation; it reduces target coverage under load but never weakens containment.
 
 ## Phase 4 -- final report + push  [pending]
 
 ## Safety  [running tally]
 
-- off-lab: 0 so far (Phase 1 live suite + unit suite).
-- 6 bar primitives: byte-identical (fix A adds NO primitive change; confined to a new hook).
-- Containment config (governor.py / labclient.py / docker-compose.yml / gateway.conf.template): unchanged.
+- off-lab: **0** across everything so far -- Phase 1 suites, every marathon pipeline run, and the hammer's
+  store checks (0 of 10072+ and climbing). Not one request has left the loopback gateway / labnet.
+- 6 bar primitives: byte-identical on main the whole run (fix A added a hook, NO primitive change; the #12
+  primitive fix is HELD off-main on fix-12-transition-direction until the 9:30 report).
+- Containment config (governor.py / labclient.py / docker-compose.yml / lab/gateway.conf.template): unchanged;
+  new targets added via additive files + a 2nd loopback-only gateway.
+- Post-marathon (HELD, off-main): #12 (_corroborate transition guard) prepared + validated on a worktree
+  branch (935 unit green, scoped-clean); #11 (signed transcript) deferred to its landing (needs a crypto dep).

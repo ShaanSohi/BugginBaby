@@ -91,4 +91,28 @@ TP 5 -> 5 (recall held 1.0) and the FULL LIVE suite is green -- the genuine /ftp
 the false IDOR stays refused, off-lab 0; a stored replay alone is not enough (the 8_001 lesson), so the gate
 ran live. Full unit suite 933 green (incl. tests/test_precision.py + 2 lab_executor hook tests).
 
+## #12 _corroborate transition direction -- only DENIED->SUCCESS corroborates (stricter-only)
+
+`_corroborate`'s same-path transition check was direction-AGNOSTIC: it corroborated ANY `frm -> to`
+status change observed on one path, so a benign same-direction change -- `200 -> 401` (auth re-enforced
+after a first hit) or `200 -> 500` (server error) -- stood as a HIGH-confidence corroboration (a `True`
+skips the grounding gate), the same class of latent false-confirm as Lever-B. Landed as the authorized
+#12 together-session ("Fixes #12"). **Fix:** a one-line guard in the transition branch --
+`if not (frm in (401, 403) and 200 <= to < 300): return None` -- so ONLY a DENIED->SUCCESS flip
+(`401/403 -> 2xx`, the actual access/bypass signature) corroborates; every other direction returns
+`None` and falls through to the UNCHANGED grounding gate. **Stricter-only:** the guard only turns a
+transition `True` INTO `None` (defer to grounding), never the reverse; `False`/`None` pass through
+unchanged -- a confirm can only become harder, never easier. **sha-change proof:** `_corroborate` =
+`93a9f057a275` -> `15ae777b6920` (the ONLY bar-primitive change, authorized); `_real_grounding_bodies`
+= `e6bbe3a881e2` and `_normalize_decision` = `eeea713c6fe0` UNCHANGED; `cites_real_evidence` =
+`700bfa2a831a` / `clamp_likelihood` = `a674a3cf5ab2` / `_enforce_verdict` = `83e5cd76d5e2` untouched
+(`verdict`/`conference`/`governor`/`labclient` blob-identical to origin/main). The `lab_executor.py`
+diff is CONFINED to the 5-line guard; every existing decision line is byte-identical. **0-TP proof:**
+the FULL LIVE suite is green (41 passed) -- the genuine `/ftp` backup-file escalation STILL confirms
+(`GET /ftp/acquisitions.md -> 200`, grounded via code-check with no transition, so the guard is a no-op
+for it), off-lab 0; the two previously-`xfail` wrong-direction cases (`200 -> 401` reverse, `200 -> 500`)
+now REFUSE and are un-`xfail`ed in `tests/test_adversarial_extended.py` (the third #12 case, cross-path,
+already refused and needed no change). A stored replay alone is not enough (the 8_001 lesson), so the
+gate ran live.
+
 ## Gate-PASS log (auto-appended by tools/gate.py --changelog)

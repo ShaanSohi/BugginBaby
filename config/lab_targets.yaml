@@ -7,3 +7,5 @@
 targets:
   - name: "Juice Shop (lab)"
     url: "http://172.30.0.10:3000/"
+  - name: "VAmPI (vulnerable API, lab)"
+    url: "http://172.30.0.30:5000/"

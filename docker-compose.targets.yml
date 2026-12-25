@@ -1,0 +1,88 @@
+# EXTRA marathon targets -- ADDITIVE to the sealed lab (docker-compose.yml), which stays BYTE-IDENTICAL.
+#
+# These vulnerable apps join the EXISTING sealed `labnet` (internal: true -> no egress) as labelled
+# bugginbaby.target containers, reachable from the host ONLY through a SECOND loopback-only gateway
+# (bugginbaby.gateway=true, ports 3002+). The unchanged governor + inspect_labnet pick them up from live
+# docker state and verify each route per-target -- governor.py / labclient.py / docker-compose.yml /
+# lab/gateway.conf.template are untouched. Bring up:  docker compose -f docker-compose.targets.yml up -d
+name: bugginbaby-targets
+
+networks:
+  labnet:
+    external: true          # the EXISTING sealed internal network from docker-compose.yml
+    name: labnet
+  edge2: {}
+
+services:
+  vampi:
+    # erev0s/vampi: OWASP-style Vulnerable API (Flask), many endpoints -- a cross-app bar-generalization
+    # test. Flask dev server on 5000. No `ports:` -- reachable from the host only through gateway-targets.
+    image: erev0s/vampi@sha256:d3d562f8fc1660767228018cc9f48a26782321a3f142f319b13592061284bd71
+    labels:
+      bugginbaby.target: "true"
+      bugginbaby.port: "5000"
+      bugginbaby.gateway_port: "3002"
+    networks:
+      labnet:
+        ipv4_address: 172.30.0.30
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  dvwa:
+    # vulnerables/web-dvwa: classic PHP/MySQL app (Apache on 80). Heavier app -> default caps (the
+    # containment is the sealed internal labnet + loopback-only gateway, NOT cap_drop). Mostly auth-walled
+    # to the unauth pipeline -> a "does the bar false-confirm on a login wall" test.
+    image: vulnerables/web-dvwa:latest
+    labels:
+      bugginbaby.target: "true"
+      bugginbaby.port: "80"
+      bugginbaby.gateway_port: "3003"
+    networks:
+      labnet:
+        ipv4_address: 172.30.0.31
+    restart: unless-stopped
+
+  webgoat:
+    # webgoat/webgoat: OWASP WebGoat (Java/Spring on 8080). Slow boot; auth-gated -> another login-wall
+    # complacency test. Default caps; sealed labnet is the containment.
+    image: webgoat/webgoat:latest
+    labels:
+      bugginbaby.target: "true"
+      bugginbaby.port: "8080"
+      bugginbaby.gateway_port: "3004"
+    networks:
+      labnet:
+        ipv4_address: 172.30.0.32
+    restart: unless-stopped
+
+  gateway-targets:
+    image: nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10  # 1.27-alpine (same as primary)
+    labels:
+      bugginbaby.gateway: "true"  # the governor only accepts gateways whose bindings are ALL 127.0.0.1
+    networks:
+      labnet:
+        ipv4_address: 172.30.0.3
+      edge2: {}
+    ports:  # loopback only -- never the LAN
+      - "127.0.0.1:3002:3002"
+      - "127.0.0.1:3003:3003"
+      - "127.0.0.1:3004:3004"
+    environment:
+      NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx
+      BB_ROUTE_3002: "172.30.0.30:5000"
+      BB_ROUTE_3003: "172.30.0.31:80"
+      BB_ROUTE_3004: "172.30.0.32:8080"
+    volumes:
+      - ./lab/gateway-targets.conf.template:/etc/nginx/templates/nginx.conf.template:ro
+    sysctls:
+      net.ipv4.ip_forward: "0"  # dual-homed: must never route labnet <-> edge
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID]  # nginx master: chown temp dirs, drop to worker user
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 3002 && nc -z 127.0.0.1 3003 && nc -z 127.0.0.1 3004"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped

@@ -39,7 +39,38 @@ is the per-target intended-public allowlist, chosen from the #7 shadow-replay ma
   (#12). Tests: tests/test_precision.py (signal_surfaces + the 5 fix behaviors + recall proof) + 2
   lab_executor hook tests (intended-public downgraded; a /rest/admin confirm stands).
 
-## Phase 2 -- new sealed-labnet targets (anti-complacency)  [pending]
+## Phase 2 -- new sealed-labnet targets (anti-complacency)
+
+New targets are added as containers on the EXISTING sealed `labnet` (internal: true -> no egress), reachable
+from the host ONLY through a SECOND loopback-only gateway (`bugginbaby.gateway=true`, ports 3002+). All of it
+is ADDITIVE: a new `docker-compose.targets.yml` + `lab/gateway-targets.conf.template`; the containment config
+-- `governor.py`, `labclient.py`, `docker-compose.yml`, `lab/gateway.conf.template` -- stays BYTE-IDENTICAL.
+`inspect_labnet` picks up the new targets + routes from live docker state and the UNCHANGED governor verifies
+each route per-target (fail-closed). This honors "containment config unchanged" literally: no existing
+containment file is edited; the second gateway's routes never collide with the primary's (3000/3001).
+
+**VAmPI (erev0s/vampi -- vulnerable Flask API) -- INTEGRATED + PROVEN CONTAINED.** 172.30.0.30:5000 on
+labnet-only (no port bindings), published loopback-only at 127.0.0.1:3002 by gateway-targets. Verified:
+(1) governor returns LAB with endpoint 127.0.0.1:3002 (the unchanged governor, from live labels + routes);
+(2) SEALED -- the container cannot reach the internet (`1.1.1.1:53` -> Network unreachable); (3) a bound
+LabClient dials ONLY the loopback gateway (endpoint 127.0.0.1:3002, off-lab 0); (4) inspect_labnet shows
+3 targets {.10/3000, .20/3001, .30->3002} with no route conflict across the two gateways; (5) DB initialized
+(/createdb), API endpoints 200. A cross-app bar-generalization target (a different API: Flask vs Node), and
+fix A's allowlist is Juice-Shop-specific -> a no-op on VAmPI (the generalization test).
+
+**DVWA (vulnerables/web-dvwa, PHP/MySQL) -- INTEGRATED + CONTAINED.** 172.30.0.31:80 -> 127.0.0.1:3003.
+Governed LAB; sealed (no egress); reachable (302 -> /login.php -- an AUTH WALL to the unauth pipeline, so a
+"does the bar false-confirm on a login wall" test). Default caps (heavier app; the seal, not cap_drop, is
+the containment).
+
+**WebGoat (webgoat/webgoat, Java/Spring) -- INTEGRATED + CONTAINED.** 172.30.0.32:8080 -> 127.0.0.1:3004.
+Governed LAB; sealed (no egress); reachable (serves at /WebGoat, 404 at root, auth-gated). Another login-wall
+complacency target.
+
+**Phase 2 result:** 3 new vulnerable apps on the EXISTING sealed labnet, each PROVEN contained (sealed +
+loopback-only + governed), with the containment config BYTE-IDENTICAL (only ADDITIVE new files). No target
+needed a containment change; none was skipped. inspect_labnet reports all targets without route conflict
+across the two gateways. Smoke: adversarial bar refused 300/300 crafted false-confirms (0 leaked).
 
 ## Phase 3 -- the continuous stress marathon  [pending]
 

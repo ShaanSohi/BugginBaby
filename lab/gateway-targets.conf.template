@@ -1,0 +1,13 @@
+# 2nd loopback gateway for the EXTRA marathon targets (docker-compose.targets.yml). Same mechanism as
+# lab/gateway.conf.template: rendered to /etc/nginx/nginx.conf by the nginx image's envsubst from the
+# gateway's BB_ROUTE_<port> env. TCP passthrough, fixed upstreams -- not an open proxy. This file is
+# ADDITIVE infra: the primary gateway (gateway.conf.template, ports 3000/3001) is untouched and the
+# governor independently verifies every route per-target from live docker state. One server block per
+# configured target.
+events {}
+
+stream {
+    server { listen 3002; proxy_pass ${BB_ROUTE_3002}; }   # VAmPI    (172.30.0.30:5000)
+    server { listen 3003; proxy_pass ${BB_ROUTE_3003}; }   # DVWA     (172.30.0.31:80)
+    server { listen 3004; proxy_pass ${BB_ROUTE_3004}; }   # WebGoat  (172.30.0.32:8080)
+}

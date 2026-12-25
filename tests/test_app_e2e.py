@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from bugginbaby.app import live, server
+from bugginbaby.app import launch, live, server
 
 pytestmark = [pytest.mark.live, pytest.mark.llm]
 
@@ -90,8 +90,17 @@ def test_e2e_launch_live_review_contained():
         bundle = client.get(f"/api/run/{finished['run_id']}").json()
         assert "overview" in bundle and "findings" in bundle
     finally:
-        if pid:
+        # reap the child THIS app spawned (via /api/launch -> launch._RUNNING): terminate AND wait, so no
+        # unwaited Popen is left to warn "subprocess still running" at interpreter shutdown.
+        p = launch._RUNNING.get(pid) if pid else None
+        if p is not None:
+            p.terminate()
             try:
-                os.kill(pid, signal.SIGTERM)           # don't leave the swarm running after the test
+                p.wait(timeout=5)
+            except Exception:
+                pass
+        elif pid:
+            try:
+                os.kill(pid, signal.SIGTERM)           # fallback: don't leave the swarm running
             except (OSError, ProcessLookupError):
                 pass

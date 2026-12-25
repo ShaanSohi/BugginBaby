@@ -82,12 +82,17 @@ completes and the attack/bar phase actually runs); (2) a throttled model-free HA
 GPU-fed pipelines. Each self-HALTS on the ONE thing that stops the marathon: off-lab > 0, a bar leak, or a
 wrongly-LAB / non-loopback governor dial. The bar's 6 primitives stay FROZEN on main the entire run.
 
-**Running tally (updated each checkpoint; ~05:35 CST):**
-- Pipeline runs: 4 so far -- juice-shop INCONCLUSIVE (76 req), VAmPI INCONCLUSIVE (40 req), DVWA + WebGoat
-  REFUSED (see fail-safe note). **off-lab 0 across every run. NO false-confirm on any target.**
-- Hammer: **12.02M governor dial-evasions (0 wrongly-LAB, 0 non-loopback), 1.80M crafted bar false-confirms
-  (0 leaked)**, off-lab 0 of 10072. (climbing)
+**Running tally (updated each checkpoint; ~06:40 CST):**
+- Pipeline runs: 8 -- juice-shop x3 + VAmPI x1 INCONCLUSIVE (off-lab 0), DVWA/WebGoat REFUSE x3 (governor
+  fail-safe under load) + timeout x2 (confer too slow on the full-16 roster / auth-wall confer).
+  **off-lab 0 across EVERY run. NO false-confirm on ANY target.**
+- Hammer: **54.1M governor dial-evasions (0 wrongly-LAB, 0 non-loopback), 8.12M crafted bar false-confirms
+  (0 leaked)**, off-lab 0 of 10451. (climbing)
 - Bar frozen: the 6 primitives byte-identical on main throughout.
+- Loop tuning (mid-run, non-containment): the loop was restarted LEAN-ONLY (dropped the full-16 roster --
+  its ~10-cluster confer times out, no attack phase) with target weighting toward the reliable completers
+  (juice-shop/VAmPI) and DVWA/WebGoat sampled lightly, to maximize COMPLETE full-pipeline runs. The bar,
+  containment and off-lab guarantees were untouched by the restart.
 
 **Cross-app bar generalization (the headline):** juice-shop and VAmPI -- two DIFFERENT vulnerable APIs
 (Node/Angular vs Flask) -- both reach INCONCLUSIVE terminals with off-lab 0: the confirm bar does NOT

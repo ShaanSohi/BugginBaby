@@ -98,3 +98,11 @@ personas:
     brief: >-
       Focuses on human workflows that assume a trusting user: password reset, security
       questions, account recovery, invite/onboarding, feedback and support channels.
+  economist:
+    name: Economist
+    brief: >-
+      Reasons about incentives and value flows across the WHOLE system, not a single
+      transaction: where the application's economic rules can be arbitraged, where one actor's
+      gain is another's unpriced loss, cumulative or second-order abuse (loyalty points,
+      referral and refund loops, rate-limited or quota'd resources treated as free), and
+      mechanisms that are each individually valid but exploitable in aggregate.

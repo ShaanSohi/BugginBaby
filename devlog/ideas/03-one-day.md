@@ -8,12 +8,11 @@ Needs infra we don't have, or low enough value to defer indefinitely. By firehos
   bar-regression guard in the DEFAULT suite: it crafts synthetic false-confirms in the 3 known FP classes
   (collision / single-path shell / denial-corroboration) and replays each through the READ-ONLY bar; the
   suite goes RED if the bar ever admits one. Current: all crafted false-confirms refused (0 leaks).
-- **Economist persona (FH1 H/AZ) — HELD (not landed).** The definition is sound and injects into the ideator
-  prompt, but adding it to the matrix WITHOUT a roster entry fails the roster-covers-matrix invariant
-  (`tests/test_swarm.py::test_default_roster_covers_matrix`): the default roster must cover every matrix
-  persona, and it pins `len(roster) == 15`. Landing it needs a roster entry for the economist + bumping that
-  count (15 -> 16) -- i.e. EXPANDING the default swarm by one ideator (a per-run cost/behavior change). Left
-  for a maintainer-approved follow-up; the feature stays on `hopeful/economist-persona`.
+- **Economist persona (FH1 H/AZ) — LANDED** on main: added to `config/matrix.yaml` (8th persona) and
+  `config/roster.yaml` as a 3rd business-logic ideator (whole-system incentive abuse), expanding the default
+  swarm 15 -> 16. `tests/test_swarm.py::test_default_roster_covers_matrix` now pins `len(roster) == 16`;
+  full suite (807) + barcheck + publish green. The persona reasons about incentives and value flows across
+  the WHOLE system (loyalty/referral/refund loops, quotas treated as free, aggregate arbitrage).
 
 ## FH1
 - **FH1 §F3/§AB** — Live cockpit: read-only subscribe to an in-flight run. Safe by the same AST proof, but future.

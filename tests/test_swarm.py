@@ -75,7 +75,7 @@ async def swarm(store, roster=FOUR, llm=None, clients=None, govern=None, **kw):
 
 def test_default_roster_covers_matrix():
     roster, matrix = load_roster(), load_matrix()
-    assert len(roster) == 15 and len(set(roster)) == 15
+    assert len(roster) == 16 and len(set(roster)) == 16
     assert {vc for vc, _ in roster} == set(matrix["vuln_classes"])          # all 9 classes
     assert {p for _, p in roster} == set(matrix["personas"])                # all 7 personas
     per_class = {vc: [p for v, p in roster if v == vc] for vc, _ in roster}

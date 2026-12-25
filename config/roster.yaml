@@ -1,4 +1,4 @@
-# The ideator roster (DESIGN §4): ~15 {vuln_class x persona} pairings from the 9x7 matrix.
+# The ideator roster (DESIGN §4): ~16 {vuln_class x persona} pairings from the 9x8 matrix.
 # Goals: every vuln class and every persona appears at least once (coverage), and several
 # classes are run through 2-3 different personas (contrast groups) so divergent reasoning about
 # the SAME bug class is visible side by side. Validated at load against config/matrix.yaml.
@@ -17,9 +17,10 @@ roster:
   # contrast group: client-side, fuzzing vs. framework-misuse
   - {vuln_class: xss_client_side,       persona: chaos_fuzzer,           why: "reflected/stored content that comes back unexpectedly"}
   - {vuln_class: xss_client_side,       persona: naive_developer_mirror, why: "sanitizer bypasses and unsafe sinks a hurried dev would add"}
-  # contrast group: business logic, value-seeking vs. edge-testing
+  # contrast group: business logic, value-seeking vs. edge-testing vs. whole-system incentives
   - {vuln_class: business_logic,        persona: follow_the_money,        why: "coupons, prices, wallet balances, quantities"}
   - {vuln_class: business_logic,        persona: brute_force_assumptions, why: "negative/zero/huge values and skipped steps"}
+  - {vuln_class: business_logic,        persona: economist,               why: "whole-system incentive abuse: loyalty/referral/refund loops, quotas treated as free, aggregate arbitrage"}
   # coverage: the remaining classes, each with the persona most likely to find them
   - {vuln_class: ssrf,                      persona: recon_maximalist,       why: "server-side fetch features hidden in the API surface"}
   - {vuln_class: security_misconfiguration, persona: recon_maximalist,       why: "robots.txt, listings, verbose errors, exposed admin"}

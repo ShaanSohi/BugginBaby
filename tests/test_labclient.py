@@ -230,6 +230,16 @@ PER_FILE = {  # keyed by path RELATIVE TO THE PACKAGE, so a nested file can't bo
     # read-only views of persisted runs and makes no outbound request to any target — orthogonal to the
     # outbound-to-target containment invariant. Bind-host + no-egress is asserted in test_review_server.py.
     "review/app.py": {"fastapi", "fastapi.staticfiles", "uvicorn"},
+    # M-APP lab-mode app -- a loopback-only UI, read-only on the store, importing NO LabClient/governor. These 3
+    # entries widen the chokepoint AST walk (a safeguard: widening it needs human review, CLAUDE.md rule 3) and
+    # were REVIEWED + approved in the #9 together-session. app/launch.py is the ONE new web-triggerable surface:
+    # it spawns the EXISTING governed pipeline (python -m bugginbaby swarm) as a separate subprocess and adds no
+    # authority of its own -- the governor in the child is still the real gate. subprocess is confined to this
+    # one file. The loopback bind + no-target-reaching-capability of the UI process are asserted in
+    # test_app_containment.py.
+    "app/launch.py": {"subprocess"},
+    "app/server.py": {"fastapi", "fastapi.staticfiles", "uvicorn"},
+    "app/__main__.py": {"uvicorn", "webbrowser"},
     **{f: {"asyncio"} for f in ("recon.py", "ideator.py", "pool.py", "conference.py", "lab_executor.py", "__main__.py")},
 }
 BANNED_CALLS = {"__import__", "exec", "eval", "compile"}

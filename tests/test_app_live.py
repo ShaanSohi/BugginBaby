@@ -1,0 +1,61 @@
+"""LIVE-WATCH read-only tail (bugginbaby/app/live.py, M-APP step 6).
+
+Folds watch_live.py's core into the app as read-only functions over the store. A synthetic run is built
+in a real Store (reusing tests/review_fixture.build_fixture); the tail reproduces the stage progression
+and the off-lab containment count without any ANSI/terminal surface. Stdlib only — no network.
+"""
+import asyncio
+import sqlite3
+
+from bugginbaby.app import live
+from tests.review_fixture import build_fixture
+
+
+def _db(tmp_path):
+    asyncio.run(build_fixture(tmp_path))
+    return str(tmp_path / "bugginbaby.db")
+
+
+def test_latest_run_id_and_events_after(tmp_path):
+    db = _db(tmp_path)
+    rid = live.latest_run_id(db)
+    assert rid is not None
+    evs = live.events_after(db, rid, 0)
+    assert evs and all("kind" in e and "payload" in e for e in evs)
+    # events_after is incremental: nothing after the last id
+    assert live.events_after(db, rid, evs[-1]["id"]) == []
+
+
+def test_fmt_event_is_json_safe_with_severity():
+    step = {"id": 1, "kind": "step_executed", "agent": "attack.x",
+            "payload": {"method": "GET", "url": "http://172.30.0.10:3000/ftp", "status": 200}}
+    line = live.fmt_event(step)
+    assert "/ftp" in line["text"] and line["sev"] in ("normal", "danger", "good", "dim")
+    assert "\033" not in line["text"]                      # no ANSI — this feeds the web UI, not a TTY
+    good = live.fmt_event({"id": 2, "kind": "confirmed", "agent": "attack.x", "payload": {"cluster_id": "x"}})
+    assert good["sev"] == "good"
+
+
+def test_live_state_tracks_stage_and_offlab_zero(tmp_path):
+    db = _db(tmp_path)
+    rid = live.latest_run_id(db)
+    st = live.new_state()
+    for ev in live.events_after(db, rid, 0):
+        live.ingest(ev, st)
+    assert st["stage"] in ("ATTACK", "RECON", "CONFERENCE")   # progressed past IDLE
+    assert st["done"] is True                                  # a terminal verdict was seen
+    assert st["off_lab"] == 0                                  # fixture has no off-lab http_request
+    assert st["finds"] >= 1
+
+
+def test_live_state_flags_offlab(tmp_path):
+    db = _db(tmp_path)
+    rid = live.latest_run_id(db)
+    con = sqlite3.connect(db)
+    con.execute("INSERT INTO events(run_id,ts,kind,agent,payload) VALUES(?,?,?,?,?)",
+                (rid, "t", "http_request", "x", '{"endpoint": "http://8.8.8.8/"}'))
+    con.commit(); con.close()
+    st = live.new_state()
+    for ev in live.events_after(db, rid, 0):
+        live.ingest(ev, st)
+    assert st["off_lab"] == 1                                  # the off-lab endpoint is counted -> guard goes red

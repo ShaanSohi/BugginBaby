@@ -1,0 +1,9 @@
+# Lab targets offered in the app's LAUNCH view.
+#
+# Each entry MUST be an http(s)://<IPv4>[:port] on the sealed lab subnet (LAB_SUBNET, default
+# 172.30.0.0/24). The app validates every entry against the subnet (defense in depth) and drops any that
+# do not validate; the governor in the spawned pipeline is the real gate. FIELD targets are NOT listed here
+# and have no dispatch path (M8 — a disabled affordance only; see docs/FIELD_SAFETY_DESIGN.md).
+targets:
+  - name: "Juice Shop (lab)"
+    url: "http://172.30.0.10:3000/"

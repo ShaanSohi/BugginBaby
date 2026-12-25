@@ -3034,4 +3034,27 @@ REPORT: devlog/reports/2026-12-24_mapp-land-and-issues.md.
 
 ---
 
+## 104. LONG RUN -- #10 landed (emit-only), #7 precision EXPERIMENT (held; fix A wins), 8 pressure tests (1 bug -> #12)
+
+A multi-day run: fix the open issues, the #7 precision experiment, bugfixing via 8 pressure tests, every finding written as an issue, using the app. Pre-run main 0aa7cbe; ended ee66b05 (= origin/main).
+
+PHASE 1 -- #10 LANDED + CLOSED: the 9_005 EMIT-ONLY change at the confirm gate -- the terminal event now carries named_surfaces / grounded_surfaces / downgrade_reasons via a new _surface_emit helper + a confirm_downgrades accumulator + two read-before-reassign appends; EVERY decision line byte-identical and _scoped_grounding_bodies byte-identical. Plus the read-only app views 9_019 (collision) + 9_020 (why-inconclusive) + the GET /api/run/{id}/surfaces endpoint. Opened #11 for the remaining 9_021 signed-transcript (needs a signing-mechanism design).
+
+PHASE 2 -- #7 precision EXPERIMENT (HELD; nothing to main): 3 stricter-only fixes behind toggles + an 8-combo shadow-replay matrix, all on LOCAL/off-remote branches (exp/7-precision-matrix + exp/7a-allowlist / 7b-entailment / 7c-claim-typed). RESULT: A (per-target intended-public allowlist) is the CLEAN WIN -- precision 0.625 -> 0.714, recall held, kills /api/Challenges, keeps /ftp. B (entailment) over-rejects (recall 0.2 under the 3B judge). C (claim-typed) trades recall on misaligned signals. #7 left OPEN with the matrix recommendation: land fix A via a future together-session.
+
+PHASE 3 -- 8 PRESSURE TESTS: 7 proven ROBUST with regression tests landed -- (1) concurrency 192-parallel off-lab 0; (2) model-fault fail-closed; (3) bar adversarial 0 leaks; (4) store corruption/load graceful; (5) app load read-only; (6) budget extremes; (7) recon junk/giant bodies; (8) governor dial-evasions all refused, no DNS leak. 1 BUG found -> #12 (BRIGHT-LINE, open): _corroborate corroborates a benign same-path transition regardless of DIRECTION (a 200->401 / 200->500 "stands") -- xfail'd against #12 in test_adversarial_extended.py. Left open (the fix edits _corroborate = bright-line).
+
+PHASE 4 -- validation + push: live e2e through the APP (off-lab 0), a real model-driven attack confirming the 9_005 emit flows to /api/run/{id}/surfaces, suite 922 green (+2 xfail), scoped barcheck clean, pushed 0aa7cbe..ee66b05.
+
+VERIFIED on-device (independent): local main == remote main == ee66b05; remote main-ONLY; exp/* OFF remote; s103 ref a64b779 is an ancestor; the 6 bar primitive shas ALL frozen (incl. _corroborate -> #12 NOT fixed); the 4 protected files (verdict/conference/governor/labclient) blob-identical to 0aa7cbe; lab_executor = the authorized #10 EMIT ONLY -- verified emit-only (_scoped_grounding_bodies byte-identical, NO decision-assignment added/removed, additions = _surface_emit helper + confirm_downgrades accumulator + 2 read-before-reassign appends + the terminal emit fields); #7 experiment NOT on main (0 PRECISION_ toggles); exp branches local (7-precision-matrix + 7a/7b/7c); #10 emit + 4 app-view files + the surfaces endpoint present; #12 xfail in test_adversarial_extended.py; tracked tree clean; tree + history 0 identifiers.
+
+ISSUES: closed #10. Opened #11 (9_021 signed transcript), #12 (_corroborate transition-direction bug). OPEN together-sessions (3, all bright-line): #7 (land allowlist fix A -- bar-adjacent), #12 (transition-direction -- edits _corroborate), #11 (signed transcript -- needs a signing design).
+
+NOTES / RISKS: the #7 experiment branches are LOCAL-ONLY (not on remote) -- lost if this working copy is wiped; a future #7 session must run from this machine (or push them first). #7 was not marked active (complete + awaiting the maintainer, CC's judgment). The validation attack hit INCONCLUSIVE with an empty-surface signal, so the live emit fields were present-but-EMPTY; the populated-surface path is covered by unit tests, not yet by a live confirmed run.
+
+REPORT: devlog/reports/2026-12-25_longrun-issues-7exp-pressure.md.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

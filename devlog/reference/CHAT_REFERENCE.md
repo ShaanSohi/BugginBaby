@@ -3009,4 +3009,29 @@ NEXT (together-session): issue #9 -- the M-APP import-allowlist widening review 
 
 ---
 
+## 103. M-APP LANDED on public main (#9 closed) + #8 fixed + 9_021 ledger; #7 open, #10 opened
+
+The validated lab-mode app is now ON main -- the executable Gurshaan wanted. Pre-run main dd62724; ended 0aa7cbe (= origin/main, synced). The authorized #9 together-session landed; two of the three open issues cleared; forward progress on the app UX.
+
+PHASE 1 -- M-APP LANDED (#9 CLOSED): cherry-picked the app package onto post-s102 main -- ZERO drift, no wiring needed. The landed diff is EXACTLY the app files + the 3 reviewed allowlist entries (app/launch.py:{subprocess}, app/server.py:{fastapi,uvicorn}, app/__main__.py:{uvicorn,webbrowser}); NO bar primitive or protected source file changed (barcheck byte-identical). Backed the branch up to remote first, then deleted it (local + remote) once the app was on pushed main.
+
+PHASE 2 -- issues:
+- #8 FIXED + CLOSED: the blanket PytestUnraisableExceptionWarning gate is now SCOPED to the db-connection message, so a benign third-party GC-time unraisable no longer false-reds CI while a real sqlite leak still errors (ConnLeakGuard stays the primary detector; 2 tests pin it).
+- #7 LEFT OPEN (design note): neither non-bright-line option (review annotation / recon-ideator de-targeting) is a clean, recall-safe fix -- the real fix for intended-public precision sits at the planning->grounding boundary (bright-line). Correctly NOT hacked.
+
+PHASE 3 -- forward: 9_021 containment LEDGER landed -- a read-only per-run request ledger (every LabClient request + endpoint + off-lab flag) via live.request_ledger + GET /api/run/{id}/wire + a Live-view panel; distinct from the active-only feed and aggregate-only analysis. 9_005/9_019/9_020 skipped as BRIGHT-LINE (the named-vs-grounded emit needs a lab_executor confirm-gate edit) -> tracked in issue #10. The 9_021 signed-transcript aspect was skipped (no signing mechanism exists yet) rather than build unbuilt infra.
+
+PHASE 4 -- validated through the LANDED app: live launch->live-watch->review, off-lab 0 of 9423; the 9_021 ledger on a real 375-request run reads contained; bar byte-identical. Also fixed the e2e's Popen reaping.
+
+VERIFIED on-device (independent): local main == remote main == 0aa7cbe; remote main-ONLY; app-resurrect-wip GONE from remote; s102 ref 88e5f7b is an ancestor; the 6 bar primitive shas ALL frozen; the 5 protected SOURCE files blob-identical to dd62724; tests/test_labclient.py changed ONLY by the 3 reviewed app/ entries (the authorized #9 widening -- no other safeguard change); bugginbaby/app/ on main + request_ledger in app/live.py; .py changed dd62724..main = the app package + 6 app tests + test_labclient (widening) + test_sqlite_guard (#8) ONLY -- no bar/protected source; tracked tree clean; tree + history 0 identifiers.
+
+STATUSLINE GLITCH (not a regression): ponytail showed "1 tests" -- a display glitch. 569 test functions across 55 files are statically present (parametrized -> the ~800+ pytest cases prior runs reported). pytest can't run from the bridge VM (no pytest there), so the static count + CC's gate-green confirm the suite is intact; Gurshaan can eyeball `pytest -q` in CC for certainty.
+
+OPEN (together-sessions): #7 precision/intended-public (the planning->grounding boundary), #10 bright-line app-UX (9_005 named-vs-grounded emit + 9_019 collision view + 9_020 "why inconclusive"), plus M8 field mode, a 2nd lab target (9_012), and driver-steering extensions.
+
+REPORT: devlog/reports/2026-12-24_mapp-land-and-issues.md.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

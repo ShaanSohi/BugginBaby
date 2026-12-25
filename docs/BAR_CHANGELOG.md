@@ -69,4 +69,26 @@ bright line was verified byte-identical at that commit (or, for a deliberate cha
   8_001 lesson), so the gate ran live. Full unit suite 795 green (incl. 6 new F2 tests: single-path
   exclusion, real-body preservation, no-op back-compat, 50-shell fuzz, subset property, end-to-end wiring).
 
+## #7 fix A -- intended-public allowlist (precision; stricter-only; recall-held)
+
+An uncorroborated confirm whose claim names ONLY endpoints the target INTENDS to be public is reaching
+intended data, not a finding -> downgraded to inconclusive. Landed as the authorized #7 together-session
+("Fixes #7"), chosen from the #7 shadow-replay matrix (docs/goldset/PRECISION_MATRIX.md): A alone is the
+clean win -- precision 0.625 -> 0.714 with ZERO recall loss (it kills the /api/Challenges intended-public
+false positive and keeps the /ftp subtree + /metrics + /rest/admin exposures). **Stricter-only:** the hook
+fires ONLY after a confirm already SURVIVES the (unchanged) bar and can only turn that confirm INTO an
+inconclusive, never create one; an empty allowlist is a no-op; a claim naming any non-public surface stands.
+**Mechanism:** a new module `bugginbaby/precision.py` (`signal_surfaces` + `INTENDED_PUBLIC` +
+`intended_public_downgrade`) called from a new always-on hook in `lab_executor.execute`, placed AFTER
+`adjudicate` returns outcome=="confirmed"; `INTENDED_PUBLIC` is a per-target, bar-adjacent allowlist -- the
+one reviewed knob, the architect-session's to tune per target. **sha-change proof:** ALL 6 bar primitives
+UNCHANGED -- `_real_grounding_bodies`=e6bbe3a881e2, `_corroborate`=93a9f057a275, `_normalize_decision`=
+eeea713c6fe0 (lab_executor AST-shas frozen), and `cites_real_evidence`=700bfa2a831a / `clamp_likelihood`=
+a674a3cf5ab2 / `_enforce_verdict`=83e5cd76d5e2 untouched (verdict/conference/governor/labclient blob-
+identical to origin/main). The lab_executor diff is CONFINED to the hook (one import + the downgrade
+branch); every existing decision line is byte-identical. **0-TP proof:** the shadow-replay matrix shows
+TP 5 -> 5 (recall held 1.0) and the FULL LIVE suite is green -- the genuine /ftp exposure STILL confirms,
+the false IDOR stays refused, off-lab 0; a stored replay alone is not enough (the 8_001 lesson), so the gate
+ran live. Full unit suite 933 green (incl. tests/test_precision.py + 2 lab_executor hook tests).
+
 ## Gate-PASS log (auto-appended by tools/gate.py --changelog)

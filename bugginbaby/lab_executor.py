@@ -40,6 +40,7 @@ from bugginbaby.labclient import LabClient, LabResponse, Refused
 from bugginbaby.llm import LLMError, complete
 from bugginbaby.recon import shell_signature
 from bugginbaby.verdict import adjudicate, contains_sentinel, responses_differ
+from bugginbaby import precision   # #7 fix A: intended-public allowlist (stricter-only confirm-gate add-on)
 
 MAX_REQUESTS = 40          # runaway backstop (candidate for config/); a cap, not a budget
 _BODY_SNIPPET = 1200       # how much of a response body the reviewer sees per turn
@@ -669,6 +670,17 @@ class LabExecutor:
                     if decision == "confirmed":
                         outcome, grade, low_conf = adjudicate("confirmed", verdict.impact_grade, corroborated)
                         if outcome == "confirmed":
+                            # #7 fix A (intended-public allowlist): an UNCORROBORATED confirm whose claim
+                            # names ONLY endpoints the target INTENDS to be public is reaching intended data,
+                            # not a finding -> inconclusive. STRICTER-ONLY (confirm -> inconclusive only); the
+                            # confirm bar above (corroborate / grounding / adjudicate) is untouched.
+                            _pdown = precision.intended_public_downgrade(
+                                {"corroborated": corroborated,
+                                 "named_surfaces": precision.signal_surfaces(success_signal)})
+                            if _pdown:
+                                return await terminate(
+                                    "inconclusive", None, f"intended-public downgrade: {_pdown}",
+                                    reviewer_decision="confirmed", precision_downgrade=[_pdown])
                             return await terminate(
                                 outcome, grade,
                                 "reviewer confirmed (code-check "

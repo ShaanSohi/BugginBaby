@@ -128,11 +128,17 @@ def gate_publish() -> tuple[bool, str]:
 
 
 def gate_live() -> tuple[bool, str]:
-    r = subprocess.run([sys.executable, "-m", "pytest", "-m", "live and not llm",
+    # #14: the live attack tests (/ftp confirm + false-IDOR refute) are llm-marked, so they must be
+    # SELECTED by `live or llm` -- the old `live and not llm` deselected every one of them (0 collected,
+    # a silent exit-5 that masqueraded as a gate result). A 0-collected run is now a LOUD fail.
+    r = subprocess.run([sys.executable, "-m", "pytest", "-m", "live or llm",
                         "tests/test_attack_live.py", "-q", "-p", "no:cacheprovider"],
                        capture_output=True, text=True)
     tail = (r.stdout or r.stderr).strip().splitlines()
-    return r.returncode == 0, (tail[-1] if tail else "no output")
+    last = tail[-1] if tail else "no output"
+    if r.returncode == 5:   # pytest NO_TESTS_COLLECTED -- never mistake a mis-scoped live gate for a pass
+        return False, f"0 live tests collected -- live gate mis-scoped? ({last})"
+    return r.returncode == 0, last
 
 
 def run(base: str = "origin/main", live: bool = False, db: str = DB, changelog: bool = False) -> int:

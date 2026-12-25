@@ -4,6 +4,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 data/
+# #11: local run-transcript signing key (first-use, per-install) -- NEVER commit the private key
+transcript_ed25519
+transcript_ed25519.pub
 .superpowers/
 .claude/settings.local.json
 

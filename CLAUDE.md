@@ -27,3 +27,10 @@ ponytail (smallest complete change), apple-design (UI look & feel). Load each vi
    on" || true`), then `gh issue edit <n> --add-label active` + a one-line comment `work started on <branch>`. On
    landing, the commit/merge `Fixes #n` closes it; then remove the `active` label. On a held or aborted fix, LEAVE it
    `active`+open (it reflects held WIP). This keeps the public tracker honest about what is in flight.
+
+5. **Open a GitHub issue for every bug, held item, and known gap — not just a report note.** For every real bug found,
+   every piece of work HELD or left incomplete, and every known gap / limitation / deferred decision worth tracking,
+   open a GitHub issue with a clear title + label, IDENTIFIER-CLEAN (no device/user/host names; the publish-gate
+   identifier rules apply to issue titles/bodies too). Fix non-bright-line bugs and close via `Fixes #n`; leave
+   bright-line / needs-review items OPEN for a maintainer together-session. Mark an issue active when you start it
+   (rule 4). The report summarizes; the tracker is the source of truth for what is open. (Companion to rule 4.)

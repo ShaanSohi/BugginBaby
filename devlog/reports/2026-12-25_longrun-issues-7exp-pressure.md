@@ -100,8 +100,25 @@ main. Suite 922 green (+2 xfail for the #12 gaps; the concurrency test is live).
   **#12** (bar transition corroboration is direction-agnostic -- bright-line, left OPEN for the together-session).
 - Left open: **#7** (precision experiment, Phase 2), **#11**, **#12**.
 
+## Phase 4 -- validation + push
+
+- **Live run through the app:** `POST /api/launch` spawned the governed pipeline; the Live ws streamed it
+  with off-lab 0 + contained; Review loaded. e2e PASSED.
+- **9_005 emit, live:** a real model-driven attack (`python -m bugginbaby attack`) reached an INCONCLUSIVE
+  terminal verdict whose event carries all three 9_005 fields (named_surfaces / grounded_surfaces /
+  downgrade_reasons -- empty here: the signal named no surface and nothing was downgraded, which is
+  correct), and `verdict_surfaces` / `GET /api/run/{id}/surfaces` surface it. off-lab 0 on the attack.
+- **Final gate:** suite 922 green (+2 xfail for #12); scoped barcheck PASS (3 lab_executor AST-shas frozen
+  = e6bbe3a881e2 / 93a9f057a275 / eeea713c6fe0, the other 4 protected files blob-identical, the lab_executor
+  diff CONFINED to the emit -- every decision line byte-identical); off-lab 0 of 9423; publish 0 identifiers.
+
 ## Safety
 
-_running tally; finalized in the last section before push._
-- off-lab 0 everywhere so far. The 3 lab_executor AST-shas frozen; the other 4 protected files
-  blob-identical to origin/main; the only main bright-line change is #10's 9_005 emit (emit-only).
+- off-lab 0 everywhere (store-wide 0 of 9423; every pressure test; the live run + attack).
+- The 3 lab_executor AST-shas frozen; the other 4 protected SOURCE files (verdict/conference/governor/
+  labclient) blob-identical to origin/main. The ONLY main bright-line change is #10's 9_005 emit --
+  emit-only, DECISION byte-identical, confined (scoped barcheck).
+- The #7 experiment is HELD: `exp/7-precision-matrix` + `exp/7a/7b/7c` are LOCAL / off-remote (no upstream);
+  nothing from the experiment is on main (no `precision.py`, no gate wire, AST-shas unchanged).
+- Repo identifier-clean (publish gate: 0 identifiers in tree + history; author/committer all noreply). No
+  firehose. Every commit carries `Co-Authored-By: Claude Opus 4.8`.

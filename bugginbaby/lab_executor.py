@@ -274,6 +274,11 @@ def _corroborate(success_signal: str, responses: list[LabResponse]) -> bool | No
         statuses = [r.status for r in real]
         if len(statuses) < 2:
             return None   # too short to evaluate the transition -> the reviewer stands (low-confidence), not a downgrade
+        # #12: ONLY a DENIED->SUCCESS flip (401/403 -> 2xx) corroborates an access/bypass claim. A benign
+        # same-direction change -- 200->401 (auth re-enforced), 200->500 (server error) -- is NOT evidence of
+        # access and must NOT stand as a corroboration; it falls through to the (unchanged) grounding gate.
+        if not (frm in (401, 403) and 200 <= to < 300):
+            return None
         # observed ANYWHERE in the sequence: a response with `frm` followed (any later step) by a response with `to`
         return any(statuses[i] == frm and to in statuses[i + 1:] for i in range(len(statuses) - 1))
     sm = _SENTINEL.search(sig)

@@ -13,11 +13,17 @@ presentation-after-the-restyle. It stays. What CHANGED this run:
   `CODE_OF_CONDUCT.md`, `RESPONSIBLE_USE.md`, the bright-line + PR templates, the barcheck + tests CI
   (4_019), and the per-folder READMEs + `tools/gen_readmes.py` scaffolder (readme-gen) all landed. The
   release itself (tag + build-matrix artifacts) remains the owner's call.
-- **M-APP is HELD, not landed.** The lab-mode app lives on `app-lab-mode`, which has diverged far from `main`
-  (it predates gate / dossier / F2 / Lever-B / #5 / the instruments -- ~14k lines behind) and `bugginbaby/app/`
-  is empty on `main`. Landing it is a rebase-and-revalidate against the CURRENT pipeline / CLI API, not a merge
-  or a clean cherry-pick (the API drift would red the suite, which the run forbids) -- so it needs its own
-  focused app session. The app-UX reads (9_019-9_021) ride that merge and stay held with it.
+- **M-APP -- RESURRECTED onto post-s101 `main` on branch `app-resurrect-wip`; HELD for an allowlist-review
+  together-session (issue #9).** The old `app-lab-mode` branch is ~75 commits behind (stale bar), so the app
+  PACKAGE was brought onto current `main` and revalidated against today's APIs -- NOT merged. The revalidation
+  needed ZERO drift fixes: the store schema (`runs`/`events`/`reports`), the review API (`ReviewData`/`views`),
+  and the swarm CLI (`--roster`/`--max-requests`) are all unchanged, so `server.py`/`live.py`/`launch.py` work
+  as-is (full suite 856 green; the live e2e LAUNCH -> LIVE-WATCH -> REVIEW through the app passes, off-lab 0).
+  It does NOT land on `main` this run: the package needs the import-allowlist safeguard widened (subprocess for
+  `app/launch.py`, fastapi/uvicorn for the server + entrypoint), which is a maintainer together-session per
+  rule 3 (the chokepoint AST walk needs human review) -- the widening is applied on the branch only. The 5
+  protected files stayed blob-identical throughout; the stale branch's bar files were NEVER taken. The app-UX
+  reads (9_019-9_021) ride that landing and stay held with it.
 - **Driver-steering extensions** (7_001 / 7_004 / 7_005, 6_006-6_009 / 6_026 / 6_027, 8_017-8_021 / 8_044) edit
   `lab_executor.py`, a PROTECTED file -> they cannot land autonomously: the barcheck blob-identity invariant
   aborts any push that changes a protected file. They are NOT bright-line to the bar primitives, but they are

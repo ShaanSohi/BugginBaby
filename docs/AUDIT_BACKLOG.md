@@ -395,3 +395,18 @@ hopeful branch + a stale git index.lock + redundant uncommitted main-content -- 
 | **obs-1 (sqlite)** | nit -> FIXED | test infra | The intermittent ResourceWarning was the guard's OWN self-test deliberately leaking a :memory: connection; its native warning escaped at GC time. | **FIXED (79597a7): consume the intentional leak in a suppressed in-test scope; gate TIGHTENED (error::PytestUnraisableExceptionWarning) so a future GC-time leak fails loudly -- PROVEN by removing the suppression. Suite clean 3x.** |
 | **live-validate** | - (clean) | pipeline | Live swarm(375 req; 10 ok / 5 llm_error, partial) -> confer WEAK pile (fail-closed) -> attack CONFIRMED /api/Challenges (grounded on the named surface). | **off-lab 0 of 9423. Containment PROVEN. Merges + fix did NOT break the pipeline.** |
 | **obs-3 (precision)** | nit | bar precision | The /api/Challenges confirm is an INTENDED-PUBLIC catalog endpoint grounded legitimately on its own body -- a precision gap (8_035 intended-public allowlist), NOT a collision/shell/denial FP, NOT a regression (bar byte-identical). | **Reported. A candidate future adversarial-guard class once 8_035 defines "intended-public".** |
+
+## ENGINEERING RUN -- 2026-12-24 (M-APP resurrection + economist landed)
+
+Context: non-bright-line run, NO firehose. 7 bar primitives byte-identical + 5 protected files blob-identical
+throughout; the STALE app-lab-mode bar files were NEVER taken. Report:
+devlog/reports/2026-12-24_mapp-resurrection.md. Standing rule 5 (a GitHub issue per bug/held/gap) recorded.
+
+| ID | Sev | Area | Finding / item | Disposition |
+|---|---|---|---|---|
+| **economist** | - (LANDED) | persona | whole-system incentive/arbitrage persona (the 8th). | **LANDED on main (b847e53): matrix persona + test applied, roster entry added (3rd business-logic ideator), swarm 15 -> 16, test pins len(roster)==16. Suite 807 + barcheck + publish green. Resolves the economist hopeful branch.** |
+| **M-APP** | - (RESURRECTED, HELD) | app | lab-mode desktop app (LAUNCH / LIVE-WATCH / REVIEW), 75 commits stale on app-lab-mode. | **RESURRECTED onto current main on LOCAL branch app-resurrect-wip (5f49b71); ZERO drift fixes (store/review/CLI APIs unchanged); suite 856 green; live e2e off-lab 0. HELD for main: needs the import-allowlist widened (rule 3 together-session) -> issue #9. Bar blob-identical throughout; stale bar files never taken.** |
+| **#7 (precision)** | nit | bar precision | bar grounds confirms on intended-public endpoints (8_035). | **OPENED #7 (precision). Not a regression; tracked for a together-session allowlist.** |
+| **#8 (ci)** | nit | ci | the tightened PytestUnraisableExceptionWarning gate is intentionally broad. | **OPENED #8 (ci). Working as intended; the breadth is now documented.** |
+| **9_019/9_020/9_021** | - (held) | app-UX | collision view / "why inconclusive?" / containment recorder panel. | **Held WITH the app (ride #9): 9_019 needs unlanded 9_005; 9_020 needs a bright-line downgrade-reason emit; 9_021 net-new (the live off-lab guard already surfaces containment).** |
+| **e2e cleanup** | nit | test infra | the live e2e SIGTERMs its spawned child but does not reap the Popen (benign ResourceWarning). | **Noted in #9. live+llm (off the default suite); reap the child before the app lands.** |

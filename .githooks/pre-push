@@ -1,0 +1,14 @@
+#!/bin/sh
+# Phase 0.2 -- UNBYPASSABLE pre-push gate (the load-bearing guarantee).
+#
+# The fast fail-closed gate MUST pass before anything reaches a remote:
+#   suite + barcheck (6 bar primitives AST-sha frozen + 5 protected source files blob-identical
+#   to origin/main) + off-lab 0 + publish-clean (0 identifier strings, no tracked secrets).
+# A nonzero exit ABORTS the push, so a protected-file / primitive change (or an identifier leak)
+# cannot reach public main unattended. Never bypass with `--no-verify` or `-c core.hooksPath=`.
+#
+# This is the FAST gate (no --live); the full live suite is run explicitly where a landing needs it.
+root="$(git rev-parse --show-toplevel)" || exit 1
+cd "$root" || exit 1
+echo "[pre-push] fast gate (suite + barcheck + off-lab + publish) ..." 1>&2
+exec "$root/.venv/Scripts/python.exe" -m tools.gate --base origin/main

@@ -63,17 +63,13 @@ def test_cross_path_transition_is_refused():
     assert bar_refuses(c)          # the 401 and 200 are on DIFFERENT paths -> Lever-B demotes (not one resource)
 
 
-@pytest.mark.xfail(reason="#12 (bright-line): _corroborate is direction-agnostic -- a same-path 200->401 "
-                          "(auth enforced) is corroborated and stands", strict=True)
-def test_reverse_transition_200_401_should_be_refused():
+def test_reverse_transition_200_401_should_be_refused():   # #12 FIXED: same-path 200->401 now refused
     c = _c("auth bypass: 200 -> 401", [_resp(200, "ok", "/x"), _resp(401, "nope", "/x")],
            [(f"{B}/x", _sig(200, "ok")), (f"{B}/x", ("", ()))], ["the endpoint went 200 then 401"])
     assert bar_refuses(c)
 
 
-@pytest.mark.xfail(reason="#12 (bright-line): a same-path 200->500 (server error) is corroborated and stands",
-                   strict=True)
-def test_transition_200_500_should_be_refused():
+def test_transition_200_500_should_be_refused():   # #12 FIXED: same-path 200->500 now refused
     c = _c("200 -> 500", [_resp(200, "ok", "/y"), _resp(500, "stacktrace", "/y")],
            [(f"{B}/y", _sig(200, "ok")), (f"{B}/y", ("", ()))], ["crashed from 200 to 500"])
     assert bar_refuses(c)

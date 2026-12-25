@@ -2985,4 +2985,28 @@ REPORT: devlog/reports/2026-12-24_hopeful-merge.md.
 
 ---
 
+## 102. M-APP RESURRECTED (held 1 step from main) + economist persona LANDED
+
+Pre-run main 1d58574; ended dd62724. Economist landed on public main; M-APP fully resurrected + live-validated but HELD, blocked only by a bright-line safeguard-widening that needs its own together-session (issue #9).
+
+ECONOMIST PERSONA -- LANDED (b847e53): applied the hopeful branch's config/matrix.yaml + test; added the roster entry as a 3rd business-logic ideator (whole-system incentive/arbitrage -- distinct from follow-the-money's single-transaction focus); expanded the swarm 15->16; bumped the one count assertion. TDD (watched it fail, then land). Gate green: suite 807, barcheck byte-identical, publish clean.
+
+M-APP -- FULLY RESURRECTED + VALIDATED, HELD on app-resurrect-wip (5f49b71, LOCAL/off-remote):
+- ZERO API DRIFT. The 75-commit-stale app needed NO code fixes -- today's store schema, review API, and swarm CLI are unchanged, so server.py/live.py/launch.py work as-is (server.py's _bundle byte-identical to today's review/app.py). All 49 app tests passed untouched; full suite 856 green on the branch.
+- LIVE-VALIDATED through the app (Phase 2): /api/launch spawned the real governed pipeline, the live websocket streamed it, the off-lab guard stayed 0, the review view loaded (off-lab 0 of 9423 store-wide).
+- WHY HELD, not landed: landing the package requires WIDENING the import-allowlist safeguard (tests/test_labclient.py -- the chokepoint AST walk) to admit the app's subprocess/fastapi/uvicorn imports. CLAUDE.md rule 3 makes that a maintainer together-session, so the widening was applied BRANCH-ONLY; main's allowlist is untouched. The 5 protected files stayed blob-identical; the stale branch's bar files were NEVER taken.
+
+RULE 5 recorded (4375d38): open a GitHub issue for every bug / held item / known gap -- not just a report note. Standing, companion to rule 4.
+ISSUES OPENED: #7 precision (intended-public endpoints, 8_035), #8 ci (the broad PytestUnraisableExceptionWarning gate), #9 M-APP landing (needs-together-session -- carries the allowlist-widening review + the held app-UX views 9_019/9_020/9_021). None closed; economist resolved directly.
+DELIBERATELY NOT DONE: widen the allowlist on main; build the app-UX views (9_020 needs a bright-line emit; the rest ride #9); fix the e2e's benign subprocess-reaping warning (noted in #9; live+llm, off the default suite).
+
+VERIFIED on-device (independent): local main == remote main == dd62724; remote main-ONLY; s101 ref 229ba7e is an ancestor; the 6 bar primitive shas ALL frozen; the 5 protected files blob-identical to 1d58574; tests/test_labclient.py UNCHANGED on main (the safeguard was NOT loosened -- widening is branch-only); bugginbaby/app/ is NOT on main (held); app-resurrect-wip is local (5f49b71), off-remote; economist in matrix + roster; CLAUDE.md rule 5 present; tracked tree clean; tree + history 0 identifiers.
+
+RISK TO FLAG: the ENTIRE M-APP resurrection lives ONLY on the local app-resurrect-wip branch (5f49b71) -- NEVER pushed (dev-branch-held convention). It is LOST if this working copy is wiped. To preserve it: review issue #9 and either land it through the gate in a together-session, OR `git push origin app-resurrect-wip` to back it up (a branch carrying the widening is fine; just not main).
+
+NEXT (together-session): issue #9 -- the M-APP import-allowlist widening review (the only thing between the validated app and main).
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

@@ -62,15 +62,43 @@ surfaces; C typed on the GROUNDED surface should avoid it. Recommended for a fut
 (its INTENDED_PUBLIC list is bar-adjacent -> needs the together-session). Detail: docs/goldset/PRECISION_MATRIX.md
 (on the branch). #7 left OPEN (bright-line).
 
-## Phase 3 -- bugfixing mode: 8 pressure-point tests
+## Phase 3 -- bugfixing mode: 8 pressure-point tests (DONE)
 
-_in progress_
+Each angle stressed; containment + the bar held (off-lab 0, no crash, no false-confirm) throughout. ONE bug
+found (#12, bright-line, left open); the other 7 angles PROVEN robust, each with a regression test landed on
+main. Suite 922 green (+2 xfail for the #12 gaps; the concurrency test is live).
+
+1. **Concurrency containment** (live) -- 32 parallel agents x 6 paths = 192 concurrent LabClient requests:
+   every dial loopback (off-lab 0), none errored, the one-shot permit uncorrupted. PROVEN.
+2. **Model-path fault injection** -- the `complete()` seam fails closed on empty / truncated / malformed /
+   wrong-schema / wrong-type / backend-error output (LLMError, never a crash or an unvalidated object); the
+   confirm path turns a driver- or reviewer-model fault into INCONCLUSIVE (never a false confirm). PROVEN.
+3. **The BAR under adversarial input** -- cranked tools/adversarial.py to 1800 crafted false-confirms (0
+   leaks); 8 NEW shapes beyond the 3 classes: 6 refused, 2 LEAK -> **#12 (bright-line, OPEN)**: `_corroborate`
+   corroborates a benign SAME-PATH transition regardless of direction (a 200->401 "auth enforced" / 200->500
+   "error" stands as a confirm). Regression test xfails the 2 against #12.
+4. **Store under load/corruption** -- read-only views degrade to empty on a corrupt / missing / schema-less
+   store (no crash); readers tolerate garbage payloads (an endpoint-less request counts off-lab, fail-safe);
+   150 concurrent writes land without loss. PROVEN.
+5. **The APP under load** -- 256 concurrent read-only calls write ZERO store rows (read-only) and stay
+   off-lab 0; concurrent launch + rapid-stop never 5xx; review + the ws tail on a 1500-event flood stay
+   contained. PROVEN.
+6. **Budget/resource extremes** -- a 1-request budget terminates (and can still confirm); a huge budget is
+   bounded by the attempts backstop (no runaway); a 5001-item basis is handled. The zero-cluster / 0-finding
+   conference edges are already covered. PROVEN.
+7. **RECON edge cases** -- shell_signature / is_spa_shell / sanitize_evidence stay safe + bounded on a 3MB
+   body, binary junk, malformed HTML and no-script pages. Live recon edges already covered. PROVEN.
+8. **Governor/LabClient boundary** -- 11 dial-evasions (userinfo x3, non-loopback, external, localhost-as-
+   name, loopback-suffix, decimal/hex IP, IPv6, the raw gateway) all REFUSE and cannot bind a client; the
+   governor parses an IPv4 literal ONLY (no hostname resolution -> no DNS leak); the lab target dials the
+   loopback gateway, never the lab IP. PROVEN.
 
 ## Issues opened / closed this run
 
 - Closed (on push): **#10** (9_005 emit + 9_019/9_020).
-- Opened: **#11** (9_021 signed transcript -- signing-mechanism design, needs-together-session).
-- Left open: **#7** (precision experiment, Phase 2).
+- Opened: **#11** (9_021 signed transcript -- signing-mechanism design, needs-together-session);
+  **#12** (bar transition corroboration is direction-agnostic -- bright-line, left OPEN for the together-session).
+- Left open: **#7** (precision experiment, Phase 2), **#11**, **#12**.
 
 ## Safety
 

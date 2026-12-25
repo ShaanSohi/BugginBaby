@@ -410,3 +410,18 @@ devlog/reports/2026-12-24_mapp-resurrection.md. Standing rule 5 (a GitHub issue 
 | **#8 (ci)** | nit | ci | the tightened PytestUnraisableExceptionWarning gate is intentionally broad. | **OPENED #8 (ci). Working as intended; the breadth is now documented.** |
 | **9_019/9_020/9_021** | - (held) | app-UX | collision view / "why inconclusive?" / containment recorder panel. | **Held WITH the app (ride #9): 9_019 needs unlanded 9_005; 9_020 needs a bright-line downgrade-reason emit; 9_021 net-new (the live off-lab guard already surfaces containment).** |
 | **e2e cleanup** | nit | test infra | the live e2e SIGTERMs its spawned child but does not reap the Popen (benign ResourceWarning). | **Noted in #9. live+llm (off the default suite); reap the child before the app lands.** |
+
+## ENGINEERING RUN -- 2026-12-24 (M-APP landed on main + open issues resolved)
+
+Context: non-bright-line except the REVIEWED #9 allowlist widening (the 3 app/ entries). NO firehose. 7 bar
+primitives byte-identical + 5 protected SOURCE files blob-identical throughout. Report:
+devlog/reports/2026-12-24_mapp-land-and-issues.md.
+
+| ID | Sev | Area | Finding / item | Disposition |
+|---|---|---|---|---|
+| **#9 (M-APP)** | - (LANDED) | app | land the lab-mode app on main (authorized allowlist widening). | **LANDED (09f7407, Fixes #9): app package cherry-picked onto post-s102 main, ZERO drift; diff is EXACTLY app files + the 3 reviewed allowlist entries; 5 protected files blob-identical. app-resurrect-wip deleted (local+remote) after it reached pushed main.** |
+| **#8 (ci)** | nit -> FIXED | ci | the PytestUnraisableExceptionWarning promotion was a blanket filter (any GC-time unraisable false-reds CI). | **FIXED (c879dcf, Fixes #8): scoped to the db-connection message; a real sqlite GC leak still errors (9_023 intent), a benign 3rd-party unraisable does not. ConnLeakGuard stays the primary detector. 2 tests pin it.** |
+| **#7 (precision)** | nit | bar precision | bar grounds confirms on intended-public endpoints (8_035). | **LEFT OPEN + design note (needs-together-session). Both non-bright-line options (review annotation; recon/ideator de-targeting) are brittle/recall-unsafe; the recall-safe fix touches the planning->grounding boundary (bright-line).** |
+| **9_021** | - (LANDED) | app-UX | containment ledger: per-run request wire, off-lab flagged, read-only. | **LANDED (5e5de07): live.request_ledger + GET /api/run/{id}/wire + a Live-view panel. Validated on a real 375-request run (off-lab 0, contained). The "signed transcript" (S250) aspect deferred (no signing mechanism) -> #10.** |
+| **9_005/9_019/9_020** | - (bright-line) | app-UX | named-vs-grounded emit + the views that read it. | **SKIPPED (bright-line): 9_005 emit needs a lab_executor confirm-gate edit; 9_019/9_020 depend on it. Tracked in #10 (needs-together-session).** |
+| **live-validate** | - (clean) | app pipeline | live run LAUNCHED THROUGH THE APP: launch->live->review, off-lab 0; 9_021 ledger on a real run contained. | **off-lab 0 of 9423. Containment PROVEN. The app drives a real lab run, bar byte-identical. e2e Popen-reaping fixed (67895b6).** |

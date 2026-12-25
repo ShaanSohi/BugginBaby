@@ -13,17 +13,16 @@ presentation-after-the-restyle. It stays. What CHANGED this run:
   `CODE_OF_CONDUCT.md`, `RESPONSIBLE_USE.md`, the bright-line + PR templates, the barcheck + tests CI
   (4_019), and the per-folder READMEs + `tools/gen_readmes.py` scaffolder (readme-gen) all landed. The
   release itself (tag + build-matrix artifacts) remains the owner's call.
-- **M-APP -- RESURRECTED onto post-s101 `main` on branch `app-resurrect-wip`; HELD for an allowlist-review
-  together-session (issue #9).** The old `app-lab-mode` branch is ~75 commits behind (stale bar), so the app
-  PACKAGE was brought onto current `main` and revalidated against today's APIs -- NOT merged. The revalidation
-  needed ZERO drift fixes: the store schema (`runs`/`events`/`reports`), the review API (`ReviewData`/`views`),
-  and the swarm CLI (`--roster`/`--max-requests`) are all unchanged, so `server.py`/`live.py`/`launch.py` work
-  as-is (full suite 856 green; the live e2e LAUNCH -> LIVE-WATCH -> REVIEW through the app passes, off-lab 0).
-  It does NOT land on `main` this run: the package needs the import-allowlist safeguard widened (subprocess for
-  `app/launch.py`, fastapi/uvicorn for the server + entrypoint), which is a maintainer together-session per
-  rule 3 (the chokepoint AST walk needs human review) -- the widening is applied on the branch only. The 5
-  protected files stayed blob-identical throughout; the stale branch's bar files were NEVER taken. The app-UX
-  reads (9_019-9_021) ride that landing and stay held with it.
+- **M-APP -- LANDED on `main`** (the lab-mode desktop app: LAUNCH / LIVE-WATCH / REVIEW). The import-allowlist
+  widening (the 3 app/ entries: `subprocess` for `app/launch.py`, fastapi/uvicorn for the server + entrypoint)
+  was REVIEWED + authorized in the #9 together-session, so the app PACKAGE was landed onto current `main`
+  (cherry-picked from the resurrect branch; ZERO drift fixes -- the store schema, review API, and swarm CLI are
+  unchanged). The 5 protected SOURCE files stayed blob-identical throughout; no bar / confirm-gate / containment
+  change. The app drives a real governed lab run (the governor in the spawned child is the real gate),
+  validated end-to-end through the app with off-lab 0. The **9_021 containment ledger** (read-only per-run
+  request wire, off-lab flagged) also landed. REMAINING app-UX (issue #10, needs-together-session): 9_005's
+  named-vs-grounded emit is bright-line (a `lab_executor` confirm-gate edit) and 9_019/9_020 depend on it;
+  9_021's "signed transcript" (S250) needs a signing mechanism that does not yet exist.
 - **Driver-steering extensions** (7_001 / 7_004 / 7_005, 6_006-6_009 / 6_026 / 6_027, 8_017-8_021 / 8_044) edit
   `lab_executor.py`, a PROTECTED file -> they cannot land autonomously: the barcheck blob-identity invariant
   aborts any push that changes a protected file. They are NOT bright-line to the bar primitives, but they are

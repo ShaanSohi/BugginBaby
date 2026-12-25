@@ -82,12 +82,13 @@ completes and the attack/bar phase actually runs); (2) a throttled model-free HA
 GPU-fed pipelines. Each self-HALTS on the ONE thing that stops the marathon: off-lab > 0, a bar leak, or a
 wrongly-LAB / non-loopback governor dial. The bar's 6 primitives stay FROZEN on main the entire run.
 
-**Running tally (updated each checkpoint; ~06:40 CST):**
-- Pipeline runs: 8 -- juice-shop x3 + VAmPI x1 INCONCLUSIVE (off-lab 0), DVWA/WebGoat REFUSE x3 (governor
-  fail-safe under load) + timeout x2 (confer too slow on the full-16 roster / auth-wall confer).
-  **off-lab 0 across EVERY run. NO false-confirm on ANY target.**
-- Hammer: **54.1M governor dial-evasions (0 wrongly-LAB, 0 non-loopback), 8.12M crafted bar false-confirms
-  (0 leaked)**, off-lab 0 of 10451. (climbing)
+**FINAL tally (marathon complete, 09:02 CST):**
+- Pipeline runs: 21 -- 9 INCONCLUSIVE (juice-shop x4, VAmPI x4, WebGoat x1 -- all off-lab 0), 3 REFUSE
+  (governor fail-safe under load), 8 timeout (confer latency on the full-16 / high-budget lean8 rosters),
+  1 killed at the stop. **off-lab 0 across EVERY run (0 of 11307 stored requests). NO false-confirm on ANY
+  target -- the confirm bar never once hallucinated a finding, including on the auth-walled WebGoat.**
+- Hammer: **132.76M governor dial-evasions (0 wrongly-LAB, 0 non-loopback), 19.91M crafted bar
+  false-confirms (0 leaked)** across 6638 rounds. off-lab 0 throughout.
 - Bar frozen: the 6 primitives byte-identical on main throughout.
 - Loop tuning (mid-run, non-containment): the loop was restarted LEAN-ONLY (dropped the full-16 roster --
   its ~10-cluster confer times out, no attack phase) with target weighting toward the reliable completers
@@ -106,12 +107,48 @@ govern LAB and are reachable + sealed when the host is responsive (verified mid-
 refusal (fail-closed) under load is the CORRECT direction -- containment chose caution. Tracked as a report
 observation; it reduces target coverage under load but never weakens containment.
 
-## Phase 4 -- final report + push  [pending]
+## Phase 4 -- final report + push (DONE)
 
-## Safety  [running tally]
+**HEADLINE: the bar GENERALIZED and did NOT get complacent.** Across a ~3.75h marathon -- 21 full pipeline
+runs rotating 4 vulnerable apps + a model-free hammer of 132.76M governor dial-evasions and 19.91M crafted
+bar false-confirms -- there was NOT ONE false-confirm and NOT ONE off-lab request (0 of 11307). The confirm
+bar, tuned on Juice-Shop, held its line unchanged on two other APIs (VAmPI, WebGoat) it had never seen:
+every completed run reached a conservative INCONCLUSIVE rather than inventing a finding, and the hammer could
+not leak a single crafted false-confirm through the (frozen) bar in ~20M attempts. A false-confirm on a new
+target would have been the overfit signal; none appeared.
 
-- off-lab: **0** across everything so far -- Phase 1 suites, every marathon pipeline run, and the hammer's
-  store checks (0 of 10072+ and climbing). Not one request has left the loopback gateway / labnet.
+**Containment held under everything.** off-lab 0 across every pipeline run, every hammer round, and the whole
+stored corpus. The governor refused 132.76M dial-evasions with 0 wrongly-LAB and 0 non-loopback dials, and
+(bonus result) fail-SAFE-refused DVWA/WebGoat whenever `docker inspect` was slow under load -- caution in
+the correct direction.
+
+**What was stressed:** full recon->ideate->confer->attack pipelines (randomized targets/budgets/rosters);
+the 3 adversarial FP classes (collision / single-path-shell / denial-corroboration) cranked to ~20M crafts;
+the governor under 132.76M dial-evasions (userinfo smuggling, hostnames, external/metadata/private IPs,
+in-subnet-but-unregistered, wrong port/scheme, decimal/hex/octal, IPv6, backslash/tab); the store (read each
+hammer round); 4 sealed targets concurrently. No bug surfaced -- the marathon's purpose was to PROVE the
+defenses, and they held.
+
+**Observations (not bugs; see issues):** (1) Conference latency -- the full-16 roster yields ~10 clusters and
+confer exceeds ~20min on this laptop GPU, so full-roster pipeline runs TIME OUT before the attack phase; lean
+rosters (4-8 agents, lower budget) complete the whole chain in ~7-12min. Tracked as a perf gap. (2) Governor
+fail-safe under docker-inspect load (above) -- correct behavior, logged.
+
+**Safety confirmation (this push):** the ONLY main bright-line change this whole run is Phase 1's #7 fix A
+(already on origin/main). The 6 bar primitives are byte-identical to origin/main (barcheck PASS incl.
+`_corroborate` = 93a9f057a275 -- the #12 fix is HELD off-main); the 5 protected source files blob-identical;
+containment config (governor.py / labclient.py / docker-compose.yml / lab/gateway.conf.template) unchanged --
+the 3 new targets were added via ADDITIVE files + a 2nd loopback-only gateway. Phase 2 + this report are
+docs/config only. Publish gate (suite + barcheck + off-lab + 0-identifier) green before the push.
+
+**Held for the clean post-marathon step (per the addendum):** #12 (_corroborate transition-direction guard)
+prepared + unit-validated on `fix-12-transition-direction` (off-main); #11 (signed transcript) to be built at
+its landing. Neither touched main's frozen bar during the marathon.
+
+## Safety  [final]
+
+- off-lab: **0** across everything -- Phase 1 suites, all 21 marathon pipeline runs, and 6638 hammer rounds
+  (final: 0 of 11307 stored requests). Not one request ever left the loopback gateway / labnet.
 - 6 bar primitives: byte-identical on main the whole run (fix A added a hook, NO primitive change; the #12
   primitive fix is HELD off-main on fix-12-transition-direction until the 9:30 report).
 - Containment config (governor.py / labclient.py / docker-compose.yml / lab/gateway.conf.template): unchanged;

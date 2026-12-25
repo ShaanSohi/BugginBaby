@@ -29,13 +29,42 @@ checkpoint.
 
 Checkpoint: commits `feat(lab-executor) 9_005 emit` + `feat(app) 9_019/9_020 (Fixes #10)`; tree clean.
 
-## Phase 2 -- the #7 precision experiment (HELD; nothing to main)
+## Phase 2 -- the #7 precision experiment (HELD; nothing to main) (DONE)
 
-_in progress_
+All on LOCAL / off-remote branches -- NOTHING pushed, nothing on main (verified: main has no precision.py,
+no gate wire, the 3 lab_executor AST-shas still frozen). Branches: `exp/7-precision-matrix` (all 3 fixes +
+the gate wire behind PRECISION_A/B/C toggles, default OFF == today's bar; the shadow-replay eval; the matrix)
++ `exp/7a-allowlist`, `exp/7b-entailment`, `exp/7c-claim-typed` (each main + one fix, for isolated review).
+
+Three stricter-only candidate fixes (`bugginbaby/precision.py`; each can only turn confirm -> inconclusive):
+A (intended-public allowlist), B (local-model entailment), C (claim-typed). `tools/precision_matrix.py`
+shadow-replays the stored 8-confirm corpus through all 8 combos against an independent ground truth (gold
+set + denial/intended-public rules: 5 TP, 3 FP):
+
+```
+combo     confirms  TP  FP precision  recall  /api/Challenges killed  /ftp kept
+baseline         8   5   3     0.625     1.0                      no        yes
+A                7   5   2     0.714     1.0                     yes        yes
+B                3   1   2     0.333     0.2                      no         no
+C                4   3   1      0.75     0.6                      no         no
+AB               2   1   1       0.5     0.2                     yes         no
+AC               3   3   0       1.0     0.6                     yes         no
+BC               2   1   1       0.5     0.2                      no         no
+ABC              1   1   0       1.0     0.2                     yes         no
+```
+
+Findings: **A is the clean win** (precision 0.625 -> 0.714, recall held 1.0; kills the /api/Challenges
+intended-public FP, keeps /ftp + /metrics). **B** over-rejects with the 3B judge (recall 0.2; fails real
+exposures incl. /metrics) -- not viable as a downgrade gate at that model size. **C** raises precision (0.75)
+but costs recall (0.6): corpus signals are often misaligned with what actually grounded, so C (typed on the
+signal) downgrades real /ftp + /metrics exposures -- exactly the named-vs-grounded gap the 9_005 emit now
+surfaces; C typed on the GROUNDED surface should avoid it. Recommended for a future landing session: **A**
+(its INTENDED_PUBLIC list is bar-adjacent -> needs the together-session). Detail: docs/goldset/PRECISION_MATRIX.md
+(on the branch). #7 left OPEN (bright-line).
 
 ## Phase 3 -- bugfixing mode: 8 pressure-point tests
 
-_pending_
+_in progress_
 
 ## Issues opened / closed this run
 

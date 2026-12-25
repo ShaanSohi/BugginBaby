@@ -270,3 +270,39 @@ async def test_errored_confirm_downgrade_reason_is_emitted(tmp_path):
         assert "error-no-body" in ev["payload"]["downgrade_reasons"]
     finally:
         await store.close()
+
+
+async def test_intended_public_confirm_is_downgraded_by_fix_a(tmp_path):
+    store = await Store.open(tmp_path)
+    try:
+        # #7 fix A: an UNCORROBORATED confirm whose claim names ONLY an intended-public endpoint
+        # (/api/challenges) -- grounded in the body, so it SURVIVES the (unchanged) confirm bar -- is
+        # downgraded to inconclusive by the intended-public allowlist, carrying precision_downgrade.
+        llm = Fake(attack_pair=[drive(path="/api/Challenges")],
+                   attack_reviewer=[review("confirmed", impact_grade="high", basis=["status success data"])])
+        run_id, result, _ = await seed_and_run(
+            store, llm, [resp(200, "status success data id 1 key password")],
+            plan=a_plan("GET /api/Challenges -> 200 application/json :: status success data"),
+            max_requests=3)
+        assert result.outcome == "inconclusive"
+
+        ev = _terminal(await store.events(run_id))
+        assert ev["kind"] == "inconclusive"
+        assert ev["payload"]["precision_downgrade"] == ["intended-public"]
+    finally:
+        await store.close()
+
+
+async def test_real_exposure_confirm_is_not_downgraded_by_fix_a(tmp_path):
+    store = await Store.open(tmp_path)
+    try:
+        # control: a confirm naming a NON-intended-public surface (/rest/admin) stands -- fix A no-op.
+        llm = Fake(attack_pair=[drive(path="/rest/admin")],
+                   attack_reviewer=[review("confirmed", impact_grade="high", basis=["admin SECRET emails"])])
+        run_id, result, _ = await seed_and_run(store, llm, [resp(200, "admin: SECRET, user emails")])
+        assert result.outcome == "confirmed"
+
+        ev = _terminal(await store.events(run_id))
+        assert "precision_downgrade" not in ev["payload"]   # the field only appears on a fix-A downgrade
+    finally:
+        await store.close()

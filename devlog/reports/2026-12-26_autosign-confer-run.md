@@ -1,0 +1,87 @@
+# Autosign + confer-latency engineering run -- 2026-12-26
+
+An engineering run on the laptop (no firehose). Phases: 0 make the guarantees mechanical; 1 land #11
+auto-sign (no allowlist widening); 2 profile the #13 confer latency (held branch); 3 fix #13 without
+touching the bar; 4 stress-validate. One append-only report, one section per phase, each a committed
+checkpoint.
+
+**Standing invariants (inviolate):** the 6 bar primitives stay AST-sha-frozen on `main`
+(`_corroborate`=15ae777b6920, `_real_grounding_bodies`=e6bbe3a881e2, `_normalize_decision`=eeea713c6fe0,
+`cites_real_evidence`=700bfa2a831a, `clamp_likelihood`=a674a3cf5ab2, `_enforce_verdict`=83e5cd76d5e2);
+the 5 protected source files + containment config are frozen on `main` except the one explicitly scoped
+change named in Phase 3; off-lab == 0 on every run/test/hammer round; `main` is PUBLIC, so the publish
+gate (0 identifier strings in tree AND history, no tracked secrets) passes before every push; dev /
+profiling branches stay held/local/off-remote unless authorized; CHAT_REFERENCE.md is the architect's
+and is not touched. Gate = `python -m tools.gate --base origin/main [--live]`.
+
+---
+
+## Phase 0 -- preflight + mechanical guarantees
+
+### 0.1 Baseline gate + a gate-tool bug (#14)
+
+`python -m tools.gate --base origin/main --live` on a synced `main` returned 4 green + 1 fail:
+
+| check | result |
+|---|---|
+| suite | PASS -- 943 passed |
+| barcheck | PASS -- 5 protected files + 6 primitives byte-identical to origin/main |
+| off-lab | PASS -- 0 of 11307 |
+| publish | PASS -- 0 identifiers, noreply-only, no secrets |
+| live | **FAIL -- `2 deselected in 0.77s`** |
+
+The live failure was a **gate-tool bug, not a regression** (#14). `gate_live()` ran
+`pytest -m "live and not llm" tests/test_attack_live.py`, but every test in that file is `llm`-marked
+(`pytestmark = [pytest.mark.llm, pytest.mark.live, pytest.mark.anyio]`), so `not llm` deselected all of
+them -> 0 collected -> pytest exit 5 -> silent FAIL. The marker (`live and not llm` selects the 33
+containment tests in `test_lab_live.py`) and the path (`test_attack_live.py`, all `llm`) contradicted;
+their intersection was empty, so `--live` could never pass. The real live suite (`-m "live or llm"`)
+was confirmed green independently: **41 passed in 639s**. So the substantive baseline was clean; only
+the gate's live check was mis-scoped -- surfaced per the 0.1 stop, then (with authorization) fixed.
+
+**Fix (396c524, Fixes #14; `gate.py` is the gate tool, not a protected source file):** `gate_live` now
+runs `pytest -m "live or llm" tests/test_attack_live.py` (the 2 model-driven attack tests: `/ftp`
+confirm + false-IDOR refute) and treats a 0-collected run (pytest exit 5) as an explicit loud FAIL. 4
+new unit tests in `tests/test_gate.py` monkeypatch `subprocess.run` to pin the scope, the loud-0-collected
+guard, and the pass/fail paths. Re-run confirmed GREEN end-to-end: **suite 947, barcheck frozen, off-lab
+0, publish clean, live 2 passed (233s)**.
+
+### 0.2 Unbypassable pre-push hook
+
+`.githooks/pre-push` runs the FAST fail-closed gate (`python -m tools.gate --base origin/main`: suite +
+barcheck[6 primitives AST-sha frozen + 5 protected files blob-identical] + off-lab 0 + publish-clean);
+a nonzero exit aborts the push. `git config core.hooksPath .githooks` makes it active. `.gitattributes`
+pins the hook to LF (`core.autocrlf=true` would otherwise CRLF it and break the `sh` shebang).
+
+**Proven (local throwaway bare remote, zero risk to origin):**
+- clean push -> gate PASS -> push SUCCEEDS (exit 0);
+- a trivial edit to a bar primitive (`_corroborate`) -> hook runs -> `[FAIL] barcheck ... blob differs
+  ... bar primitive AST-sha differs` -> `GATE: FAIL` -> `error: failed to push` -> **exit 1 (ABORTED)**;
+- cleanup restored `main` (barcheck PASS, tracked tree clean).
+
+This hook is the load-bearing guarantee: a protected-file / primitive change (or an identifier leak)
+cannot reach public `main` unattended.
+
+### 0.3 Scoped permissions (local, gitignored; effective on CC's next launch)
+
+Merged into `.claude/settings.local.json` (existing `env` block preserved; NOT a blanket bypass; the
+file is gitignored, so it is never published). These take effect on CC's next launch and are
+belt-and-suspenders over the hook (the hook is the real guarantee).
+
+`permissions.allow` (17): venv-python `-m bugginbaby:*` / `-m tools:*` / `-m pytest:*`; `docker compose:*`,
+`docker ps:*`; `git status|diff|log|rev-parse|show|branch|fetch|worktree|add|commit|merge :*`; repo reads
+`Read(//<HOME>/BugginBaby/**)`.
+
+`permissions.deny` (9): `Edit(bugginbaby/verdict.py)`, `Edit(bugginbaby/governor.py)`,
+`Edit(bugginbaby/labclient.py)`, `Edit(bugginbaby/lab_executor.py)` (an `Edit(...)` deny covers the
+Write/Edit/NotebookEdit tools; `conference.py` is deliberately NOT denied -- Phase 3 may need it, guarded
+by the hook's AST-sha check); `Bash(git push --no-verify:*)`, `Bash(git -c core.hooksPath=:*)`,
+`Bash(git push -c core.hooksPath=:*)` (the common hook-bypass forms); `Bash(curl:*)`, `Bash(wget:*)`
+(the run needs no ad-hoc outbound HTTP tool -- all target traffic goes through the governed LabClient).
+
+Limitation (noted for review): CC Bash deny rules are prefix matches, so a `--no-verify` placed at the
+end of a `git push` line is not caught by the deny alone -- which is exactly why the deny is secondary and
+the pre-push hook (0.2) is the primary, bypass-resistant guarantee.
+
+**Phase 0 checkpoint:** gate_live fixed (#14), `--live` green, unbypassable hook in place + proven, scoped
+permissions set. Bar frozen throughout; off-lab 0; publish clean.

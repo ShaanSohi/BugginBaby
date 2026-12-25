@@ -168,6 +168,22 @@ h2 { font-size: 17px; letter-spacing: -0.01em; margin: 0; }
 .ledger-item--ok { color: var(--muted); border-left-color: var(--good); }
 .ledger-item--offlab { color: #fff; background: var(--danger-bg); border-left-color: var(--danger); font-weight: 600; }
 
+/* 9_019 / 9_020: named-vs-grounded surfaces per verdict (collision view + why-inconclusive) */
+.surfaces { list-style: none; margin: 0 0 .7rem; padding: 0; max-height: 15rem; overflow: auto;
+  border: 1px solid var(--line); border-radius: var(--radius); font-size: .82em; }
+.surf-item { padding: .45rem .6rem; border-bottom: 1px solid var(--line); }
+.surf-item:last-child { border-bottom: 0; }
+.surf-head { font-weight: 700; margin-bottom: .25rem; }
+.surf-badge { text-transform: uppercase; font-size: .78em; letter-spacing: .03em; padding: .1rem .45rem;
+  border-radius: 980px; background: var(--line); color: var(--muted); }
+.surf-confirmed .surf-badge { background: var(--good-bg); color: var(--good); }
+.surf-inconclusive .surf-badge, .surf-refuted .surf-badge { background: var(--danger-bg); color: var(--danger); }
+.surf-line { font-family: ui-monospace, Menlo, Consolas, monospace; color: var(--muted); line-height: 1.6; }
+.surf-ok { color: var(--good); }
+.surf-collide { color: var(--danger); font-weight: 700; text-decoration: underline wavy; }
+.surf-none { color: var(--muted); font-style: italic; }
+.surf-why { margin-top: .25rem; color: var(--danger); }
+
 .review-frame { width: 100%; height: calc(100vh - 110px); border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--surface-solid); }
 

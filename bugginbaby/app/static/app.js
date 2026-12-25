@@ -220,6 +220,41 @@ async function loadLedger() {
 }
 $("#ledger-btn").addEventListener("click", loadLedger);
 
+/* ---- VERDICT SURFACES (9_019 named-vs-grounded collision view + 9_020 why-inconclusive), read-only ---- */
+async function loadSurfaces() {
+  const panel = $("#surfaces"), sub = $("#surfaces-sub");
+  if (!liveRun) { sub.textContent = "no run yet"; return; }
+  try {
+    const data = await (await fetch(`/api/run/${encodeURIComponent(liveRun)}/surfaces`)).json();
+    const verdicts = data.verdicts || [];
+    panel.innerHTML = "";
+    if (!verdicts.length) { sub.textContent = "no verdicts yet"; panel.hidden = true; return; }
+    let weak = 0;
+    for (const v of verdicts) {
+      const li = document.createElement("li");
+      li.className = "surf-item surf-" + v.outcome;
+      const collide = new Set(v.collisions || []);
+      const named = (v.named_surfaces || []).map(
+        (s) => `<span class="${collide.has(s) ? "surf-collide" : "surf-ok"}">${esc(s)}</span>`
+      ).join(" ") || '<span class="surf-none">(none named)</span>';
+      const grounded = (v.grounded_surfaces || []).map((s) => esc(s)).join(" ") || "(none)";
+      const why = (v.downgrade_reasons || []).length
+        ? `<div class="surf-why">why not confirmed: ${esc((v.downgrade_reasons || []).join(", "))}</div>` : "";
+      weak += (v.collisions || []).length;
+      li.innerHTML = `<div class="surf-head"><span class="surf-badge">${esc(v.outcome)}</span>` +
+        `${v.cluster_id ? " " + esc(v.cluster_id) : ""}</div>` +
+        `<div class="surf-line">named: ${named}</div>` +
+        `<div class="surf-line">grounded: ${grounded}</div>${why}`;
+      panel.appendChild(li);
+    }
+    sub.textContent = weak
+      ? `${verdicts.length} verdict(s) · ${weak} surface(s) named but not grounded`
+      : `${verdicts.length} verdict(s) · every named surface grounded`;
+    panel.hidden = false;
+  } catch (e) { sub.textContent = "surfaces unavailable"; }
+}
+$("#surfaces-btn").addEventListener("click", loadSurfaces);
+
 loadTargets();
 loadRuns();
 show("launch");

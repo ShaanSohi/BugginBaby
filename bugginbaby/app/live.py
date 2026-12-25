@@ -170,3 +170,28 @@ def request_ledger(db, run_id) -> dict:
         off += 1 if is_off else 0
         reqs.append({"seq": r["id"], "endpoint": ep, "status": p.get("status"), "off_lab": is_off})
     return {"run_id": run_id, "requests": reqs, "off_lab": off, "contained": off == 0}
+
+
+def verdict_surfaces(db, run_id) -> dict:
+    """9_019/9_020: the named-vs-grounded surface picture for a run's terminal verdict(s), read-only from
+    the gate's terminal events (the 9_005 emit). Per verdict: the surfaces the signal NAMED, the surfaces
+    whose bodies actually GROUNDED, the collisions (NAMED but NOT grounded -- the weak claims), and the
+    downgrade reasons (why a 'confirmed' did not stand -> why a run reads inconclusive). cluster_id is paired
+    from the preceding attack_started. Pure read; no write, no network."""
+    _ok, rows = safe_query(
+        db, "SELECT id, kind, payload FROM events WHERE run_id=? AND kind IN "
+            "('attack_started', 'confirmed', 'inconclusive', 'refuted') ORDER BY id", (run_id,))
+    verdicts, cluster = [], ""
+    for r in (rows or []):
+        p = _jload(r["payload"])
+        if r["kind"] == "attack_started":
+            cluster = p.get("cluster_id") or ""
+            continue
+        named = list(p.get("named_surfaces") or [])
+        grounded = list(p.get("grounded_surfaces") or [])
+        gset = set(grounded)
+        verdicts.append({"seq": r["id"], "outcome": r["kind"], "cluster_id": cluster,
+                         "named_surfaces": named, "grounded_surfaces": grounded,
+                         "collisions": [s for s in named if s not in gset],
+                         "downgrade_reasons": list(p.get("downgrade_reasons") or [])})
+    return {"run_id": run_id, "verdicts": verdicts}

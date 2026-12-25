@@ -82,3 +82,36 @@ def test_request_ledger_flags_offlab(tmp_path):
     led = live.request_ledger(db, rid)
     assert led["off_lab"] == 1 and led["contained"] is False
     assert any(r["off_lab"] and "8.8.8.8" in r["endpoint"] for r in led["requests"])
+
+
+# --- 9_019 / 9_020: named-vs-grounded surfaces + why-inconclusive (the 9_005 emit, read-only) ---
+
+def _insert_event(db, rid, kind, payload):
+    con = sqlite3.connect(db)
+    con.execute("INSERT INTO events(run_id,ts,kind,agent,payload) VALUES(?,?,?,?,?)",
+                (rid, "t", kind, "lab_executor", payload))
+    con.commit(); con.close()
+
+
+def test_verdict_surfaces_reports_named_vs_grounded(tmp_path):
+    db = _db(tmp_path)
+    rid = live.latest_run_id(db)
+    _insert_event(db, rid, "confirmed",
+                  '{"named_surfaces": ["/rest/admin"], "grounded_surfaces": ["/rest/admin"], "downgrade_reasons": []}')
+    mine = [v for v in live.verdict_surfaces(db, rid)["verdicts"] if v["named_surfaces"] == ["/rest/admin"]]
+    assert mine and mine[0]["outcome"] == "confirmed"
+    assert mine[0]["grounded_surfaces"] == ["/rest/admin"]
+    assert mine[0]["collisions"] == []                         # named == grounded -> no weak claim
+    assert "cluster_id" in mine[0]
+
+
+def test_verdict_surfaces_flags_collision_and_downgrade(tmp_path):
+    db = _db(tmp_path)
+    rid = live.latest_run_id(db)
+    _insert_event(db, rid, "inconclusive",
+                  '{"named_surfaces": ["/ftp", "/api/challenges"], "grounded_surfaces": ["/ftp"], '
+                  '"downgrade_reasons": ["ungrounded-scoped"]}')
+    mine = [v for v in live.verdict_surfaces(db, rid)["verdicts"] if "/api/challenges" in v["named_surfaces"]][0]
+    assert mine["collisions"] == ["/api/challenges"]           # named but NOT grounded -> the weak claim
+    assert "ungrounded-scoped" in mine["downgrade_reasons"]
+    assert mine["outcome"] == "inconclusive"

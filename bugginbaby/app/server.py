@@ -123,6 +123,13 @@ def create_app(data_dir=None, lab_targets_path=None) -> FastAPI:
         total is the run's containment record (0 == sealed)."""
         return live.request_ledger(db, run_id)
 
+    @app.get("/api/run/{run_id}/surfaces")
+    def api_run_surfaces(run_id: str):
+        """9_019/9_020: read-only named-vs-grounded surfaces per terminal verdict (the 9_005 emit) -- which
+        surfaces the signal CLAIMED, which actually GROUNDED, the collisions, and why a confirm was downgraded.
+        live.verdict_surfaces reads the store read-only."""
+        return live.verdict_surfaces(db, run_id)
+
     # --- LAUNCH ---
     @app.get("/api/launch/targets")
     def api_launch_targets():

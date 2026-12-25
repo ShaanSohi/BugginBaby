@@ -180,3 +180,23 @@ def test_ui_wires_the_containment_ledger(client):
     js = client.get("/app.js").text
     assert "/wire" in js          # the Live view's containment-ledger panel fetches the per-run wire
     assert "Containment ledger" in client.get("/").text
+
+
+# --- 9_019 / 9_020: named-vs-grounded collision view + why-inconclusive (the 9_005 emit) ---
+
+def test_run_surfaces_served_read_only(client, tmp_path):
+    rid = client.get("/api/runs/recent").json()["runs"][0]["run_id"]
+    con = sqlite3.connect(str(tmp_path / "bugginbaby.db"))
+    con.execute("INSERT INTO events(run_id,ts,kind,agent,payload) VALUES(?,?,?,?,?)",
+                (rid, "t", "confirmed", "lab_executor",
+                 '{"named_surfaces": ["/ftp"], "grounded_surfaces": ["/ftp"], "downgrade_reasons": []}'))
+    con.commit(); con.close()
+    body = client.get(f"/api/run/{rid}/surfaces").json()
+    assert body["run_id"] == rid and isinstance(body["verdicts"], list)
+    assert any(v["named_surfaces"] == ["/ftp"] and v["collisions"] == [] for v in body["verdicts"])
+
+
+def test_ui_wires_the_surface_view(client):
+    js = client.get("/app.js").text
+    assert "/surfaces" in js       # the Live view's named-vs-grounded panel fetches the per-run surfaces
+    assert "Verdict surfaces" in client.get("/").text

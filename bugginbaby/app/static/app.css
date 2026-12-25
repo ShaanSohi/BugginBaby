@@ -157,6 +157,17 @@ h2 { font-size: 17px; letter-spacing: -0.01em; margin: 0; }
 .feed .sev-good { color: #b9ffcb; font-weight: 600; }
 .feed .sev-danger { color: #ff6b6b; }
 
+/* 9_021: containment ledger (per-run request wire, off-lab flagged) */
+.ledger-row { display: flex; align-items: center; gap: .6rem; margin: .5rem 0 .3rem; }
+.ledger-sub { font-size: .85em; color: var(--muted); }
+.ledger { list-style: none; margin: 0 0 .7rem; padding: 0; max-height: 11rem; overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8em; border: 1px solid var(--line);
+  border-radius: var(--radius); }
+.ledger-item { padding: .18rem .5rem; border-left: 3px solid transparent; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.ledger-item--ok { color: var(--muted); border-left-color: var(--good); }
+.ledger-item--offlab { color: #fff; background: var(--danger-bg); border-left-color: var(--danger); font-weight: 600; }
+
 .review-frame { width: 100%; height: calc(100vh - 110px); border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--surface-solid); }
 

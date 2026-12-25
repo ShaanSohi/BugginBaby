@@ -24,6 +24,13 @@ def _clip(s, n):
     return s if len(s) <= n else s[:max(0, n - 2)] + ".."
 
 
+def _is_off_lab(endpoint: str) -> bool:
+    """A target request is off-lab if its endpoint is neither the loopback gateway nor the sealed lab
+    subnet (172.30.*). off-lab == 0 is the containment invariant."""
+    ep = endpoint or ""
+    return "127.0.0.1" not in ep and "172.30." not in ep
+
+
 def safe_query(db, sql, args=()):
     """Read-only query: try mode=ro then immutable. Returns (ok, rows). Resilient to a store written live."""
     for uri in (f"file:{db}?mode=ro", f"file:{db}?immutable=1"):
@@ -136,7 +143,7 @@ def ingest(ev, st) -> None:
         st["counts"]["_http"] = st["counts"].get("_http", 0) + 1
         p = ev.get("payload") or {}
         ep = p.get("endpoint") or p.get("target_url") or ""
-        if "127.0.0.1" not in ep and "172.30." not in ep:
+        if _is_off_lab(ep):
             st["off_lab"] += 1
     if k == "report_saved":
         st["finds"] += 1
@@ -147,3 +154,19 @@ def snapshot(st, run_id) -> dict:
     return {"run_id": run_id, "stage": "DONE" if st["done"] else st["stage"],
             "http": st["counts"].get("_http", 0), "off_lab": st["off_lab"],
             "contained": st["off_lab"] == 0, "finds": st["finds"], "done": st["done"]}
+
+
+def request_ledger(db, run_id) -> dict:
+    """9_021: the read-only containment ledger for a run -- every target request (the LabClient wire), its
+    endpoint, status, and whether it was off-lab. Replayable from the store (read-only); the off-lab total
+    is the containment record for the run (0 == sealed)."""
+    _ok, rows = safe_query(
+        db, "SELECT id, payload FROM events WHERE run_id=? AND kind='http_request' ORDER BY id", (run_id,))
+    reqs, off = [], 0
+    for r in (rows or []):
+        p = _jload(r["payload"])
+        ep = p.get("endpoint") or p.get("target_url") or ""
+        is_off = _is_off_lab(ep)
+        off += 1 if is_off else 0
+        reqs.append({"seq": r["id"], "endpoint": ep, "status": p.get("status"), "off_lab": is_off})
+    return {"run_id": run_id, "requests": reqs, "off_lab": off, "contained": off == 0}

@@ -164,3 +164,19 @@ def test_ws_live_guard_goes_red_on_offlab(client, tmp_path):
         ws.send_text("ping")
         msg = ws.receive_json()
     assert msg["state"]["off_lab"] == 1 and msg["state"]["contained"] is False
+
+
+# --- 9_021: the read-only containment ledger (per-run request wire, off-lab flagged) ---
+
+def test_run_wire_ledger_is_served_read_only(client):
+    rid = client.get("/api/runs/recent").json()["runs"][0]["run_id"]
+    led = client.get(f"/api/run/{rid}/wire").json()
+    assert led["run_id"] == rid and led["contained"] is True and led["off_lab"] == 0   # fixture is sealed
+    assert isinstance(led["requests"], list)
+    assert all({"seq", "endpoint", "status", "off_lab"} <= set(r) for r in led["requests"])
+
+
+def test_ui_wires_the_containment_ledger(client):
+    js = client.get("/app.js").text
+    assert "/wire" in js          # the Live view's containment-ledger panel fetches the per-run wire
+    assert "Containment ledger" in client.get("/").text

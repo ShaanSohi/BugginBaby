@@ -116,6 +116,13 @@ def create_app(data_dir=None, lab_targets_path=None) -> FastAPI:
             raise HTTPException(status_code=404, detail="unknown run")
         return bundle
 
+    @app.get("/api/run/{run_id}/wire")
+    def api_run_wire(run_id: str):
+        """9_021: the read-only containment ledger for a run -- every target request (the LabClient wire),
+        its endpoint, status, and off-lab flag. Reads the store read-only (live.request_ledger); the off-lab
+        total is the run's containment record (0 == sealed)."""
+        return live.request_ledger(db, run_id)
+
     # --- LAUNCH ---
     @app.get("/api/launch/targets")
     def api_launch_targets():

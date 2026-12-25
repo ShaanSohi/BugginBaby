@@ -9,7 +9,7 @@ const MAX_FEED = 600;
 
 /* ---- tabs ---- */
 const views = { launch: $("#view-launch"), live: $("#view-live"), review: $("#view-review") };
-let liveStarted = false, reviewLoaded = false;
+let liveStarted = false, reviewLoaded = false, liveRun = null;
 
 function show(view) {
   for (const t of document.querySelectorAll(".tab")) {
@@ -180,6 +180,7 @@ function startLive() {
     ws.onopen = () => { timer = setInterval(() => { try { ws.send("ping"); } catch (e) {} }, 600); ws.send("ping"); };
     ws.onmessage = (ev) => {
       const msg = JSON.parse(ev.data);
+      liveRun = msg.run_id || liveRun;                 // remember the current run for the containment ledger
       if (msg.run_id && msg.run_id !== currentRun) { currentRun = msg.run_id; feed.innerHTML = ""; }  // new/replayed run
       if (!msg.run_id) { currentRun = null; $("#live-meta").textContent = "no active run — launch one, or it will appear here"; }
       if (msg.state) {
@@ -197,6 +198,27 @@ function startLive() {
   };
   connect();
 }
+
+/* ---- CONTAINMENT LEDGER (9_021): the per-run request wire, off-lab flagged, read-only ---- */
+async function loadLedger() {
+  const panel = $("#ledger"), sub = $("#ledger-sub");
+  if (!liveRun) { sub.textContent = "no run yet"; return; }
+  try {
+    const led = await (await fetch(`/api/run/${encodeURIComponent(liveRun)}/wire`)).json();
+    panel.innerHTML = "";
+    for (const r of (led.requests || [])) {
+      const li = document.createElement("li");
+      li.className = "ledger-item " + (r.off_lab ? "ledger-item--offlab" : "ledger-item--ok");
+      li.textContent = `${r.off_lab ? "OFF-LAB" : "lab"} · ${r.status == null ? "—" : r.status} · ${r.endpoint}`;
+      panel.appendChild(li);
+    }
+    sub.textContent = led.contained
+      ? `${(led.requests || []).length} requests · off-lab 0 · sealed`
+      : `off-lab ${led.off_lab} · CONTAINMENT BREACH`;
+    panel.hidden = false;
+  } catch (e) { sub.textContent = "ledger unavailable"; }
+}
+$("#ledger-btn").addEventListener("click", loadLedger);
 
 loadTargets();
 loadRuns();

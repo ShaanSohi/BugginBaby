@@ -59,3 +59,26 @@ def test_live_state_flags_offlab(tmp_path):
     for ev in live.events_after(db, rid, 0):
         live.ingest(ev, st)
     assert st["off_lab"] == 1                                  # the off-lab endpoint is counted -> guard goes red
+
+
+# --- 9_021: the read-only containment ledger (every request, its endpoint, off-lab) ---
+
+def test_request_ledger_is_the_containment_record(tmp_path):
+    db = _db(tmp_path)
+    rid = live.latest_run_id(db)
+    led = live.request_ledger(db, rid)
+    assert led["run_id"] == rid and led["contained"] is True and led["off_lab"] == 0   # fixture is sealed
+    assert all({"seq", "endpoint", "status", "off_lab"} <= set(r) for r in led["requests"])
+    assert all(r["off_lab"] is False for r in led["requests"])
+
+
+def test_request_ledger_flags_offlab(tmp_path):
+    db = _db(tmp_path)
+    rid = live.latest_run_id(db)
+    con = sqlite3.connect(db)
+    con.execute("INSERT INTO events(run_id,ts,kind,agent,payload) VALUES(?,?,?,?,?)",
+                (rid, "t", "http_request", "x", '{"endpoint": "http://8.8.8.8/", "status": 200}'))
+    con.commit(); con.close()
+    led = live.request_ledger(db, rid)
+    assert led["off_lab"] == 1 and led["contained"] is False
+    assert any(r["off_lab"] and "8.8.8.8" in r["endpoint"] for r in led["requests"])

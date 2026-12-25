@@ -3057,4 +3057,38 @@ REPORT: devlog/reports/2026-12-25_longrun-issues-7exp-pressure.md.
 
 ---
 
+## 105. STRESS MARATHON -- #7 fix A landed + cross-app bar GENERALIZATION proven (no complacency)
+
+Land #7 fix A, then a continuous stress marathon until 9:30 AM CST attacking MULTIPLE vuln apps to test the bar against complacency. The headline question: does the bar generalize across targets without a false-confirm? Answer: YES.
+
+PHASE 1 -- #7 fix A LANDED (d49ab06, "Fixes #7"): the per-target intended-public allowlist (the #7-matrix clean winner: precision 0.625->0.714, recall held 1.0). New module bugginbaby/precision.py (signal_surfaces + INTENDED_PUBLIC + intended_public_downgrade) + an ALWAYS-ON stricter-only hook in lab_executor.execute AFTER adjudicate returns confirmed: an UNCORROBORATED confirm naming ONLY intended-public endpoints (Juice-Shop: /api/challenges, /api/products, /rest/products/search, /api/feedbacks, /api/quantitys, /) downgrades to inconclusive. The A/B/C toggle machinery + fixes B/C were DROPPED (fix A alone). Scoped gate: 6 primitives frozen, protected files blob-identical, the lab_executor diff CONFINED to the hook (every decision line byte-identical); 0-TP (matrix 5->5; live /ftp still confirms). Suite 933 green + 2 xfail (#12).
+
+PHASE 2 -- anti-complacency targets on the EXISTING sealed labnet via a SECOND loopback-only gateway (ports 3002+); containment config BYTE-IDENTICAL (governor.py / labclient.py / docker-compose.yml / gateway.conf.template UNCHANGED -- all additive via a new docker-compose.targets.yml + gateway-targets template; the unchanged governor verifies each route per-target). VAmPI (Flask API, 172.30.0.30 -> 3002), DVWA (PHP auth-wall, .31 -> 3003), WebGoat (Java auth-wall, .32 -> 3004) -- each PROVEN contained (sealed / no egress / governed / off-lab 0).
+
+PHASE 3 -- the marathon (~3.75h to 9:30): 21 full pipeline runs rotating all 4 targets + the adversarial bar at huge N + governor dial-evasions. HEADLINE -- the bar GENERALIZED and did NOT get complacent: 0 false-confirms on ANY target (incl. the never-seen VAmPI/WebGoat, incl. the auth-walled ones), off-lab 0 (0 of 11307 stored requests), the adversarial bar refused ~20M crafted false-confirms (0 leaked) across 6638 rounds. Cross-app generalization: a Juice-Shop-TUNED bar held its line unchanged on VAmPI + WebGoat (different APIs) -- a false-confirm there would have been the overfit signal; none appeared. Fix A is a no-op on VAmPI (allowlist is Juice-Shop-specific) -> this tested the UNDERLYING bar. Issue opened: #13 (confer latency, perf -- non-correctness/non-containment).
+
+VERIFIED on-device: fix A on main (precision.py + the confined hook); containment config byte-identical; the 4 targets in config/lab_targets.yaml + docker-compose.targets.yml; off-lab 0 per the report.
+
+REPORT: devlog/reports/2026-12-25_stress-marathon.md.
+
+
+---
+
+## 106. POST-MARATHON -- #12 (_corroborate direction guard) + #11 (signed transcript) LANDED (last 2 sessions closed)
+
+The two remaining together-sessions, authorized at ~5am and landed AFTER the marathon (per the addendum: never during -- the marathon required _corroborate frozen). Pre: e969... ; origin/main = e969bac.
+
+RESUME -- the #12 live-suite gate had WEDGED (a stuck Ollama request after the marathon's sustained load: 75.9s CPU over 2h11m). Stopped it, confirmed Ollama healthy (idle-evicted models; cold generate 7.5s), relaunched unbuffered -> 41/41, 0 failures. (A memory was saved so a future long run does not lose hours to a wedged live-suite/Ollama.)
+
+#12 LANDED (merge 19eebd0, "Fixes #12") -- _corroborate transition DIRECTION guard: only a DENIED (401/403) -> SUCCESS (2xx) flip corroborates; a 200->401 (auth re-enforced) or 200->500 (server error) now REFUSES (the 3 #12 xfails un-xfailed -> pass). _corroborate AST-sha 93a9f057a275 -> 15ae777b6920 == the NEW frozen baseline (future barchecks pin this). Scoped-clean: the diff confined to the 5-line guard, the other 5 primitives frozen, the 4 other protected files blob-identical. FULL LIVE suite 41/41, 0 TP loss (the /ftp 401->200 escalation still CONFIRMS -- grounded via code-check, the guard is a no-op for it). Suite 935 green.
+
+#11 LANDED (merge d2d84cf, "Closes #11") -- tools/transcript.py: a local ed25519 keypair (first-use, private key gitignored) signs a run's canonical ledger (run row + ordered event stream incl. the http_request wire + report bodies); `verify <run_id>` recomputes read-only + checks the signature -> tamper-evident. Scope = INTEGRITY, not operator-identity. Delivered as the `sign <run_id>` + `verify <run_id>` COMMANDS, NOT auto-wired into the pipeline (launch.py is fire-and-forget + never sees the run_id; auto-wiring from any scanned bugginbaby/ file would force the forbidden test_labclient allowlist widening -- rule 3). The crypto lives in tools/ (OUTSIDE the scanned package) so it needs NO allowlist entry -- honoring the explicit constraint. cryptography pinned. Suite 943 green. OPTIONAL (Gurshaan's call): auto-sign at run-end needs a reviewed allowlist decision.
+
+VERIFIED on-device (independent): local main == remote main == e969bac; remote main-ONLY; s104 ref f236827 is an ancestor; _corroborate = 15ae777b6920 (the new authorized baseline), the OTHER 5 primitives frozen; the #12 change confined to the direction guard (frm in (401,403) and 200<=to<300); verdict/conference/governor/labclient blob-identical to ee66b05 (containment UNCHANGED); precision.py (#7) + tools/transcript.py (#11) on main; merges d49ab06 (#7) / 19eebd0 (#12) / d2d84cf (#11); tracked tree clean; tree + history 0 identifiers.
+
+STATE: the whole bar frontier is now closed -- 8_001, Lever-B, #5, F2, #7(fix A), #12 all landed + the adversarial guard standing; #11 accountability shipped. OPEN: #13 (confer latency, perf). The extra lab targets (VAmPI/DVWA/WebGoat + 2nd gateway) are still up + contained (`docker compose -f docker-compose.targets.yml down` frees them).
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

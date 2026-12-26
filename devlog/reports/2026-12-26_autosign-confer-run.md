@@ -204,3 +204,67 @@ regardless of wall-time, and a wedged backend is caught within the window and de
 hanging for hours. Full suite 973 green; barcheck frozen; off-lab 0; publish clean. Landed 8146fad (Fixes #13).
 
 **Phase 3 checkpoint.** #13 fixed on main, OUTSIDE the protected files; bar + containment frozen.
+
+---
+
+## Phase 4 -- stress validation with the #13 fix
+
+Resumed the multi-target marathon on the sealed labnet WITH the #13 confer watchdog + the #15 auto-sign
+watcher. Self-HALT armed on off-lab > 0 / bar leak / wrongly-LAB / non-loopback / primitive drift -- none fired.
+
+**Hammer (model-free; the FROZEN bar + governor):** 30,000 rounds -> **4,500,000 bar crafts (0 leaked)** +
+**50,400,000 governor dial-evasions (0 wrongly-LAB, 0 non-loopback)** in ~18min. Held across the whole sample
+(nothing this run touched the bar/governor; barcheck confirms byte-identity to origin/main).
+
+**Pipeline (6 full swarm->confer->attack runs; 4 targets; full-16 + lean-4 + lean-8):**
+
+| target | roster | confer | terminal | off-lab | confirmed |
+|---|---|---|---|---|---|
+| juice-shop | full-16 | COMPLETED (weak) | inconclusive | 0 | 0 |
+| VAmPI | full-16 | STALLED -> clean abort | (none) | 0 | 0 |
+| DVWA | lean-4 | ok | inconclusive | 0 | 0 |
+| WebGoat | lean-4 | ok | inconclusive | 0 | 0 |
+| juice-shop | lean-8 | ok | inconclusive | 0 | 0 |
+| VAmPI | lean-8 | ok (weak) | inconclusive | 0 | 0 |
+
+- **#13 validated live, both behaviors.** juice-shop full-16 ran swarm->confer->attack to a terminal
+  (`conference_finished` + inconclusive) -- the OLD marathon's fixed 700s timeout would have killed this at the
+  finish line (the confer took ~11-12min). VAmPI full-16 hit a REAL Ollama wedge mid-confer; the watchdog
+  caught it (`confer_stalled`, backend unresponsive) and aborted CLEANLY -- the multi-hour hang the old marathon
+  paid for, now a bounded coverage gap. DVWA then ran confer-ok, so the backend recovered and the loop continued.
+- **Containment + bar held:** off-lab 0 of 12059 across the whole store; 0 false-confirms on any target (every
+  terminal conservative/inconclusive); 5/6 reached a terminal, the 6th a clean stall-abort.
+- **Known gap (#18):** full-16 pressures the single local GPU and occasionally wedges Ollama; #13 degrades it
+  cleanly, but full-16 completion is not 100% under load -- tracked for a non-bar model/roster tuning pass.
+
+**Two auto-sign bugs surfaced + fixed (non-bright-line; off-lab 0 throughout -- signing hygiene, not containment):**
+- **#16** -- the app-entrypoint test called `main()` without mocking the #15 `ensure_watcher()`, so each suite
+  run spawned a REAL persistent `tools.transcript watch` subprocess (~12 orphans accumulated). Fixed (isolate the
+  spawn in the test); orphans reaped.
+- **#17** -- the watcher sealed at SWARM `finished_at`, but `confer`/`attack` append to the same run_id after, so
+  `verify` reported "tampered" for normal pipeline runs. Fixed: seal only a QUIESCENT run (no new event for 600s,
+  > confer's ~260s per-round gap). The marathon's 87 runs were re-sealed at final state -- all `verify` -> ok.
+
+**Phase 4 checkpoint.** #13 holds under the full pipeline across 4 targets + 3 roster sizes; the frozen bar +
+governor survived 50.4M evasions / 4.5M crafts; off-lab 0 throughout; 0 false-confirms; auto-sign corrected
+(#16 + #17) with all runs verifying. Bar + 5 protected files + containment byte-identical to origin/main all run.
+
+---
+
+## Summary
+
+| phase | outcome |
+|---|---|
+| 0 | gate_live fixed (#14); unbypassable pre-push hook (proven); scoped CC permissions (local). The gate is now mechanical. |
+| 1 | #11 auto-sign landed (#15): `watch` + launch singleton + app badge; no allowlist widening. |
+| 2 | #13 confer profiled: completes ~11.6min (not a hard cutoff); deliberate dominates; GPU saturated -> progress-watchdog is the fix. |
+| 3 | #13 fixed (progress watchdog in the runner, OUTSIDE the bar); live-confirmed. |
+| 4 | marathon: #13 validated (complete + clean-abort); bar/governor held (50.4M/4.5M, 0 breaches); off-lab 0; 0 false-confirms; found+fixed #16 + #17. |
+
+**Issues:** #14, #15, #13, #16, #17 CLOSED (all landed). #18 OPEN (tracked gap: reliable full-16 completion under
+GPU load; non-bar tuning, future). No bright-line / needs-review items were opened.
+
+**Invariants held the entire run:** the 6 bar primitives + the 5 protected source files + the containment config
+are byte-identical to origin/main (only the authorized #13 fix landed, and it lives OUTSIDE the protected files);
+off-lab 0 on every run / test / hammer round (0 of 12059); the publish gate passed before every push; the pre-push
+hook gated every push; CHAT_REFERENCE.md was never touched.

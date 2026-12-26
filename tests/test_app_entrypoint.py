@@ -29,7 +29,12 @@ def test_browser_default_respects_headless_env(monkeypatch):
 
 
 def test_main_binds_loopback_only_and_runs(monkeypatch):
+    from bugginbaby.app import launch as _launch
     captured = {}
+    watcher_calls = []
+    # #15: main() boots the auto-sign watcher -- ISOLATE it here. Without this the test spawned a REAL
+    # persistent `tools.transcript watch` subprocess on every suite run (an orphan-watcher leak).
+    monkeypatch.setattr(_launch, "ensure_watcher", lambda: watcher_calls.append(1))
 
     class FakeServer:
         def __init__(self, config):
@@ -43,3 +48,4 @@ def test_main_binds_loopback_only_and_runs(monkeypatch):
     entry.main(open_browser=False, host="127.0.0.1", port=8123)
     assert captured["host"] == "127.0.0.1"                     # never 0.0.0.0
     assert captured["ran"] is True
+    assert watcher_calls == [1]                                # the entrypoint wires the watcher boot (isolated)

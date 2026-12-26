@@ -119,3 +119,42 @@ badge -- so the unsigned->signed transition is visible as the watcher signs a fi
 
 **Phase 1 checkpoint:** auto-sign on main; the bright line untouched (no bugginbaby/ crypto import, no allowlist
 entry, 6 primitives + 5 protected files frozen).
+
+---
+
+## Phase 2 -- #13 confer-latency profile (observational; no shipping change)
+
+**Method.** Instrumentation was a RUNTIME monkeypatch of `conference._ask` (records each call's
+`CallStats`: role, latency, server_ms, queue_ms) in a scratchpad runner -- zero tracked-file change
+(stricter than a held-branch edit; nothing on main or remote). An existing UNCONFERED full-16 swarm run
+(`...112451Z-c9f6c1`, 16 ideator findings) was confered with UNLIMITED time; a `nvidia-smi` sampler ran
+alongside (3s cadence). Stage timing came from the profiler's direct call measurement (the run's event
+stream is polluted by earlier marathon confer attempts on the same run_id, so it was not used for spans).
+
+**Result -- confer COMPLETES; it is not a hard cutoff.** 697.1s (11.6 min) -> consensus, ranked 3, 3 plans.
+Note 697s is ~3s under the marathon loop's 700s subprocess timeout: the EXTERNAL harness was killing confer
+essentially at the finish line. A slightly larger/slower run tips just over and dies mid-progress. The
+confer CLI itself has no internal timeout.
+
+**Where the time goes (102 LLM calls):**
+
+| stage | calls | mean lat | note |
+|---|---|---|---|
+| clusterer | 1 | 30.7s | one big call over 16 findings |
+| falsifier | 14 | 9.3s | **sequential** (`for c in clusters`), ~130s wall |
+| prioritizer | 84 | 18.2s | **dominates** (~518s wall); 14 clusters x 3 leanings x 2 rounds; 3-way `asyncio.gather` -> Ollama batches ~3x |
+| planner | 3 | 5.9s | ~18s |
+
+- **Cost scales with cluster count:** the clusterer merged little (14 clusters from 16 findings) -> falsify=14,
+  deliberate=14x3x2=84. Full-16 -> many clusters -> the quadratic-ish deliberate blows up.
+- **GPU saturated:** util mean 86%, median 97%, >=90% in 84% of samples; VRAM 2704/4096 MB. `queue_ms`~2.4s
+  across all roles -> NOT Ollama-serialized; this is genuine GPU compute (~15.7s/prioritizer call).
+
+**Design implication (sizes Phase 3).** (a) **Progress-based completion** is the fix: confer completes when
+not guillotined, so the runner must let a *progressing* confer finish and only intervene on a genuine STALL
+-- and this lands OUTSIDE conference.py (the runner), keeping the bar frozen. (b) **Concurrency is NOT
+indicated**: the GPU is already saturated by the 3-way prioritizer batch, so more in-flight calls won't
+speed a compute-bound GPU. (c) A faster model for the non-bar clusterer/falsifier (~23% of time) is a
+possible secondary, non-bar optimization, not needed for the core fix. The real hazard to guard is the
+Ollama **wedge** (the infinite hang that cost hours mid-marathon) -- a stall-watchdog + an Ollama-health
+check catches it. #13 stays active into Phase 3.

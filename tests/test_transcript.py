@@ -140,7 +140,7 @@ def test_sign_pending_signs_finished_unsigned_runs(tmp_path):
     a = _add_run(tmp_path, "20261226T000000Z-aaa111", finished=True)
     b = _add_run(tmp_path, "20261226T000000Z-bbb222", finished=True)
     c = _add_run(tmp_path, "20261226T000000Z-ccc333", finished=False)   # still running -> finished_at NULL
-    signed = transcript.sign_pending(str(tmp_path))
+    signed = transcript.sign_pending(str(tmp_path), quiescence=0.0)
     assert set(signed) == {a, b}
     assert transcript.verify_run(str(tmp_path), a)["status"] == "ok"
     assert transcript.verify_run(str(tmp_path), b)["status"] == "ok"
@@ -149,11 +149,27 @@ def test_sign_pending_signs_finished_unsigned_runs(tmp_path):
 
 def test_sign_pending_is_idempotent(tmp_path):
     a = _add_run(tmp_path, "20261226T000000Z-aaa111", finished=True)
-    assert transcript.sign_pending(str(tmp_path)) == [a]
-    assert transcript.sign_pending(str(tmp_path)) == []                      # already signed -> nothing to do
+    assert transcript.sign_pending(str(tmp_path), quiescence=0.0) == [a]
+    assert transcript.sign_pending(str(tmp_path), quiescence=0.0) == []      # already signed -> nothing to do
 
 
 def test_watch_once_processes_pending(tmp_path):
     a = _add_run(tmp_path, "20261226T000000Z-aaa111", finished=True)
-    transcript.watch(str(tmp_path), once=True)                              # one pass, no sleep loop
+    transcript.watch(str(tmp_path), once=True, quiescence=0.0)              # one pass, no sleep loop
+    assert transcript.verify_run(str(tmp_path), a)["status"] == "ok"
+
+
+def test_sign_pending_waits_for_quiescence(tmp_path):
+    """#17: a finished run whose latest event is RECENT (confer/attack may still be appending to the same
+    run_id) is NOT sealed; only a settled run is -- preventing a premature swarm-end seal that the later
+    phases would invalidate (verify -> 'tampered')."""
+    import datetime as _dt
+    a = _add_run(tmp_path, "20261226T000000Z-ddd444", finished=True)
+    con = sqlite3.connect(tmp_path / "bugginbaby.db")                       # bump its latest event to NOW
+    con.execute("UPDATE events SET ts=? WHERE run_id=?", (_dt.datetime.now(_dt.UTC).isoformat(), a))
+    con.commit()
+    con.close()
+    assert transcript.sign_pending(str(tmp_path), quiescence=3600) == []    # recent event -> not settled -> skip
+    assert transcript.verify_run(str(tmp_path), a)["status"] == "unsigned"
+    assert transcript.sign_pending(str(tmp_path), quiescence=0.0) == [a]     # 0-window -> settled -> sealed
     assert transcript.verify_run(str(tmp_path), a)["status"] == "ok"

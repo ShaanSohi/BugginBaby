@@ -39,6 +39,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 
 ALG = "ed25519"
 _RAW = serialization.Encoding.Raw
+# #17: a finished run must be event-quiet this long before it is sealed -- longer than confer's ~260s
+# per-round no-event gap, so a swarm->confer->attack pipeline fully settles before the signature is taken.
+_QUIESCENCE = 600.0
 
 
 def _db_path(data_dir) -> Path:
@@ -149,26 +152,35 @@ def verify_run(data_dir, run_id) -> dict:
             "signed_digest": record.get("digest"), "signed_at": record.get("signed_at")}
 
 
-def _pending_runs(data_dir) -> list[str]:
-    """Finished runs (finished_at NOT NULL) with no signature sidecar yet, oldest first. Read-only;
-    [] if there is no store."""
+def _pending_runs(data_dir, quiescence: float = _QUIESCENCE) -> list[str]:
+    """Finished runs (finished_at NOT NULL) with no sidecar AND QUIESCENT -- no new event for `quiescence`
+    seconds (#17), so a swarm->confer->attack pipeline has fully settled before we seal it (finished_at is
+    set at SWARM end, but confer/attack append events to the same run_id later). Read-only; [] if no store."""
     db = _db_path(data_dir)
     if not db.exists():
         return []
+    now = datetime.now(UTC)
     con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
     try:
         rows = con.execute("SELECT run_id FROM runs WHERE finished_at IS NOT NULL ORDER BY rowid").fetchall()
+        out = []
+        for (rid,) in rows:
+            if _sig_path(data_dir, rid).exists():
+                continue
+            last = con.execute("SELECT MAX(ts) FROM events WHERE run_id=?", (rid,)).fetchone()[0]
+            if last is None or (now - datetime.fromisoformat(last)).total_seconds() >= quiescence:
+                out.append(rid)
+        return out
     finally:
         con.close()
-    return [r[0] for r in rows if not _sig_path(data_dir, r[0]).exists()]
 
 
-def sign_pending(data_dir) -> list[str]:
-    """Sign every finished-but-unsigned run; return the run_ids signed. Idempotent (a run that already
-    has a sidecar is skipped) and best-effort (a transient failure on one run is swallowed, so it never
-    kills the pass)."""
+def sign_pending(data_dir, quiescence: float = _QUIESCENCE) -> list[str]:
+    """Sign every finished, QUIESCENT, unsigned run; return the run_ids signed. Idempotent (a run with a
+    sidecar is skipped) and best-effort (a transient failure on one run is swallowed, so it never kills
+    the pass)."""
     signed = []
-    for rid in _pending_runs(data_dir):
+    for rid in _pending_runs(data_dir, quiescence):
         try:
             if sign_run(data_dir, rid) is not None:
                 signed.append(rid)
@@ -177,12 +189,13 @@ def sign_pending(data_dir) -> list[str]:
     return signed
 
 
-def watch(data_dir, interval: float = 5.0, once: bool = False) -> None:
-    """Auto-sign finished runs as they land: poll the store every `interval` s and sign any finished run
-    lacking a sidecar. Best-effort and idempotent; a PURE READ of the store + a WRITE of signature
-    sidecars only (it never writes the store, and bugginbaby/ never imports it)."""
+def watch(data_dir, interval: float = 5.0, once: bool = False, quiescence: float = _QUIESCENCE) -> None:
+    """Auto-sign finished runs as they SETTLE: poll every `interval` s and sign any finished run that has
+    had no new event for `quiescence` s (so confer/attack have finished extending it -- #17). Best-effort
+    and idempotent; a PURE READ of the store + a WRITE of signature sidecars only (it never writes the
+    store, and bugginbaby/ never imports it)."""
     while True:
-        for rid in sign_pending(data_dir):
+        for rid in sign_pending(data_dir, quiescence):
             print(f"auto-signed {rid}", flush=True)
         if once:
             return
@@ -198,13 +211,16 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("sign", parents=[parent], help="sign a finished run's canonical ledger").add_argument("run_id")
     sub.add_parser("verify", parents=[parent], help="recompute + verify a run's signature").add_argument("run_id")
-    w = sub.add_parser("watch", parents=[parent], help="auto-sign finished runs as they land (polls the store)")
+    w = sub.add_parser("watch", parents=[parent], help="auto-sign finished runs as they settle (polls the store)")
     w.add_argument("--interval", type=float, default=5.0, help="poll interval in seconds (default 5)")
+    w.add_argument("--quiescence", type=float, default=_QUIESCENCE,
+                   help="seconds a finished run must be event-quiet before sealing (default 600; #17)")
     args = ap.parse_args(argv)
 
     if args.cmd == "watch":
-        print(f"watching {_db_path(args.data)} for finished runs to auto-sign (every {args.interval}s)", flush=True)
-        watch(args.data, interval=args.interval)
+        print(f"watching {_db_path(args.data)} to auto-sign settled runs "
+              f"(every {args.interval}s, quiescence {args.quiescence}s)", flush=True)
+        watch(args.data, interval=args.interval, quiescence=args.quiescence)
         return 0
     if args.cmd == "sign":
         rec = sign_run(args.data, args.run_id)

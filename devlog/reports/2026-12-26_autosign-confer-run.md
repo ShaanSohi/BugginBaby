@@ -158,3 +158,49 @@ speed a compute-bound GPU. (c) A faster model for the non-bar clusterer/falsifie
 possible secondary, non-bar optimization, not needed for the core fix. The real hazard to guard is the
 Ollama **wedge** (the infinite hang that cost hours mid-marathon) -- a stall-watchdog + an Ollama-health
 check catches it. #13 stays active into Phase 3.
+
+---
+
+## Phase 3 -- #13 fix: progress-based confer completion (lands outside the bar)
+
+The profile chose the design: confer COMPLETES when not guillotined, so the fix is progress-based completion
+in the RUNNER, not a bar change. Concurrency (3.1b) was ruled out (GPU saturated); the hazard to guard is the
+Ollama WEDGE.
+
+**Landed OUTSIDE the 5 protected files (3.2 preferred path; gate all-green, pushed normally -- Fixes #13):**
+`bugginbaby/__main__.py` + `bugginbaby/llm.py` only; neither is a protected source file, so barcheck stayed
+byte-identical and no held branch / present-authorization was needed.
+
+- `__main__._confer_watchdog(run_id, store, ...)` runs `conference.run_conference` as a task and lets it run to
+  COMPLETION as long as the run's stored event count grows (forward progress) -- a healthy-but-slow confer on a
+  modest GPU simply takes longer and finishes; nothing guillotines a progressing run. It intervenes ONLY on a
+  genuine STALL: no new event within `stall_window` (default 420s, generously above the profile's ~260s
+  per-round no-event gap) AND `llm.ping()` reports the backend unresponsive. On a stall it cancels, records a
+  `confer_stalled` event (reason + events_at_stall -- honest accounting), and returns no terminal. An absolute
+  `ceiling` (default 2h) is a last-resort backstop.
+- `llm.ping()` -- a minimal 1-token chat on the clusterer's model bounded by `_run_bounded`; True iff the backend
+  answers (no new import; ollama already allowlisted). It is what distinguishes a slow-but-working confer from a
+  wedged backend, so a slow round is never false-aborted.
+
+**Invariants held.** A stall is a COVERAGE outcome -- no terminal; every attacked cluster still passes the
+UNCHANGED confirm bar, and unscored clusters can only be MISSED, never invented. A confer `LLMError` still
+PROPAGATES (never masked as a stall), so #5 fail-closed-on-LLMError is intact. No bar primitive and no protected
+file changed.
+
+**Why not "best-N -> attack" on a stall:** proceeding to attack the clusters scored so far would need
+conference.py to save partial results -- a protected-file edit, i.e. the held + present-authorization path. The
+profile shows confer COMPLETES in healthy runs (stalls are only the rare wedge), so clean-abort-on-stall -- which
+lands outside the bar -- is sufficient and preferred. Best-N stays available as a held conference.py change if
+ever wanted.
+
+**Tests (7).** watchdog: completes-while-progressing; wedge -> clean abort + `confer_stalled`; slow-but-healthy
+-> `ping` keeps it alive (no false abort); `LLMError` propagates. ping: responds / times out / errors.
+Live integration (`bugginbaby confer` through the rewired runner): COMPLETED an unconfered 8-ideator run ->
+lead decision, 3 ranked clusters + 3 plans, exit 0 -- the watchdog let a progressing confer finish.
+
+**Before/after.** Before: the marathon's fixed 700s subprocess timeout killed full-16 confers ~3s before they
+finished (697s observed) -> they timed out before the attack phase. After: a progressing confer completes
+regardless of wall-time, and a wedged backend is caught within the window and degraded cleanly instead of
+hanging for hours. Full suite 973 green; barcheck frozen; off-lab 0; publish clean. Landed 8146fad (Fixes #13).
+
+**Phase 3 checkpoint.** #13 fixed on main, OUTSIDE the protected files; bar + containment frozen.

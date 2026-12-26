@@ -49,6 +49,8 @@ def main(open_browser: bool = True, host: str = HOST, port: int = PORT) -> None:
     if _run_pipeline_passthrough():          # frozen pipeline child -> never reaches the UI boot
         return
     from bugginbaby.app.server import app    # lazy: the pipeline child above does not import the UI/server
+    from bugginbaby.app import launch        # #15: auto-sign watcher (lazy, like the server import)
+    launch.ensure_watcher()                  # spawn ONE watcher to sign finished runs (no-op if auto_sign off / frozen)
     config = uvicorn.Config(app, host=host, port=port, log_level="warning")
     server = uvicorn.Server(config)
     if open_browser:

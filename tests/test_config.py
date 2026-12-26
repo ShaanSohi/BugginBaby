@@ -26,3 +26,15 @@ def test_settings_reject_public_or_wide_subnet(subnet):
 def test_settings_reject_empty_network_name():
     with pytest.raises(ValueError):
         load_settings({"LAB_NETWORK": "  "})
+
+
+def test_settings_auto_sign_default_on():
+    assert load_settings({}).auto_sign is True
+
+
+@pytest.mark.parametrize("val,expected", [
+    ("on", True), ("1", True), ("true", True), ("yes", True),
+    ("0", False), ("false", False), ("off", False), ("no", False),
+])
+def test_settings_auto_sign_env_toggle(val, expected):
+    assert load_settings({"BUGGINBABY_AUTO_SIGN": val}).auto_sign is expected

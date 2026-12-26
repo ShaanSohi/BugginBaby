@@ -130,6 +130,12 @@ def create_app(data_dir=None, lab_targets_path=None) -> FastAPI:
         live.verdict_surfaces reads the store read-only."""
         return live.verdict_surfaces(db, run_id)
 
+    @app.get("/api/run/{run_id}/signature")
+    def api_run_signature(run_id: str):
+        """#15: the run's signature status (read-only sidecar presence). `signed` flips False->True once the
+        auto-sign watcher signs the finished run; the cryptographic verify is the tools.transcript CLI."""
+        return live.signature_status(db, run_id)
+
     # --- LAUNCH ---
     @app.get("/api/launch/targets")
     def api_launch_targets():
@@ -170,7 +176,8 @@ def create_app(data_dir=None, lab_targets_path=None) -> FastAPI:
             out.append({"run_id": r["run_id"], "target": r["target"], "started_at": r["started_at"],
                         "finished_at": r["finished_at"],
                         "status": "running" if running else (r["status"] or ("done" if r["finished_at"] else "")),
-                        "stoppable": running})
+                        "stoppable": running,
+                        "signed": live.signature_status(db, r["run_id"])["signed"]})   # #15 auto-sign status
         return {"runs": out}
 
     @app.post("/api/stop")

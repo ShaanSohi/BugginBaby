@@ -182,6 +182,26 @@ def test_ui_wires_the_containment_ledger(client):
     assert "Containment ledger" in client.get("/").text
 
 
+# --- #15: signed-transcript status surfaced in the app ---
+
+def test_run_signature_status_served_read_only(client, tmp_path):
+    rid = client.get("/api/runs/recent").json()["runs"][0]["run_id"]
+    assert client.get(f"/api/run/{rid}/signature").json()["signed"] is False   # unsigned yet
+    from tools import transcript
+    transcript.sign_run(str(tmp_path), rid)                                     # the watcher signs it
+    st = client.get(f"/api/run/{rid}/signature").json()
+    assert st["signed"] is True and st["alg"] == "ed25519"
+
+
+def test_recent_runs_carry_signed_flag(client):
+    runs = client.get("/api/runs/recent").json()["runs"]
+    assert runs and all("signed" in r for r in runs)
+
+
+def test_ui_surfaces_signature_badge(client):
+    assert "run-sig" in client.get("/app.js").text   # recent-runs rows render a signed/unsigned badge
+
+
 # --- 9_019 / 9_020: named-vs-grounded collision view + why-inconclusive (the 9_005 emit) ---
 
 def test_run_surfaces_served_read_only(client, tmp_path):

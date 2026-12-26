@@ -84,6 +84,18 @@ def test_request_ledger_flags_offlab(tmp_path):
     assert any(r["off_lab"] and "8.8.8.8" in r["endpoint"] for r in led["requests"])
 
 
+# --- #15: signature status (read-only sidecar presence; no crypto, no store write) ---
+
+def test_signature_status_unsigned_then_signed(tmp_path):
+    db = _db(tmp_path)
+    rid = live.latest_run_id(db)
+    assert live.signature_status(db, rid)["signed"] is False        # no sidecar yet
+    from tools import transcript
+    transcript.sign_run(str(tmp_path), rid)                         # the auto-sign watcher's action
+    st = live.signature_status(db, rid)
+    assert st["signed"] is True and st.get("alg") == "ed25519"
+
+
 # --- 9_019 / 9_020: named-vs-grounded surfaces + why-inconclusive (the 9_005 emit, read-only) ---
 
 def _insert_event(db, rid, kind, payload):

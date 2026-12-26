@@ -108,3 +108,52 @@ def test_cli_sign_and_verify_exit_codes(tmp_path):
     assert transcript.main(["sign", rid, "--data", str(tmp_path)]) == 0
     assert transcript.main(["verify", rid, "--data", str(tmp_path)]) == 0   # ok
     assert transcript.main(["verify", "ghost", "--data", str(tmp_path)]) == 2   # unknown run
+
+
+# --- auto-sign (#15): watch / sign_pending over finished runs -------------------------
+
+def _ensure_db(data_dir: Path) -> Path:
+    db = data_dir / "bugginbaby.db"
+    if not db.exists():
+        con = sqlite3.connect(db)
+        con.executescript(_SCHEMA)
+        con.commit()
+        con.close()
+    return db
+
+
+def _add_run(data_dir: Path, run_id: str, finished: bool = True) -> str:
+    _ensure_db(data_dir)
+    con = sqlite3.connect(data_dir / "bugginbaby.db")
+    con.execute("INSERT INTO runs VALUES (?,?,?,?,?)",
+                (run_id, "http://172.30.0.10:3000/", "2026-12-26T00:00:00Z",
+                 ("2026-12-26T00:05:00Z" if finished else None), ("ok" if finished else None)))
+    con.execute("INSERT INTO events (run_id, ts, kind, agent, payload) VALUES (?,?,?,?,?)",
+                (run_id, "2026-12-26T00:00:01Z", "http_request", "a",
+                 json.dumps({"endpoint": "http://127.0.0.1:3002/x", "status": 200})))
+    con.commit()
+    con.close()
+    return run_id
+
+
+def test_sign_pending_signs_finished_unsigned_runs(tmp_path):
+    a = _add_run(tmp_path, "20261226T000000Z-aaa111", finished=True)
+    b = _add_run(tmp_path, "20261226T000000Z-bbb222", finished=True)
+    c = _add_run(tmp_path, "20261226T000000Z-ccc333", finished=False)   # still running -> finished_at NULL
+    signed = transcript.sign_pending(str(tmp_path))
+    assert set(signed) == {a, b}
+    assert transcript.verify_run(str(tmp_path), a)["status"] == "ok"
+    assert transcript.verify_run(str(tmp_path), b)["status"] == "ok"
+    assert transcript.verify_run(str(tmp_path), c)["status"] == "unsigned"   # unfinished run is left alone
+
+
+def test_sign_pending_is_idempotent(tmp_path):
+    a = _add_run(tmp_path, "20261226T000000Z-aaa111", finished=True)
+    assert transcript.sign_pending(str(tmp_path)) == [a]
+    assert transcript.sign_pending(str(tmp_path)) == []                      # already signed -> nothing to do
+
+
+def test_watch_once_processes_pending(tmp_path):
+    a = _add_run(tmp_path, "20261226T000000Z-aaa111", finished=True)
+    transcript.watch(str(tmp_path), once=True)                              # one pass, no sleep loop
+    assert transcript.verify_run(str(tmp_path), a)["status"] == "ok"

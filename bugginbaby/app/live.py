@@ -6,6 +6,7 @@ JSON-safe dicts (no ANSI/terminal surface) for the web UI to render. Opens the s
 """
 import json
 import sqlite3
+from pathlib import Path
 
 # stage + terminal markers (mirrors watch_live.py)
 STAGE_MARK = {"run_started": "RECON", "conference_started": "CONFERENCE", "attack_started": "ATTACK"}
@@ -170,6 +171,18 @@ def request_ledger(db, run_id) -> dict:
         off += 1 if is_off else 0
         reqs.append({"seq": r["id"], "endpoint": ep, "status": p.get("status"), "off_lab": is_off})
     return {"run_id": run_id, "requests": reqs, "off_lab": off, "contained": off == 0}
+
+
+def signature_status(db, run_id) -> dict:
+    """#15: is this run's transcript signed? READ-ONLY sidecar presence -- no crypto, no store write -- so
+    the app can show the unsigned->signed transition as the auto-sign watcher signs a finished run. The
+    cryptographic check is `python -m tools.transcript verify <run_id>`."""
+    sig = Path(db).parent / "transcripts" / f"{run_id}.sig.json"
+    if not sig.exists():
+        return {"run_id": run_id, "signed": False}
+    rec = _jload(sig.read_text(encoding="utf-8"))
+    return {"run_id": run_id, "signed": True, "alg": rec.get("alg"),
+            "signed_at": rec.get("signed_at"), "digest": (rec.get("digest") or "")[:16]}
 
 
 def verdict_surfaces(db, run_id) -> dict:

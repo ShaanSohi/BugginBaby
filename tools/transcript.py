@@ -14,8 +14,14 @@ run-end" is the `sign <run_id>` command, run when a run finishes (symmetric with
 keeping it a standalone command -- rather than wiring the cryptography import into the governed
 pipeline -- is what keeps signing off the bright line.
 
-  python -m tools.transcript sign   <run_id> [--data DIR]   # exit 0 signed, 2 unknown run
-  python -m tools.transcript verify <run_id> [--data DIR]   # exit 0 ok, 1 tampered/unsigned, 2 unknown
+  python -m tools.transcript sign   <run_id> [--data DIR]        # exit 0 signed, 2 unknown run
+  python -m tools.transcript verify <run_id> [--data DIR]        # exit 0 ok, 1 tampered/unsigned, 2 unknown
+  python -m tools.transcript watch  [--data DIR] [--interval S]  # auto-sign finished runs as they land
+
+Auto-sign (#15): `watch` polls the store and signs each finished-but-unsigned run, so a run gets its
+signature with no manual step. bugginbaby/app/launch.py spawns ONE watcher via its existing subprocess
+(no new import -> no allowlist entry), so the cryptography import still never enters the bugginbaby/
+package or the governed pipeline.
 """
 import argparse
 import hashlib
@@ -23,6 +29,7 @@ import json
 import os
 import sqlite3
 import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -142,6 +149,46 @@ def verify_run(data_dir, run_id) -> dict:
             "signed_digest": record.get("digest"), "signed_at": record.get("signed_at")}
 
 
+def _pending_runs(data_dir) -> list[str]:
+    """Finished runs (finished_at NOT NULL) with no signature sidecar yet, oldest first. Read-only;
+    [] if there is no store."""
+    db = _db_path(data_dir)
+    if not db.exists():
+        return []
+    con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
+    try:
+        rows = con.execute("SELECT run_id FROM runs WHERE finished_at IS NOT NULL ORDER BY rowid").fetchall()
+    finally:
+        con.close()
+    return [r[0] for r in rows if not _sig_path(data_dir, r[0]).exists()]
+
+
+def sign_pending(data_dir) -> list[str]:
+    """Sign every finished-but-unsigned run; return the run_ids signed. Idempotent (a run that already
+    has a sidecar is skipped) and best-effort (a transient failure on one run is swallowed, so it never
+    kills the pass)."""
+    signed = []
+    for rid in _pending_runs(data_dir):
+        try:
+            if sign_run(data_dir, rid) is not None:
+                signed.append(rid)
+        except Exception:
+            pass
+    return signed
+
+
+def watch(data_dir, interval: float = 5.0, once: bool = False) -> None:
+    """Auto-sign finished runs as they land: poll the store every `interval` s and sign any finished run
+    lacking a sidecar. Best-effort and idempotent; a PURE READ of the store + a WRITE of signature
+    sidecars only (it never writes the store, and bugginbaby/ never imports it)."""
+    while True:
+        for rid in sign_pending(data_dir):
+            print(f"auto-signed {rid}", flush=True)
+        if once:
+            return
+        time.sleep(interval)
+
+
 def main(argv=None) -> int:
     parent = argparse.ArgumentParser(add_help=False)
     parent.add_argument("--data", default=os.environ.get("BUGGINBABY_DATA", "data"),
@@ -151,8 +198,14 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("sign", parents=[parent], help="sign a finished run's canonical ledger").add_argument("run_id")
     sub.add_parser("verify", parents=[parent], help="recompute + verify a run's signature").add_argument("run_id")
+    w = sub.add_parser("watch", parents=[parent], help="auto-sign finished runs as they land (polls the store)")
+    w.add_argument("--interval", type=float, default=5.0, help="poll interval in seconds (default 5)")
     args = ap.parse_args(argv)
 
+    if args.cmd == "watch":
+        print(f"watching {_db_path(args.data)} for finished runs to auto-sign (every {args.interval}s)", flush=True)
+        watch(args.data, interval=args.interval)
+        return 0
     if args.cmd == "sign":
         rec = sign_run(args.data, args.run_id)
         if rec is None:

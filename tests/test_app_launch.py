@@ -141,3 +141,36 @@ def test_launch_run_forwards_roster_and_budget(monkeypatch):
     launch.launch_run("http://172.30.0.10:3000/", roster="config/roster.yaml", max_requests=8, subnet=LAB)
     assert "--roster" in seen["cmd"] and "config/roster.yaml" in seen["cmd"]
     assert "--max-requests" in seen["cmd"] and "8" in seen["cmd"]
+
+
+# --- #15 auto-sign watcher: launch.py spawns ONE singleton via the EXISTING subprocess primitive ---
+
+def test_ensure_watcher_spawns_one_singleton(monkeypatch):
+    launch._WATCHER["proc"] = None
+    spawns = []
+    monkeypatch.setattr(launch.sys, "frozen", False, raising=False)
+    monkeypatch.setattr(launch.subprocess, "Popen", lambda cmd, **k: spawns.append(cmd) or _FakeProc(2020))
+    assert launch.ensure_watcher() is True
+    assert launch.ensure_watcher() is True                      # idempotent -> no second spawn
+    assert len(spawns) == 1
+    assert spawns[0][1:] == ["-m", "tools.transcript", "watch"]  # python -m tools.transcript watch
+
+
+def test_ensure_watcher_respects_auto_sign_off(monkeypatch):
+    from bugginbaby.config import load_settings as _ls
+    launch._WATCHER["proc"] = None
+    spawns = []
+    monkeypatch.setattr(launch.sys, "frozen", False, raising=False)
+    monkeypatch.setattr(launch, "load_settings", lambda: _ls({"BUGGINBABY_AUTO_SIGN": "off"}))
+    monkeypatch.setattr(launch.subprocess, "Popen", lambda *a, **k: spawns.append(a) or _FakeProc(1))
+    assert launch.ensure_watcher() is False
+    assert spawns == []
+
+
+def test_ensure_watcher_skips_when_frozen(monkeypatch):
+    launch._WATCHER["proc"] = None
+    spawns = []
+    monkeypatch.setattr(launch.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(launch.subprocess, "Popen", lambda *a, **k: spawns.append(a) or _FakeProc(1))
+    assert launch.ensure_watcher() is False                     # frozen exe can't -m -> no spawn
+    assert spawns == []

@@ -112,7 +112,10 @@ function runRow(r) {
   li.innerHTML = `<div class="run-main"><span class="run-target">${esc(r.target)}</span>` +
     `<span class="run-sub">run ${esc(String(r.run_id).slice(-6))}` +
     `${r.started_at ? " · " + esc(r.started_at) : ""}</span></div>` +
-    `<span class="run-badge badge--${badge}">${esc(r.status || "unknown")}</span>`;
+    `<span class="run-badge badge--${badge}">${esc(r.status || "unknown")}</span>` +
+    `<span class="run-sig sig--${r.signed ? "yes" : "no"}" ` +
+    `title="${r.signed ? "run transcript signed — tamper-evident" : "transcript not signed yet"}">` +
+    `${r.signed ? "signed" : "unsigned"}</span>`;   /* #15: auto-sign status, flips once the watcher signs */
   if (r.stoppable) {
     const b = document.createElement("button");
     b.className = "btn btn--stop"; b.textContent = "Stop"; b.dataset.run = r.run_id;

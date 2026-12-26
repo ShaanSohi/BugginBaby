@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 class Settings:
     lab_subnet: IPv4Network
     lab_network: str
+    auto_sign: bool = True   # #15: auto-sign finished run transcripts (BUGGINBABY_AUTO_SIGN=off to disable)
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
@@ -24,4 +25,5 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     network = env.get("LAB_NETWORK", "labnet").strip()
     if not network:
         raise ValueError("LAB_NETWORK must not be empty")
-    return Settings(lab_subnet=subnet, lab_network=network)
+    auto_sign = env.get("BUGGINBABY_AUTO_SIGN", "on").strip().lower() not in ("0", "false", "no", "off")
+    return Settings(lab_subnet=subnet, lab_network=network, auto_sign=auto_sign)

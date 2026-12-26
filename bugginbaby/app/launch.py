@@ -92,3 +92,25 @@ def terminate_run(pid: int) -> bool:
         p.terminate()
         return True
     return False
+
+
+# --- #15 auto-sign watcher: ONE singleton that signs finished runs while the app is up -------------
+_WATCHER: dict = {"proc": None}
+
+
+def ensure_watcher() -> bool:
+    """Spawn ONE `python -m tools.transcript watch` (idempotent singleton) when the auto_sign setting is
+    on, so a finished run gets its tamper-evident signature with no manual step. Returns True iff a watcher
+    is (now) running. Uses the EXISTING subprocess primitive -> no new import and no test_labclient
+    allowlist entry; the cryptography import stays in tools/, never in bugginbaby/. Source-only (a frozen
+    exe cannot take `-m`); never raises."""
+    if getattr(sys, "frozen", False) or not load_settings().auto_sign:
+        return False
+    p = _WATCHER["proc"]
+    if p is not None and p.poll() is None:
+        return True                                  # one already running
+    try:
+        _WATCHER["proc"] = subprocess.Popen([sys.executable, "-m", "tools.transcript", "watch"])
+        return True
+    except OSError:
+        return False

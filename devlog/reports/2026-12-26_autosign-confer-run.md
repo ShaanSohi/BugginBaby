@@ -85,3 +85,37 @@ the pre-push hook (0.2) is the primary, bypass-resistant guarantee.
 
 **Phase 0 checkpoint:** gate_live fixed (#14), `--live` green, unbypassable hook in place + proven, scoped
 permissions set. Bar frozen throughout; off-lab 0; publish clean.
+
+---
+
+## Phase 1 -- auto-sign (#15)
+
+Follow-up to #11 (signed run transcript). Finished runs now get their tamper-evident signature with no
+manual step, WITHOUT widening the import allowlist.
+
+**1.1 `watch` / `sign_pending` (tools/transcript.py, outside the scanned package).** `sign_pending(data_dir)`
+finds runs with `finished_at NOT NULL` and no `transcripts/<run_id>.sig.json` and signs each via the existing
+`sign_run` -- idempotent (a run with a sidecar is skipped), best-effort (a transient failure on one run is
+swallowed), a PURE READ of the store + a WRITE of sidecars only. `watch` loops it every ~5s; a `watch` CLI
+subcommand runs it standalone (`python -m tools.transcript watch`).
+
+**1.2 launch.py singleton + toggle + app surface.** `launch.ensure_watcher()` spawns ONE watcher (idempotent
+singleton) via launch.py's EXISTING `subprocess.Popen` -- no new import, so no test_labclient allowlist entry;
+the cryptography import stays in tools/, never in bugginbaby/. It is gated by a new config toggle `auto_sign`
+(default ON; `BUGGINBABY_AUTO_SIGN=off` disables) and is source-only (a frozen exe cannot `-m`); the app
+entrypoint boots it. Surfaced in the app: `live.signature_status` (read-only sidecar presence, no crypto),
+a `/api/run/<id>/signature` endpoint, a `signed` field on each recent-runs row, and a signed/unsigned pill
+badge -- so the unsigned->signed transition is visible as the watcher signs a finished run.
+
+**1.3 proof.**
+- import-allowlist test (tests/test_labclient.py) byte-identical to origin/main -- UNCHANGED, and green.
+- no `cryptography` / `ed25519` / `nacl` import in any bugginbaby/ file; no `from tools` / `import tools` in
+  any bugginbaby/ file (the watcher is a subprocess string, not an import).
+- private key (`data/keys/transcript_ed25519`) gitignored.
+- end-to-end on the real store: a freshly-finished (unsigned) run is picked up by `sign_pending` -> auto-signed
+  -> `verify` ok; a flipped byte on a scratch copy -> `verify` tampered.
+- fast gate PASS: suite 966, barcheck frozen (bar + 5 protected files byte-identical), off-lab 0, publish clean.
+  Landed 3f466f0 (Fixes #15).
+
+**Phase 1 checkpoint:** auto-sign on main; the bright line untouched (no bugginbaby/ crypto import, no allowlist
+entry, 6 primitives + 5 protected files frozen).

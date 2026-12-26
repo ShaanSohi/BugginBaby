@@ -150,3 +150,18 @@ def complete(role: str, system: str, user: str, schema: type[T], *,
                           server, None if server is None else max(0.0, latency - server))
         return out, stats
     raise AssertionError("unreachable")
+
+
+def ping(timeout: float = 15.0) -> bool:
+    """Is the local model backend responsive? A minimal 1-token chat on the clusterer's model, bounded by
+    `timeout`; True iff it returns in time, False on any timeout/error. Used by the #13 confer watchdog
+    (runner-side) to tell a slow-but-working confer from a WEDGED backend (the wedge that cost hours
+    mid-marathon). Adds no import -- `ollama` is already this file's allowlisted backend; never raises."""
+    try:
+        spec = model_for("clusterer")
+        client = ollama.Client(host=os.environ.get("OLLAMA_HOST", "http://localhost:11434"), timeout=timeout)
+        _run_bounded(lambda: client.chat(model=spec.model, messages=[{"role": "user", "content": "ok"}],
+                                         options={"num_predict": 1}), timeout + 2.0)
+        return True
+    except Exception:
+        return False

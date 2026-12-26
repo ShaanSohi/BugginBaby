@@ -9,6 +9,7 @@ import argparse
 import asyncio
 import os
 import sys
+import time
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -99,10 +100,54 @@ def _swarm(args) -> int:
     return 0 if summary["status"] == "ok" else 1
 
 
+async def _confer_watchdog(run_id, store, *, run_conference=None, ping=None,
+                           stall_window: float = 420.0, poll: float = 20.0, ceiling: float = 7200.0):
+    """#13: run the Conference to COMPLETION while it makes forward progress; intervene ONLY on a genuine
+    STALL. Progress = the run's stored event count grows. If no new event for `stall_window` seconds, ping the
+    model backend: responsive -> slow, keep going; unresponsive (the wedge that cost hours mid-marathon) ->
+    cancel, record a `confer_stalled` event, return (None, 'stalled'). `ceiling` is a last-resort backstop. A
+    stall is a COVERAGE outcome (no terminal) -- the confirm bar is NEVER bypassed -- and a confer error still
+    propagates (never masked as a stall). Lives in the runner, not conference.py; the bar stays frozen."""
+    if run_conference is None:
+        from bugginbaby import conference
+        run_conference = conference.run_conference
+    if ping is None:
+        from bugginbaby import llm
+        ping = llm.ping
+
+    async def _abort(task, reason, window, cur):
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        await store.event(run_id, "confer_stalled", "confer", reason=reason, window_s=window, events_at_stall=cur)
+
+    task = asyncio.create_task(run_conference(run_id, store=store))
+    start = last = time.monotonic()
+    seen = len(await store.events(run_id))
+    while True:
+        done, _pending = await asyncio.wait({task}, timeout=poll)
+        if task in done:
+            return task.result(), "completed"            # re-raises a confer error (never masked as a stall)
+        now = time.monotonic()
+        cur = len(await store.events(run_id))
+        if cur > seen:
+            seen, last = cur, now                         # forward progress -> keep going, however slow
+        elif now - last >= stall_window:
+            if await asyncio.to_thread(ping):
+                last = now                                # backend alive -> slow, not stalled
+            else:
+                await _abort(task, "model backend unresponsive", stall_window, cur)
+                return None, "stalled"
+        if now - start >= ceiling:
+            await _abort(task, "absolute ceiling", ceiling, cur)
+            return None, "stalled"
+
+
 def _confer(args) -> int:
     from rich.console import Console
 
-    from bugginbaby import conference
     from bugginbaby.llm import LLMError
     from bugginbaby.store import Store
 
@@ -112,17 +157,23 @@ def _confer(args) -> int:
     async def run():
         async with await Store.open(Path(os.environ.get("BUGGINBABY_DATA", "data"))) as store:
             if not await store.events(args.run_id):
-                return None
-            return await conference.run_conference(args.run_id, store=store)
+                return None, "unknown"
+            # #13: complete-while-progressing + stall watchdog (coverage gap on a wedge, never a bypassed bar)
+            return await _confer_watchdog(args.run_id, store)
 
     try:
-        result = asyncio.run(run())
+        result, status = asyncio.run(run())
     except LLMError as e:
         console.print(f"[red]model failure:[/red] {e}")
         return 1
-    if result is None:
+    if status == "unknown":
         console.print(f"unknown run {args.run_id}")
         return 2
+    if status == "stalled":
+        console.print(f"[yellow]confer STALLED[/yellow] for run {args.run_id}: the model backend stopped "
+                      "responding; no terminal reached, so the attack phase has no plan. Re-run `confer` once "
+                      "the backend is healthy. (A stall is a coverage gap -- the confirm bar was never bypassed.)")
+        return 1
     console.print(f"[bold]{result.how}[/bold]  (weak={result.weak})")
     for i in result.ranked:
         console.print(f"  {i.cluster_id}  support={i.judgment.support}  score={i.score:.2f}  "

@@ -3091,4 +3091,30 @@ STATE: the whole bar frontier is now closed -- 8_001, Lever-B, #5, F2, #7(fix A)
 
 ---
 
+## 107. AUTOSIGN + CONFER-WATCHDOG RUN -- #14/#15/#13/#16/#17 landed; the bright line is now MECHANICAL
+
+The 5-phase architect run (profile #13, land #11 auto-sign, make the guarantees mechanical, then stress-validate). All on public main (46cdb5d). The bright line held the ENTIRE run: the 6 primitives + 5 protected files + containment config BYTE-IDENTICAL to the pre-run main (e969bac); the ONLY authorized code change (#13) landed OUTSIDE them.
+
+PHASE 0 -- guarantees made mechanical:
+- #14 gate_live FIXED: tools/gate.py's live gate had NEVER passed (ran pytest -m "live and not llm" over all-llm tests -> 0 collected, a silent pass). Now it runs the real attack suite + a LOUD 0-collected guard (collecting nothing FAILS). The gate that proves 0-TP finally actually runs.
+- UNBYPASSABLE pre-push hook: .githooks/pre-push -> the fast gate (suite + barcheck[6 primitives AST-sha frozen + 5 protected files blob-identical] + off-lab 0 + publish-clean); core.hooksPath=.githooks. PROVEN: a clean push passes, a bar-primitive edit is ABORTED. Every push to public main now auto-runs the gate -- the bright line is mechanical, not a remembered step.
+- scoped CC permissions in .claude/settings.local.json (LOCAL, NOT committed -> no identifier leak; effective next CC launch): allow = venv-python -m bugginbaby|tools|pytest, docker compose, git read/add/commit/merge, repo reads; deny = Edit to verdict/governor/labclient/lab_executor, git push --no-verify or -c core.hooksPath= (the hook cannot be bypassed), curl/wget. conference.py stays editable -- its primitives guarded by the hook's AST-sha check.
+
+PHASE 1 -- #11 auto-sign (#15) LANDED, no allowlist widening, no crypto in bugginbaby/: tools/transcript.py gained watch + sign_pending (polls the store for finished-but-unsigned runs, signs via the existing ed25519 sign_run -> sidecar); launch.py spawns ONE watcher (idempotent singleton) via its existing subprocess.Popen (no new import); auto_sign config toggle (default on); the app shows a signature badge. VERIFIED: NO crypto import anywhere in bugginbaby/ (only a design COMMENT in launch.py noting the import stays in tools/); the test_labclient import-allowlist test is BYTE-IDENTICAL (no widening).
+
+PHASE 2 -- #13 PROFILED (held branch, observational): full-16 confer actually COMPLETES in ~11.6 min -- never a hard algorithmic wall; the marathon's old 700s per-run timeout killed it at the finish line. Deliberation dominates and the GPU is SATURATED -> concurrency ruled out (no idle headroom); a progress watchdog is the fix.
+
+PHASE 3 -- #13 FIXED (progress-based, in the RUNNER, OUTSIDE the 5 protected files -> gate all-green, pushed normally): _confer_watchdog in bugginbaby/__main__.py (+ an llm.ping in bugginbaby/llm.py). Runs confer to COMPLETION while it makes forward progress (progress = the run's stored event count grows); intervenes ONLY on a genuine STALL (no new event for stall_window=420s) -- pings the model, and on no response cancels + records a confer_stalled event + returns (None,'stalled'); ceiling=7200s is a last-resort backstop. A stall is a COVERAGE outcome (no terminal), the confirm bar is NEVER bypassed, and a real confer ERROR still propagates (never masked as a stall). Exactly the progress-not-clock design: a slow GPU finishes, a wedged one stall-aborts instead of hanging for hours. Live-confirmed.
+
+PHASE 4 -- marathon validated #13 + surfaced/fixed two auto-sign bugs. Hammer: 4.5M bar crafts (0 leaked) + 50.4M governor dial-evasions (0 wrongly-LAB, 0 non-loopback) -- the frozen bar/governor held. 6 full pipelines x 4 targets x full-16/lean-4/lean-8: off-lab 0 of 12059 stored requests, 0 false-confirms. BOTH #13 behaviors live: juice-shop full-16 COMPLETED; VAmPI full-16 hit a REAL Ollama wedge -> clean stall-abort (not a multi-hour hang). Bugs: #16 (the entrypoint test spawned a real watcher per suite run -> 12 orphan processes; isolated + reaped) and #17 (the watcher sealed a signature at swarm-end, so a later confer/attack made verify read "tampered" on pipeline runs; now seals ONLY quiescent/finished runs; 87 existing runs re-sealed -> all verify ok).
+
+TRACKER: #14, #15, #13, #16, #17 CLOSED (all landed). #18 OPEN (tracked gap, non-bar): full-16 occasionally wedges Ollama under GPU load -- #13 degrades it cleanly, and a non-bar model/roster tuning pass would make full-16 completion reliable. No bright-line / needs-review items opened.
+
+VERIFIED on-device (independent): local main == origin/main == 46cdb5d; remote MAIN-ONLY; 01e1a07 (my s105/s106) + e969bac (pre-run main) both ancestors. 5 protected files + containment config diff e969bac..main EMPTY (bright line held; primitives frozen). test_labclient allowlist diff EMPTY. #13 confined to __main__.py + llm.py (no protected file touched). No crypto import in bugginbaby/. Hook active (core.hooksPath=.githooks). settings.local.json NOT tracked (local-only). Tree 0 identifiers. off-lab 0 of 12059 over the whole store. Report: devlog/reports/2026-12-26_autosign-confer-run.md. CHAT_REFERENCE untouched by CC (only my 01e1a07 splice in the window).
+
+STATE: the bright line is now MECHANICALLY enforced on every push (hook + gate_live that actually runs), auto-sign ships, and confer completes-or-cleanly-stalls on any hardware. The 4 lab targets + 2 gateways + decoy stay up + contained (off-lab 0); docker compose -f docker-compose.targets.yml down frees the extra targets.
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

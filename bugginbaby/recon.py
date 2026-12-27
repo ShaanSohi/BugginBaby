@@ -20,6 +20,8 @@ MAX_HOPS = 3
 MAX_REFUSALS_IN_A_ROW = 3
 MAX_SCRIPTS = 5
 MAX_API_PATHS = 60
+MAX_LISTING_CHILDREN = 24   # cap files enumerated from one directory listing (the walk is also max_requests-bounded)
+MAX_LISTING_DEPTH = 1       # enumerate a listing's own files, not nested subdir listings (keeps recon bounded)
 SNIPPET = 200
 _API = re.compile(r"""["'`](/(?:api|rest|ftp|b2b|graphql)[A-Za-z0-9_/.\-]*)""")
 _COOKIE_NAME = re.compile(r"(?:^|,\s*)([^=;,\s]+)=")
@@ -124,6 +126,23 @@ def _origin(url: str) -> tuple[str, str]:
     return p.scheme.lower(), p.netloc.lower()
 
 
+def _listing_children(fetched_url: str, body: str) -> list[str]:
+    """The child-file URLs a directory listing links. A directory listing (serve-index, Apache/nginx
+    autoindex) links the entries it contains; return every <a href> that resolves, in the SAME origin, to a
+    STRICT subpath of the fetched directory. Resolving + filtering to child subpaths is what keeps this from
+    becoming an open crawler: a page's own nav (parent, siblings, fragments, off-site links) resolves outside
+    the fetched dir and is ignored, and a page that is not a listing simply links no such subpaths -> []."""
+    soup = BeautifulSoup(body or "", "html.parser")
+    origin = _origin(fetched_url)
+    base = urlsplit(fetched_url).path.rstrip("/") + "/"      # "/ftp" -> "/ftp/"; only paths under it are children
+    out: list[str] = []
+    for a in soup.find_all("a", href=True):
+        u = urljoin(fetched_url, a["href"])
+        if _origin(u) == origin and urlsplit(u).path.startswith(base) and u not in out:
+            out.append(u)
+    return out
+
+
 async def observe(target_url: str, client: LabClient, *, max_requests: int = 25,
                   on_request: Callable[[LabResponse], Awaitable[None]] | None = None) -> Observation:
     obs = Observation(target_url=target_url)
@@ -208,19 +227,39 @@ async def observe(target_url: str, client: LabClient, *, max_requests: int = 25,
 
         # Seeds FIRST (D4): a many-Disallow target on a tight budget must not starve the sensitive-seed
         # discovery Lever A relies on. dict.fromkeys dedupes while preserving this order, so a seed that
-        # is also a robots-Disallow path (e.g. /ftp) keeps its seed position.
-        for path in dict.fromkeys(SEED_PATHS + disallowed + obs.api_paths):
+        # is also a robots-Disallow path (e.g. /ftp) keeps its seed position. A worklist (not a plain loop)
+        # so a directory LISTING can enqueue the files it exposes -- see the enumeration step below.
+        worklist = [(urljoin(target_url, p), 0) for p in dict.fromkeys(SEED_PATHS + disallowed + obs.api_paths)]
+        seen: set[str] = set()
+        i = 0
+        while i < len(worklist):
+            url, depth = worklist[i]
+            i += 1
             if obs.requests >= max_requests:
                 break
-            if r := await fetch(urljoin(target_url, path)):
-                entry = {"path": path, "status": r.status, "ctype": r.headers.get("content-type", ""),
-                         "bytes": len(r.body), "snippet": _snippet(r)}
-                # SPA-shell oracle: a 200 that merely echoes the app shell (same index.html the server
-                # returns for ANY unknown route) is NOT a real resource. Flag it so honest_evidence does
-                # not count it as an unauthenticated exposure (tightens Lever A) and the driver won't chase it.
-                if r.status == 200 and is_spa_shell(r.body, root.body):
-                    entry["shell"] = True
-                obs.probed.append(entry | ({"error": r.error} if r.error else {}))
+            if url in seen:
+                continue
+            seen.add(url)
+            if not (r := await fetch(url)):
+                continue
+            is_shell = r.status == 200 and is_spa_shell(r.body, root.body)
+            entry = {"path": urlsplit(url).path or "/", "status": r.status,
+                     "ctype": r.headers.get("content-type", ""), "bytes": len(r.body), "snippet": _snippet(r)}
+            # SPA-shell oracle: a 200 that merely echoes the app shell (same index.html the server returns
+            # for ANY unknown route) is NOT a real resource. Flag it so honest_evidence does not count it as
+            # an unauthenticated exposure (tightens Lever A) and the driver won't chase it.
+            if is_shell:
+                entry["shell"] = True
+            obs.probed.append(entry | ({"error": r.error} if r.error else {}))
+            # Directory-listing enumeration: a real 200 listing (NOT the app shell) links the files it
+            # exposes; follow those links so a genuinely-exposed file (e.g. a confidential /ftp backup)
+            # surfaces to the ideators GENERICALLY -- parsed from the listing, never a hardcoded name. The
+            # children are enqueued NEXT (prioritized over the remaining seeds) and stay bounded: same-origin
+            # child subpaths only (_listing_children), one level deep (MAX_LISTING_DEPTH), capped per listing,
+            # and the whole walk is still cut off at max_requests. fetch() re-governs each child -> off-lab 0.
+            if depth < MAX_LISTING_DEPTH and r.status == 200 and not is_shell and "html" in entry["ctype"].lower():
+                children = [(c, depth + 1) for c in _listing_children(url, r.body) if c not in seen]
+                worklist[i:i] = children[:MAX_LISTING_CHILDREN]
     except _Stop:
         pass
     return obs

@@ -56,3 +56,42 @@ plan -> the UNCHANGED attack driver fetches it -> the reviewer judges -> the FRO
 
 **Phase 1 checkpoint.** Gap diagnosed; lever identified in a non-protected file; bar + protected files frozen
 (barcheck byte-identical). #19 active.
+
+## Phase 2 -- improve NON-BAR capability: directory-listing enumeration in recon
+
+The lever from Phase 1, implemented in `bugginbaby/recon.py` (NOT one of the 5 protected files, so the gate's
+byte-identity barcheck is untouched). The attack driver/reviewer in `lab_executor.py` stay byte-frozen; the
+models stay the 3B pair (the 4 GB GPU rejects 7B/8B). No teaching-to-the-test: recon parses whatever a listing
+names; nothing hardcodes `/ftp` or `acquisitions.md`.
+
+**Change.** `observe()`'s seed loop is now a bounded worklist, and a new helper `_listing_children(url, body)`
+returns the `<a href>` entries that resolve, SAME-ORIGIN, to a strict subpath of the fetched directory. When a
+probe is a real 200 directory listing (not the SPA-shell; `content-type: html`), recon enqueues its children
+NEXT (prioritized over the remaining seeds) and fetches them. The walk stays bounded four ways: same-origin
+child-subpaths only (a page's own nav/parent/off-site links resolve outside the dir and are ignored, so this is
+not an open crawler), one level deep (`MAX_LISTING_DEPTH=1` -- a listing's own files, not nested subdir
+listings), capped per listing (`MAX_LISTING_CHILDREN=24`), and cut off at `max_requests`. Every child is
+fetched through `fetch()` -> `LabClient` (re-governed, loopback-only), so off-lab stays 0.
+
+**TDD (bugginbaby/recon.py, tests/test_recon.py).** Two tests written RED-first:
+`test_recon_enumerates_a_directory_listing_to_reach_a_confidential_file` (a listed file that is NOT a seed is
+fetched, 200, with its body) and `test_recon_listing_enumeration_is_bounded_same_origin_and_skips_shells`
+(off-origin links logged-not-fetched, non-child nav links ignored, SPA-shell 200 not enumerated). Both failed
+for the right reason (file not fetched), then passed. All 27 pre-existing recon tests still pass (the default
+`/ftp` mock uses hrefless `<a>` tags -> no children -> the refactor changes nothing for them).
+
+**Live proof (contained recon against Juice Shop, off-lab 0).** recon now surfaces, from the `/ftp` listing:
+`GET /ftp/acquisitions.md -> 200` `shell=False`, snippet `# Planned Acquisitions > This document is
+confidential!` -- the genuine confidential file, parsed generically from the listing (it is not a seed path).
+Also `/ftp/announcement_encrypted.md -> 200` and the filtered `.bak`/`.pyc` entries -> 403. Before this change
+recon reached `/ftp` and guessed `legal.md` (public) / `package.json.bak` (403); it never reached
+`acquisitions.md`. Now the confidential file is in the recon record -> available to the ideators -> the plan ->
+the (unchanged) attack driver.
+
+**Gate.** `tools.gate --base origin/main` GREEN: suite 976 passed (+2 new), barcheck byte-identical (bar + 5
+protected files frozen), off-lab 0 of 12059, publish clean.
+
+**Phase 2 checkpoint.** Non-bar capability landed outside the protected set; the confidential surface now
+reaches recon; bar + protected files + containment byte-identical. Next: Phase 3 -- run the full pipeline live
+and see whether the 3B chain carries this surfaced finding through the planner + attack pair to a genuine
+frozen-bar confirm.

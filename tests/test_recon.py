@@ -231,3 +231,59 @@ async def test_recon_flags_a_spa_shell_200_but_not_a_real_200():
     by = {p["path"]: p for p in obs.probed}
     assert by["/metrics"].get("shell") is True        # echoed app shell -> flagged not-real
     assert not by["/ftp"].get("shell")                # the real /ftp directory listing is a genuine 200
+
+
+# --- directory-listing enumeration: a real 200 listing links its files; recon fetches each ---------
+
+# A genuine serve-index listing: own <title>, file links RELATIVE TO ROOT ("ftp/<name>", as Juice Shop
+# serves them). Neither listed file is a SEED_PATH, so reaching them proves enumeration, not seeding.
+FTP_LISTING = ("<!DOCTYPE html><html><head><title>listing directory /ftp</title></head><body>"
+               "<ul id='files'>"
+               "<li><a href='ftp/acquisitions.md'>acquisitions.md</a></li>"
+               "<li><a href='ftp/announcement.md'>announcement.md</a></li>"
+               "</ul></body></html>")
+
+
+async def test_recon_enumerates_a_directory_listing_to_reach_a_confidential_file():
+    """A genuine 200 directory listing links the files it exposes. recon follows those links and fetches
+    each, so a confidential file the listing reveals (acquisitions.md -- NOT a seed path) surfaces to the
+    ideators GENERICALLY, parsed from the listing, never a hardcoded filename."""
+    routes = {
+        "/ftp": lambda: httpx.Response(200, text=FTP_LISTING, headers={"content-type": "text/html"}),
+        "/ftp/acquisitions.md": lambda: httpx.Response(
+            200, text="# Planned Acquisitions\nThis document is confidential! Do not distribute!",
+            headers={"content-type": "text/markdown"}),
+        "/ftp/announcement.md": lambda: httpx.Response(
+            200, text="# Announcement\npublic news", headers={"content-type": "text/markdown"}),
+    }
+    client, _, _ = make(routes)
+    obs = await observe(TARGET, client)
+    probed = {p["path"]: p for p in obs.probed}
+    assert "/ftp/acquisitions.md" in probed                        # the listed file was fetched...
+    assert probed["/ftp/acquisitions.md"]["status"] == 200         # ...as a real 200...
+    assert "Planned Acquisitions" in probed["/ftp/acquisitions.md"]["snippet"]   # ...with its confidential body
+    assert "/ftp/announcement.md" in probed                        # every file the listing names, not just one
+
+
+async def test_recon_listing_enumeration_is_bounded_same_origin_and_skips_shells():
+    """Enumeration never becomes an open crawler: off-origin links in a listing are logged not fetched,
+    only child subpaths of the listed dir are followed, and a 200 that is merely the SPA shell (its links
+    are app nav, not a listing) is NOT enumerated."""
+    listing = ("<!DOCTYPE html><html><head><title>listing directory /ftp</title></head><body>"
+               "<a href='ftp/secret.md'>secret.md</a>"
+               "<a href='http://evil.invalid/x'>offsite</a>"           # off-origin: must NOT be fetched
+               "<a href='/login'>parent nav</a>"                       # not a child subpath of /ftp
+               "</body></html>")
+    routes = {
+        "/ftp": lambda: httpx.Response(200, text=listing, headers={"content-type": "text/html"}),
+        "/ftp/secret.md": lambda: httpx.Response(200, text="secret", headers={"content-type": "text/markdown"}),
+        "/metrics": lambda: httpx.Response(200, text=INDEX),            # echoes the SPA shell
+    }
+    client, rec, gov = make(routes)
+    obs = await observe(TARGET, client)
+    probed = {p["path"] for p in obs.probed}
+    assert "/ftp/secret.md" in probed                                  # the real child was followed
+    assert all(q.url.host == "127.0.0.1" for q in rec.requests)        # nothing off-origin ever dialed
+    assert not any("evil" in c for c in gov.calls)                     # off-origin not even governed
+    assert "http://evil.invalid/x" in {r["url"] for r in obs.refused}  # it was logged instead
+    assert "/login" not in probed                                      # a non-child nav link is not enumerated

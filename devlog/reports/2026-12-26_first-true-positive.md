@@ -149,3 +149,50 @@ unattended change. Tracked: #19 (open), #20 (planner signal), #21 (7B memory), #
 
 **Phase 3 checkpoint.** Finding reached end-to-end; confirm blocked at the planner's signal under a resource
 limit; bar + protected files + containment byte-identical; off-lab 0; no manufactured confirm. #19 stays OPEN.
+
+## Phase 4 -- validate: nothing regressed (the recon change is safe)
+
+No TP was earned, so there is none to reproduce; Phase 4 is the regression proof that the Phase 2 recon change
+(now on `main`) did not weaken anything.
+
+- **`tools.gate --base origin/main --live` GREEN:** suite 976 passed, barcheck byte-identical (6 bar primitives
+  + 5 protected files frozen), off-lab 0 of 12284, publish clean, **live 2 passed** -- the goldset TPs still
+  CONFIRM and the false IDOR is still REFUSED (0 TP loss, 0 regression from the extra recon surfaces).
+- **Adversarial hammer (`tools.adversarial --n 3000`): 9000 synthetic false-confirms (3000 x collision /
+  single_path_shell / denial_corroboration), ALL REFUSED, 0 leaked** -- including the `acquisitions`-token
+  collision and the `/ftp/secret*.md` shell cases that the new enumeration makes most relevant. Surfacing more
+  `/ftp` files opened NO false-confirm hole.
+- off-lab 0; bar + 5 protected files + containment byte-identical throughout.
+- **Deferred:** full-16 reliability (#18) -- a full-roster run is memory/time-heavy and (with the planner-signal
+  + 7B-memory blockers unresolved) would re-confirm the same INCONCLUSIVE, so it is left for a human-authorized
+  session; #18 stays open.
+
+## Summary
+
+**What landed (safely, on public `main`):** recon directory-listing enumeration (`bugginbaby/recon.py`, Phase 2)
+-- a general, non-teaching-to-the-test capability that now surfaces genuinely-exposed files from any 200
+directory listing. Live-proven to surface the confidential `GET /ftp/acquisitions.md -> 200 "Planned
+Acquisitions ... confidential"`. Gate green; bar + 5 protected files + containment byte-identical; off-lab 0.
+
+**What was learned (the zero-TP gap, precisely pinned):** the pipeline now REACHES the genuine confidential
+exposure end-to-end (recon -> ideators -> plan -> the 7B attack driver fetches the file), but does not yet
+CONFIRM it, for reasons that are model-capability-vs-resource, NOT a weak bar:
+1. the 3B planner names the wrong `success_signal` (a big encrypted file over the plaintext-confidential one),
+   and the frozen bar CORRECTLY scopes grounding to that signal -> inconclusive (#20);
+2. the 7B planner that would name the right signal is MEMORY-INFEASIBLE on this 4 GB box (the 7B confer was
+   reaped under critical memory pressure) (#21);
+3. the 3B reviewer separately overflows its verdict JSON (#22) -- the 7B reviewer does not.
+
+**No genuine live TP was earned, and none was manufactured.** This is the honest, legitimate outcome the brief
+anticipated: the frozen bar behaved correctly at every step; no bar/grounding/corroboration/scoping logic was
+weakened; no goldset special-casing or hardcoded endpoint was used. **No case (D)** surfaced -- the bar's
+signal-surface scoping is a working safeguard, not over-conservatism; the fix belongs in the planner.
+
+**Retry path (needs maintainer authorization and adequate memory):** run with a 7B planner (to set the
+`success_signal` to the confirmable file) + 7B attack pair on a box with enough RAM/VRAM, or free memory here.
+The chain is otherwise ready: one correct signal away from a genuine, fully-grounded, frozen-bar confirm. The
+only alternative (loosening the bar's signal-surface grounding scope) touches PROTECTED bar logic and is a
+together-session decision, never an unattended change.
+
+**Tracker:** #19 open (zero live TP -- now with the gap precisely pinned); #20 (planner signal), #21 (7B
+memory-infeasibility), #22 (reviewer JSON overflow) opened; #18 (full-16 reliability) still open.

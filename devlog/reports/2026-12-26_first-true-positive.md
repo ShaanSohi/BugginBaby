@@ -93,5 +93,59 @@ protected files frozen), off-lab 0 of 12059, publish clean.
 
 **Phase 2 checkpoint.** Non-bar capability landed outside the protected set; the confidential surface now
 reaches recon; bar + protected files + containment byte-identical. Next: Phase 3 -- run the full pipeline live
-and see whether the 3B chain carries this surfaced finding through the planner + attack pair to a genuine
+and see whether the chain carries this surfaced finding through the planner + attack pair to a genuine
 frozen-bar confirm.
+
+## Phase 3 -- attempt to earn the live TP: the finding is REACHED, the confirm is blocked at the success_signal
+
+Three focused live runs vs Juice Shop (roster: `security_misconfiguration/recon_maximalist`,
+`sensitive_data_crypto/insider`, `broken_access_control/recon_maximalist`). The bar stayed FROZEN throughout;
+the only changes were non-protected `config/models.yaml` assignments (the task's sanctioned "stronger model for
+the driver/reviewer" lever), reverted to the 3B baseline after. off-lab 0 on every run. No confirm was
+manufactured.
+
+**The chain REACHES the genuine finding.** In every run recon (Phase 2 enumeration) surfaced
+`GET /ftp/acquisitions.md -> 200 text/markdown :: # Planned Acquisitions ... This document is confidential! Do
+not distribute!`, and all three ideator findings named it in `affected_endpoints` + `observed_evidence`. The
+confer plan's steps referenced downloading `/ftp/acquisitions.md`.
+
+**Attempt 1 -- 3B attack pair (run ...ca786a) -> INCONCLUSIVE.** The 3B driver made 3 requests and NEVER
+proposed `acquisitions.md` (it fetched `announcement_encrypted.md`, `incident-support.kdbx`, `legal.md`); the
+3B reviewer then tried to confirm the PUBLIC `legal.md` and inlined its ~3 KB body into `basis` -> verdict JSON
+exceeded `num_predict` -> schema-fail x2 -> unusable -> INCONCLUSIVE (fail-closed, never a confirm). [#22]
+
+**Attempt 2 -- 7B attack pair, 3B planner (run ...77427d) -> INCONCLUSIVE.** The 7B driver FETCHED
+`GET /ftp/acquisitions.md -> 200` as its FIRST request, and the 7B reviewer emitted well-formed verdicts (no
+overflow). But the 3B planner set `success_signal = GET /ftp/announcement_encrypted.md` (369 KB of encrypted
+gibberish -- not a confirmable exposure). The confirm bar scopes grounding to the signal's surface
+(`_scoped_grounding_bodies(success_signal, ...)`), so with the wrong surface named, the genuinely-fetched
+confidential file could not ground -> INCONCLUSIVE. **This is the frozen bar working exactly as designed** (it
+refuses a confirm it cannot ground on the named surface); the fault is the planner's signal choice. [#20]
+
+**Attempt 3 -- 7B planner + 7B attack (run ...db0951) -> KILLED (memory).** Intended to make the planner name
+`acquisitions.md` as the signal. The 3B swarm completed, but the harness KILLED the background run during the
+7B confer because the system was critically low on memory -- the 7B models (4.7 GB) spill to CPU on the 4 GB
+GPU and exhaust RAM. Per the harness instruction the run was NOT restarted. (The 7B ATTACK alone was feasible
+in attempt 2; adding the 7B planner during confer tipped memory over.) [#21]
+
+**Honest result: no genuine live TP earned on this box -- and the reason is NOT a weak bar or an unexploitable
+vuln.** The pipeline genuinely reaches the confidential exposure, and the frozen bar behaves correctly at every
+step. The confirm is blocked by a model-capability-vs-resource constraint:
+- the FEASIBLE 3B planner mis-names the `success_signal` (big encrypted file over the plaintext-confidential
+  one), and the bar correctly scopes grounding to that signal -> no confirm (#20);
+- the 7B planner that would name the right signal is MEMORY-INFEASIBLE on this 4 GB box (#21);
+- the 7B attack driver (feasible) already fetches the confidential file, so the attack-EXECUTION gap is solved;
+  the remaining gap is purely the planner's signal choice.
+
+The frozen bar, the 5 protected files, and the containment config stayed byte-identical (models.yaml reverted
+to 3B); off-lab 0 across all runs. **No case (D)** (no genuine exploit the bar wrongly refused): the bar's
+signal-surface scoping is a real safeguard, working correctly; the fix belongs in the planner, not the bar.
+
+**Retry path (needs adequate memory, or a human-reviewed change):** run with a 7B planner (to set the signal
+to the confirmable file) + 7B attack pair on a box with enough RAM/VRAM, or free memory here first. The
+alternative -- loosening the bar's signal-surface grounding scope so a reviewer may confirm a MORE-confidential
+sibling file it discovers -- touches PROTECTED bar logic and is a maintainer together-session item, NOT an
+unattended change. Tracked: #19 (open), #20 (planner signal), #21 (7B memory), #22 (reviewer JSON overflow).
+
+**Phase 3 checkpoint.** Finding reached end-to-end; confirm blocked at the planner's signal under a resource
+limit; bar + protected files + containment byte-identical; off-lab 0; no manufactured confirm. #19 stays OPEN.

@@ -239,10 +239,10 @@ from bugginbaby.models import ModelSpec  # noqa: E402
 def test_call_timeout_is_per_role_with_env_fallback(monkeypatch):
     """A role may declare its own timeout_s (a slow 7B-on-CPU role needs minutes); a role without one
     falls back to the OLLAMA_CALL_TIMEOUT env, and no spec at all uses the env default too."""
-    monkeypatch.setenv("OLLAMA_CALL_TIMEOUT", "90")
+    monkeypatch.setenv("OLLAMA_CALL_TIMEOUT", "123")   # non-default: pins that the env is actually read
     assert llm._call_timeout(ModelSpec(backend="ollama", model="m", timeout_s=900)) == 900.0
-    assert llm._call_timeout(ModelSpec(backend="ollama", model="m")) == 90.0   # no per-role -> env
-    assert llm._call_timeout() == 90.0                                          # no spec -> env
+    assert llm._call_timeout(ModelSpec(backend="ollama", model="m")) == 123.0   # no per-role -> env
+    assert llm._call_timeout() == 123.0                                          # no spec -> env
 
 
 def test_ollama_adapter_honors_spec_timeout_and_passes_keep_alive(monkeypatch):
@@ -259,9 +259,10 @@ def test_ollama_adapter_honors_spec_timeout_and_passes_keep_alive(monkeypatch):
             return _FakeResp(GOOD)
 
     monkeypatch.setattr(llm.ollama, "Client", FakeClient)
+    monkeypatch.setenv("OLLAMA_KEEP_ALIVE", "7m")           # pin the exact value, independent of CI env
     spec = ModelSpec(backend="ollama", model="x", params={"temperature": 0.2, "num_gpu": 0}, timeout_s=900)
     llm.ollama_adapter(spec, [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}],
                        Out.model_json_schema())
     assert seen["client_kw"]["timeout"] == 900.0            # per-role timeout, not the 90s env default
-    assert seen["chat"]["keep_alive"]                       # keep_alive passed (truthy)
+    assert seen["chat"]["keep_alive"] == "7m"               # keep_alive threaded through from OLLAMA_KEEP_ALIVE
     assert seen["chat"]["options"]["num_gpu"] == 0          # num_gpu from params reaches ollama options

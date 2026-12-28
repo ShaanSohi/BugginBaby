@@ -61,8 +61,10 @@ slow but acceptable -- "as long as it needs"); recon + other judges stay 3B (fas
   3B roles keep the 90 s fast-fail (a wedged 3B still dies fast). TDD: 2 new llm tests (RED->GREEN).
 - **keep_alive.** `llm.py` passes `keep_alive` (`OLLAMA_KEEP_ALIVE`, default 10 m) so a model stays warm across
   a slow run's back-to-back calls.
-- **confer watchdog** (`__main__.py`): `stall_window` 420->900 s (> the slowest 7B planner call, so a healthy
-  slow confer is not falsely aborted) + `ceiling` 7200->86400 s (24 h runaway backstop). The true-stall
+- **confer watchdog** (`__main__.py`): `stall_window` 420->2100 s (> a single 7B `complete()` call's ~1980 s
+  outer bound = 2.2 x timeout_s, so a legit slow call never trips the stall check -- only a genuine multi-call
+  stall does; raised from 900 after the code review flagged the boundary) + `ceiling` 7200->86400 s (24 h
+  runaway backstop). The true-stall
   detector (no stored-event progress AND backend unresponsive) is UNCHANGED -- the watchdog tests pass explicit
   windows, so they still pass.
 - **attack budget** (`__main__.py`): the non-protected `_attack` caller passes `total_budget=60` to
@@ -123,6 +125,11 @@ file over the big encrypted one -- a together-session, never an unattended bar/l
   (Obj 1), `5109dcc` (Obj 2 B+C). Pre-push hook active throughout (no `--no-verify`).
 - **Adversarial hammer (offline): 9000 synthetic false-confirms, ALL REFUSED** -- the bar holds (primitives
   byte-identical).
+- **Fresh code review (subagent, whole-branch, non-protected scope): CLEAN** -- no correctness bugs, no
+  safeguard weakening, no off-lab/containment change (49/49 llm+recon tests pass, all 8 roles parse). Three
+  low/residual observations folded in: `stall_window` raised above the single-call outer bound (a slow 7B
+  confer can no longer be false-aborted), and two tests hardened (non-default `OLLAMA_CALL_TIMEOUT`, pinned
+  `OLLAMA_KEEP_ALIVE`).
 - **`--live` gate: DEFERRED (honest).** The committed 7B `attack_reviewer` makes `--live` (goldset replay)
   memory-heavy -> background-reaper-blocked (#24). But the bar is byte-identical (barcheck) and the only
   `--live`-relevant change is the reviewer MODEL (a better PROPOSER; the frozen bar still enforces), so the

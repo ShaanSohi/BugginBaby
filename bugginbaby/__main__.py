@@ -103,12 +103,15 @@ def _swarm(args) -> int:
     return 0 if summary["status"] == "ok" else 1
 
 
-# Liveness ceilings (NOT containment, NOT the bar): a slow 7B-on-CPU planner call runs ~300-500s with no
-# stored-event progress, so stall_window must exceed it (else a healthy slow confer is falsely aborted); the
-# ceiling is a 24h runaway backstop so a genuinely-progressing slow run ("as long as it needs") completes. The
-# true-stall detector (no stored progress for the window AND backend unresponsive) is UNCHANGED.
+# Liveness ceilings (NOT containment, NOT the bar): a single 7B-on-CPU complete() call can run up to its outer
+# bound (2.2 x the role's timeout_s = ~1980s for the 900s 7B roles) with no stored-event progress between, so
+# stall_window must EXCEED that -- else the watchdog reaches the stall branch mid-healthy-call and a ping that
+# queues behind the busy 7B could falsely abort a slow-but-fine confer. 2100s > 1980s keeps a legit single call
+# from ever tripping the stall check; only a genuine multi-call stall does. The ceiling is a 24h runaway
+# backstop so a genuinely-progressing slow run ("as long as it needs") completes. The true-stall detector (no
+# stored progress for the window AND backend unresponsive) is UNCHANGED; only the windows widen (safe direction).
 async def _confer_watchdog(run_id, store, *, run_conference=None, ping=None,
-                           stall_window: float = 900.0, poll: float = 20.0, ceiling: float = 86400.0):
+                           stall_window: float = 2100.0, poll: float = 20.0, ceiling: float = 86400.0):
     """#13: run the Conference to COMPLETION while it makes forward progress; intervene ONLY on a genuine
     STALL. Progress = the run's stored event count grows. If no new event for `stall_window` seconds, ping the
     model backend: responsive -> slow, keep going; unresponsive (the wedge that cost hours mid-marathon) ->

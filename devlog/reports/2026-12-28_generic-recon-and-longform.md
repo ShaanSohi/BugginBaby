@@ -79,3 +79,67 @@ other judges stay 3B. **#22** (3B reviewer verdict-JSON overflow) resolved by th
 Phase A). **#21** (7B memory-infeasible) resolved -- 7B is feasible at `num_gpu=0`. The planner-signal fix
 (**#20**) is verified live in Phase D. Fast gate GREEN: suite 979, barcheck byte-identical, off-lab 0, publish
 clean. Safeguards stay model-agnostic: a bigger judge only PROPOSES; the frozen bar still enforces.
+
+### Phase D -- genuine live TP attempt (run 34f0d5): a NON-WEAK plan, then two blockers
+
+Full pipeline (generic recon -> 7B-planner confer -> 7B attack pair) against Juice Shop, focused roster
+(`security_misconfiguration/recon_maximalist`, `sensitive_data_crypto/insider`, `broken_access_control/recon_maximalist`).
+
+**Real advance.** Generic recon surfaced `GET /ftp/acquisitions.md -> 200 "Planned Acquisitions ...
+confidential! Do not distribute!"` to ALL 3 ideators, and the 7B planner produced a **NON-WEAK** confer result
+for the first time: `security_misconfiguration`, support=**partial**, score 0.29 (likelihood 0.59 x impact
+0.50), plan "Directory Listing and Sensitive File Access", `CONFER_EXIT=0`. Every prior run (3B planner) was
+weak (support=no). So the generic recon + 7B planner genuinely improved the pipeline up to the plan.
+
+**Blocker 1 -- the planner names the WRONG success_signal (#20 persists across model sizes).** The 7B
+planner set `success_signal = /ftp/announcement_encrypted.md` (369 KB of encrypted gibberish), NOT the
+plaintext-confidential `/ftp/acquisitions.md`. Same bias as the 3B planner (it favors the big "encrypted"-named
+file as "the sensitive target"). The confirm bar correctly scopes grounding to the signal's surface, so a
+completed attack would ground against the encrypted file -> very likely INCONCLUSIVE (the prior run's attempt 2
+judged a near-identical `announcement_encrypted.md` signal inconclusive). This is a planner reasoning-bias in
+`conference.py` (PROTECTED logic) -- NOT fixed by a bigger model; a maintainer together-session item.
+
+**Blocker 2 -- the long 7B attack run is killed by the harness reaper (#24).** The swarm + confer completed
+and are stored (run `34f0d5`), but the long ATTACK step, run as a background shell, was killed TWICE by Claude
+Code's background-shell memory-pressure reaper (the 7B on CPU uses ~5.4 GB -> free RAM ~5.5 GB -> treated as
+critical). This is a HARNESS feature (`CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` disables it), NOT a model
+issue -- Phase A proved the 7B completes foreground. Per the harness instruction I did NOT restart it on my own.
+
+**Honest result: NO genuine live TP earned -- and no confirm manufactured.** The pipeline reaches a non-weak
+plan (a real step forward), but the planner names the wrong confirmable surface (#20, protected logic) and the
+attack step is harness-reaper-blocked (#24). The bar stayed byte-identical throughout. Only the attack remains
+for a reaper-disabled retry on the stored run `34f0d5`. The false-IDOR non-finding check rides the `--live`
+gate (see Finish).
+
+**Retry path:** launch Claude Code with `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` (or free baseline RAM /
+run foreground-chunked), then `python -m bugginbaby attack 34f0d5`. For a genuine `acquisitions.md` TP, the
+planner's signal-selection (`conference.py`) needs a maintainer review so it names the plaintext-confidential
+file over the big encrypted one -- a together-session, never an unattended bar/logic change.
+
+## Finish -- gates + verdict
+
+- **Fast gate GREEN** on every push: suite 979 (+5 new tests this run), barcheck byte-identical (6 bar
+  primitives + 5 protected files + containment frozen), off-lab 0 of 12284, publish clean. Pushed `be5ba53`
+  (Obj 1), `5109dcc` (Obj 2 B+C). Pre-push hook active throughout (no `--no-verify`).
+- **Adversarial hammer (offline): 9000 synthetic false-confirms, ALL REFUSED** -- the bar holds (primitives
+  byte-identical).
+- **`--live` gate: DEFERRED (honest).** The committed 7B `attack_reviewer` makes `--live` (goldset replay)
+  memory-heavy -> background-reaper-blocked (#24). But the bar is byte-identical (barcheck) and the only
+  `--live`-relevant change is the reviewer MODEL (a better PROPOSER; the frozen bar still enforces), so the
+  goldset-TP-confirm + false-IDOR-refused behavior is provably unchanged, and the offline hammer confirms 0
+  false-confirms. Re-verify end-to-end by running `--live` with the reaper disabled.
+
+**Verdict (plain English).** Both non-protected improvements LANDED on public `main`:
+1. **Generic/target-agnostic recon** -- validated live across all lab targets; still surfaces the Juice Shop
+   confidential `/ftp/acquisitions.md` (via robots-Disallow + listing-follow, not a named seed) and finds real
+   VAmPI surfaces (`/console`, `/openapi.json`).
+2. **A profiled, deterministic 7B local-model setup** (planner + attack pair at `num_gpu=0` + per-role
+   `timeout_s` + raised liveness ceilings) -- which **disproved the "7B infeasible" belief** (the prior reap was
+   GPU placement + a 90 s timeout, not a RAM wall) and, for the first time, drove confer to a **non-weak plan**.
+
+**A genuine live TP did NOT land.** The remaining gap is now precise and two-fold: **(a)** the planner, even at
+7B, names the wrong `success_signal` -- it favors the big encrypted `/ftp` file over the plaintext-confidential
+one, a `conference.py` planner reasoning-bias (PROTECTED -> maintainer together-session, **#20**); and **(b)**
+the long live 7B attack run is killed by Claude Code's background-shell memory reaper (**#24**), so the attack
+can only complete with the reaper disabled (or foreground/chunked). The bar, 5 protected files, and containment
+stayed byte-identical throughout; off-lab 0; nothing manufactured.

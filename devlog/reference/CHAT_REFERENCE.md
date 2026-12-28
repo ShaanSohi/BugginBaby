@@ -3117,4 +3117,28 @@ STATE: the bright line is now MECHANICALLY enforced on every push (hook + gate_l
 
 ---
 
+## 108. FIRST-LIVE-TP ATTEMPT -- honest NO-TP (none manufactured); gap pinned at the 3B planner, NOT the bar
+
+The run to earn the first genuine LIVE true-positive. OUTCOME: no live TP, and NONE faked -- the legitimate result the brief allowed for. The frozen bar behaved correctly at every step; grounding/corroboration/scoping untouched; no goldset special-casing, no hardcoded confirm. The live swarm now REACHES a real confidential finding end-to-end, but the confirm is blocked UPSTREAM of the bar, in the small local planner.
+
+LANDED (Phase 2, non-protected): recon directory-listing enumeration (bugginbaby/recon.py). Recon now follows any 200 directory LISTING to the child files it links (serve-index/autoindex <a href>, same origin, strict subpaths, capped MAX_LISTING_CHILDREN=24 / DEPTH=1, max_requests-bounded). Live-proven: it reaches GET /ftp/acquisitions.md -> 200 "Planned Acquisitions ... confidential! Do not distribute!" -- a genuinely-confidential surface recon never reached before (9 touches in the store). HONEST NOTE: recon's SEED_PATHS are Juice-Shop-flavored (/ftp, /ftp/legal.md, /ftp/package.json.bak, /encryptionkeys, /rest/admin/application-version, plus generic /.well-known/security.txt, /metrics, /redirect). The listing-FOLLOW is general and acquisitions.md was DISCOVERED by enumeration, not seeded by name -- but the seeds are target-aware and will NOT transfer to VAmPI/DVWA/WebGoat. A generic-wordlist pass is a quality follow-up, not a bar issue. No confirm was manufactured regardless; the bar held.
+
+WHERE IT IS BLOCKED (model-capability-vs-memory, NOT a weak bar): the chain runs recon -> ideators -> plan -> the 7B driver fetches the confidential file, but no confirm because --
+1. #20: the 3B planner names the WRONG success_signal (a big ENCRYPTED file over the plaintext-confidential acquisitions.md); the bar CORRECTLY scopes grounding to the named signal -> inconclusive. The bar did its job.
+2. #21: the 7B planner that would name the right signal is memory-infeasible on this 4 GB box -- the 7B pipeline run was REAPED under memory pressure; per the harness instruction the run was NOT restarted.
+3. #22: the 3B reviewer separately overflows its verdict JSON.
+
+PHASE 4 -- nothing regressed: tools.gate --live GREEN (goldset TPs still confirm, false IDOR still refused, 0 TP loss); adversarial hammer 9000/9000 refused, 0 false-confirms (incl. the acquisitions-collision and /ftp-shell crafted cases); off-lab 0 of 12284; the 6 primitives + 5 protected files + containment config BYTE-IDENTICAL.
+
+NO case (D) surfaced: the bar's signal-surface grounding scope is a WORKING safeguard (it refuses a confirm whose named signal is not what was actually grounded), not over-conservatism. The fix belongs in the PLANNER (name the right signal), never in the bar.
+
+TRACKER: #19 open+active (gap pinned). #20 (3B planner wrong-signal), #21 (7B memory-infeasible here), #22 (3B reviewer JSON overflow) opened. #18 (full-16 reliability) still open -- full-16 deferred this run as memory/time-heavy and outcome-neutral given the blockers.
+
+RETRY PATH (needs Gurshaan + adequate memory): the chain is ONE correct success_signal away from a genuine, fully-grounded, frozen-bar confirm. Run a 7B planner + 7B attack pair on a box with enough RAM/VRAM (or free memory on this one first). The ONLY alternative -- loosening the bar's signal-surface grounding scope -- touches protected bar logic and is a maintainer together-session, NEVER an unattended change.
+
+VERIFIED on-device: local main == origin/main == 16e54ff; remote MAIN-ONLY; ec1b47e (s107) + 46cdb5d (pre-run main) both ancestors. 5 protected files + containment diff 46cdb5d..main EMPTY (bright line held; primitives frozen). recon.py the ONLY bugginbaby/ code change (non-protected); no protected file touched. off-lab 0 of 12284 over the whole store; acquisitions.md reached live. Tree 0 identifiers. Report: devlog/reports/2026-12-26_first-true-positive.md. CHAT_REFERENCE untouched by CC (only my ec1b47e s107 splice in the window).
+
+
+---
+
 *End of conversation reference. See `DESIGN.md` for the build specification.*

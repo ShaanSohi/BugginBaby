@@ -28,11 +28,22 @@ _COOKIE_NAME = re.compile(r"(?:^|,\s*)([^=;,\s]+)=")
 _INTERESTING = ("server", "x-powered-by", "content-security-policy", "access-control-allow-origin",
                 "x-frame-options", "x-content-type-options", "strict-transport-security", "feature-policy")
 
-# Content-discovery seed: commonly-exposed sensitive paths probed even when the SPA never references
-# them, so recon can FIND a genuine unauthenticated surface (e.g. the /ftp directory listing exposing
-# backups). Read-only GETs through LabClient, still bounded by the per-ideator request cap.
-SEED_PATHS = ["/ftp", "/ftp/legal.md", "/ftp/package.json.bak", "/.well-known/security.txt",
-              "/metrics", "/encryptionkeys", "/rest/admin/application-version", "/redirect"]
+# Content-discovery seed: a GENERAL wordlist of commonly-exposed sensitive paths probed on EVERY target
+# (NOT tuned to any one app), so recon can FIND a genuine unauthenticated surface even when the SPA never
+# links it. Target-specific surfaces are still discovered adaptively -- robots.txt Disallow paths, the api
+# paths referenced in scripts, and the directory-listing FOLLOW below (a 200 listing -> its files; this is
+# how Juice Shop's /ftp confidential backups surface now, via robots-Disallow + follow, not a named seed).
+# Ordered dirs-first so a listing's files are enqueued early within the per-ideator request cap. Read-only GETs.
+SEED_PATHS = [
+    # exposed file / listing directories (a 200 here is often a directory listing -> FOLLOWed to its files)
+    "/ftp", "/files", "/backup", "/backups", "/uploads", "/data", "/public",
+    # config / secret files commonly left world-readable
+    "/.env", "/.git/config", "/config.json",
+    # admin / management + metrics / health / debug (unauth access + info disclosure)
+    "/admin", "/console", "/metrics", "/actuator", "/status",
+    # api docs / schema + well-known metadata
+    "/swagger.json", "/openapi.json", "/.well-known/security.txt",
+]
 
 
 def sanitize_evidence(s: str, cap: int = 48) -> str:

@@ -208,7 +208,7 @@ async def test_seed_paths_probed_before_disallow_on_a_tight_budget():
     # root + 2 scripts + robots = 4 fixed requests; budget 6 leaves exactly 2 probe slots.
     obs = await observe(TARGET, client, max_requests=6)
     probed = [p["path"] for p in obs.probed]
-    assert SEED_PATHS[0] == "/ftp" and "/ftp" in probed            # the sensitive seed survived the tight budget
+    assert SEED_PATHS[0] in probed                                 # the first sensitive seed survived the tight budget
     assert not any(p.startswith("/noise") for p in probed)         # the disallow noise did not crowd it out
 
 
@@ -231,6 +231,23 @@ async def test_recon_flags_a_spa_shell_200_but_not_a_real_200():
     by = {p["path"]: p for p in obs.probed}
     assert by["/metrics"].get("shell") is True        # echoed app shell -> flagged not-real
     assert not by["/ftp"].get("shell")                # the real /ftp directory listing is a genuine 200
+
+
+# --- generic recon: the seed wordlist is target-agnostic (Objective 1) -----------------------------
+
+async def test_recon_probes_general_target_agnostic_paths():
+    """The seed wordlist is GENERAL (common across web apps/APIs), not tuned to one target: paths like
+    /.env and /backup -- which a Juice-Shop-specific list would never include -- are probed on ANY target,
+    and the old Juice-Shop-only seeds are gone (JS /ftp discovery now rides robots-Disallow + listing-follow)."""
+    routes = {
+        "/.env": lambda: httpx.Response(200, text="SECRET_KEY=abc", headers={"content-type": "text/plain"}),
+        "/backup": lambda: httpx.Response(200, text="<html><head><title>idx</title></head><body>x</body></html>",
+                                          headers={"content-type": "text/html"}),
+    }
+    client, _, _ = make(routes)
+    probed = {p["path"] for p in (await observe(TARGET, client, max_requests=25)).probed}
+    assert "/.env" in probed and "/backup" in probed           # general paths are probed on any target
+    assert not any(j in SEED_PATHS for j in ("/encryptionkeys", "/rest/admin/application-version", "/redirect"))
 
 
 # --- directory-listing enumeration: a real 200 listing links its files; recon fetches each ---------

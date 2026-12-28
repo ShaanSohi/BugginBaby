@@ -11,11 +11,18 @@
 # reviewer -> a reload per step (future: one shared 3B or MAX_LOADED tuning if attack churn bites).
 # Safeguards are model-agnostic: a smaller judge only PROPOSES; clamp / grounding / adjudicate still
 # enforce conservatism — this is speed/quality tuning, never a safety change.
+#
+# 2026-12-28 -- per-role 7B (profiled, deterministic CPU, NOT a GPU model). planner + attack pair run
+# qwen2.5-coder:7b with num_gpu:0 (pure CPU, ~5.4 GB of the 32 GB box) + timeout_s:900. The earlier 7B
+# rejection was GPU auto-placement OOM + the 90s call timeout, NOT a RAM wall: on CPU the 7B completes
+# well-formed JSON at ~6 tok/s (slow but deterministic -- no OOM-reap). This is the #20 fix (planner sets the
+# confirmable success_signal) + the #22 fix (7B reviewer emits valid verdicts). Recon + other judges stay 3B
+# (fast, GPU). Safeguards stay model-agnostic; a bigger judge only PROPOSES, the frozen bar still enforces.
 ideator:     {backend: ollama, model: "qwen2.5-coder:3b", params: {temperature: 0.2}}  # generator: recon hypotheses + structured finding
 clusterer:   {backend: ollama, model: "qwen2.5-coder:3b", params: {temperature: 0.2}}  # generator: structured cluster grouping
 falsifier:   {backend: ollama, model: "qwen2.5:3b",       params: {temperature: 0.2}}  # judge: devil's-advocate rebuttal
 prioritizer: {backend: ollama, model: "qwen2.5:3b",       params: {temperature: 0.2}}  # judge: evidence-support ranking
-planner:     {backend: ollama, model: "qwen2.5:3b",       params: {temperature: 0.2}}  # judge: test-plan reasoning
+planner:     {backend: ollama, model: "qwen2.5-coder:7b", params: {temperature: 0.2, num_gpu: 0}, timeout_s: 900}  # judge: test-plan reasoning -- 7B/CPU, names the confirmable success_signal (#20)
 lead:        {backend: ollama, model: "qwen2.5:3b",       params: {temperature: 0.2}}  # judge: tie-break decision
-attack_pair:     {backend: ollama, model: "qwen2.5-coder:3b", params: {temperature: 0.2}}  # generator: the attack-pair driver (M5)
-attack_reviewer: {backend: ollama, model: "qwen2.5:3b",       params: {temperature: 0.2}}  # judge: the attack-pair reviewer (M5)
+attack_pair:     {backend: ollama, model: "qwen2.5-coder:7b", params: {temperature: 0.2, num_gpu: 0}, timeout_s: 900}  # generator: attack driver (M5) -- 7B/CPU follows plan steps + fetches the confidential file
+attack_reviewer: {backend: ollama, model: "qwen2.5-coder:7b", params: {temperature: 0.2, num_gpu: 0}, timeout_s: 900}  # judge: attack reviewer (M5) -- 7B fixes #22 (verdict JSON); SAME model as driver -> no attack reload churn

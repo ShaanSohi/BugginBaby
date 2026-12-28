@@ -18,6 +18,8 @@ class ModelSpec(BaseModel):
     backend: Literal["ollama"]  # widen only when a new backend adapter exists
     model: str = Field(min_length=1)
     params: dict[str, Any] = {}
+    timeout_s: float | None = None  # per-role backend-call budget (s); None -> OLLAMA_CALL_TIMEOUT env (default 90).
+                                    # A 7B role on CPU (num_gpu:0) needs minutes; a 3B role keeps the short default.
 
 
 def model_for(role: str, path: Path = MODELS_YAML) -> ModelSpec:

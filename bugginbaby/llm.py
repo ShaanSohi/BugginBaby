@@ -41,8 +41,12 @@ class CallStats:
     queue_ms: float | None = None   # latency_ms - server_ms: time spent waiting for the model (pool signal)
 
 
-def _call_timeout() -> float:
-    # per backend-call budget (seconds). The ollama client uses it; complete() bounds ANY adapter by it.
+def _call_timeout(spec: ModelSpec | None = None) -> float:
+    # per backend-call budget (seconds). A role may declare its own timeout_s (a 7B-on-CPU role needs
+    # minutes); otherwise the OLLAMA_CALL_TIMEOUT env (default 90s). The ollama client uses it; complete()
+    # bounds ANY adapter by it. Liveness/runaway guard only -- not containment, not the bar.
+    if spec is not None and spec.timeout_s is not None:
+        return float(spec.timeout_s)
     return float(os.environ.get("OLLAMA_CALL_TIMEOUT", "90"))
 
 
@@ -76,7 +80,8 @@ def _run_bounded(fn: Callable, timeout: float):
 def ollama_adapter(spec: ModelSpec, messages: list[dict], json_schema: dict):
     load_dotenv()
     client = ollama.Client(host=os.environ.get("OLLAMA_HOST", "http://localhost:11434"),
-                           timeout=_call_timeout())
+                           timeout=_call_timeout(spec))
+    keep_alive = os.environ.get("OLLAMA_KEEP_ALIVE", "10m")  # keep the model warm across a slow run's calls
     # json-mode fix (STEP 0): constrain to valid-JSON SYNTAX only (format="json"), never the full-schema
     # grammar — that grammar makes a 3B judge run away and never terminate. The schema moves from the
     # sampler to the prompt (so the model knows the fields) + Pydantic validation in complete(). num_predict
@@ -94,7 +99,8 @@ def ollama_adapter(spec: ModelSpec, messages: list[dict], json_schema: dict):
     # Bounded retry on a 5xx (<=2, short backoff); a 4xx (model missing, bad request) raises immediately.
     for attempt in range(3):
         try:
-            return _unwrap(client.chat(model=spec.model, messages=om, format="json", options=opts))
+            return _unwrap(client.chat(model=spec.model, messages=om, format="json", options=opts,
+                                       keep_alive=keep_alive))
         except ollama.ResponseError as e:
             if getattr(e, "status_code", 0) >= 500 and attempt < 2:
                 time.sleep(0.4 * (attempt + 1))
@@ -105,7 +111,7 @@ def ollama_adapter(spec: ModelSpec, messages: list[dict], json_schema: dict):
                 raise
             # NET: if json-mode times out, one UNCONSTRAINED retry (format omitted). After the json-mode fix
             # this essentially never fires; it is the backstop so a pathological grammar can never wedge the run.
-            return _unwrap(client.chat(model=spec.model, messages=om, options=opts))
+            return _unwrap(client.chat(model=spec.model, messages=om, options=opts, keep_alive=keep_alive))
     raise AssertionError("unreachable")
 
 
@@ -123,7 +129,7 @@ def complete(role: str, system: str, user: str, schema: type[T], *,
     start, tokens_in, tokens_out, server = time.perf_counter(), 0, 0, 0.0
     # outer bound covers the ollama adapter's up-to-two internal calls (json-mode + one unconstrained
     # retry); it also bounds ANY adapter, so a hanging backend can never wedge the pipeline.
-    outer = 2.2 * _call_timeout()
+    outer = 2.2 * _call_timeout(spec)
     for attempt in (1, 2):
         try:
             content, p, c, server_ms = _run_bounded(lambda: adapter(spec, messages, json_schema), outer)

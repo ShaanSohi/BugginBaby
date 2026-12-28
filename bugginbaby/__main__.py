@@ -18,6 +18,9 @@ from bugginbaby import ideator
 from bugginbaby.governor import Mode, govern
 
 MAX_REQUESTS = 25  # approved recon budget per run
+ATTACK_BUDGET = 60  # liveness/coverage: the shared attack-pair request budget passed to attack_ranked_plans,
+                    # raising the lab_executor default (40) from the NON-protected caller so a thorough 7B
+                    # driver can sweep all surfaces. A runaway cap, never the bar: a genuine confirm stops early.
 
 
 def _budget(value: str) -> int:
@@ -100,8 +103,12 @@ def _swarm(args) -> int:
     return 0 if summary["status"] == "ok" else 1
 
 
+# Liveness ceilings (NOT containment, NOT the bar): a slow 7B-on-CPU planner call runs ~300-500s with no
+# stored-event progress, so stall_window must exceed it (else a healthy slow confer is falsely aborted); the
+# ceiling is a 24h runaway backstop so a genuinely-progressing slow run ("as long as it needs") completes. The
+# true-stall detector (no stored progress for the window AND backend unresponsive) is UNCHANGED.
 async def _confer_watchdog(run_id, store, *, run_conference=None, ping=None,
-                           stall_window: float = 420.0, poll: float = 20.0, ceiling: float = 7200.0):
+                           stall_window: float = 900.0, poll: float = 20.0, ceiling: float = 86400.0):
     """#13: run the Conference to COMPLETION while it makes forward progress; intervene ONLY on a genuine
     STALL. Progress = the run's stored event count grows. If no new event for `stall_window` seconds, ping the
     model backend: responsive -> slow, keep going; unresponsive (the wedge that cost hours mid-marathon) ->
@@ -219,7 +226,8 @@ def _attack(args) -> int:
             # Task 3: work the ranked plan — attack the attack-worthy clusters in order within one shared
             # request budget, stopping at the first confirmed (not just the single hardest top finding).
             from bugginbaby.lab_executor import attack_ranked_plans
-            return await attack_ranked_plans(args.run_id, ranked, plans, store=store, executor=executor)
+            return await attack_ranked_plans(args.run_id, ranked, plans, store=store, executor=executor,
+                                             total_budget=ATTACK_BUDGET)
 
     try:
         result = asyncio.run(run())

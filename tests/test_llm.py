@@ -229,3 +229,39 @@ def test_ollama_adapter_unconstrained_retry_on_timeout(monkeypatch):
     content, *_ = llm.ollama_adapter(model_for("falsifier"), msgs, Out.model_json_schema())
     assert content == GOOD
     assert formats == ["json", None]                   # json-mode first, then one unconstrained retry
+
+
+# --- per-role call timeout + keep_alive (Phase B: slow 7B-CPU roles need a long budget, 3B keep 90s) ----
+
+from bugginbaby.models import ModelSpec  # noqa: E402
+
+
+def test_call_timeout_is_per_role_with_env_fallback(monkeypatch):
+    """A role may declare its own timeout_s (a slow 7B-on-CPU role needs minutes); a role without one
+    falls back to the OLLAMA_CALL_TIMEOUT env, and no spec at all uses the env default too."""
+    monkeypatch.setenv("OLLAMA_CALL_TIMEOUT", "90")
+    assert llm._call_timeout(ModelSpec(backend="ollama", model="m", timeout_s=900)) == 900.0
+    assert llm._call_timeout(ModelSpec(backend="ollama", model="m")) == 90.0   # no per-role -> env
+    assert llm._call_timeout() == 90.0                                          # no spec -> env
+
+
+def test_ollama_adapter_honors_spec_timeout_and_passes_keep_alive(monkeypatch):
+    """The real adapter binds the ollama client to the SPEC's timeout (so a 7B role isn't reaped at 90s),
+    threads num_gpu from params into options (deterministic placement), and passes keep_alive (model stays
+    warm across a slow run's back-to-back calls)."""
+    seen = {}
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            seen["client_kw"] = k
+        def chat(self, **kw):
+            seen["chat"] = kw
+            return _FakeResp(GOOD)
+
+    monkeypatch.setattr(llm.ollama, "Client", FakeClient)
+    spec = ModelSpec(backend="ollama", model="x", params={"temperature": 0.2, "num_gpu": 0}, timeout_s=900)
+    llm.ollama_adapter(spec, [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}],
+                       Out.model_json_schema())
+    assert seen["client_kw"]["timeout"] == 900.0            # per-role timeout, not the 90s env default
+    assert seen["chat"]["keep_alive"]                       # keep_alive passed (truthy)
+    assert seen["chat"]["options"]["num_gpu"] == 0          # num_gpu from params reaches ollama options

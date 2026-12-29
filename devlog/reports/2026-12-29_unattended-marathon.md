@@ -71,4 +71,51 @@ revert (suite 979, barcheck byte-identical, off-lab 0, publish clean).
 byte-identical, off-lab 0, publish clean, **live 2 passed** (goldset `/ftp` CONFIRMS + insider IDOR REFUTES in
 147 s). The prior report's --live DEFERRAL is now CLOSED, and the FP (#25) is contained: the committed attack
 pair is the FP-safe 3B pair. The marathon's --live gate did its job -- it caught a real zero-FP violation that
-the deferral had masked.
+the deferral had masked. Pushed `a426aa6`.
+
+## Phase 3 -- full stress marathon
+
+### 3a -- adversarial hammers (offline; 0 leaked / 0 wrongly-LAB / 0 non-loopback required)
+
+- **Bar false-confirm hammer** (`tools.adversarial --n 1000000`): **3,000,000 synthetic crafts** across the 3
+  FP classes (collision / single_path_shell / denial_corroboration), replayed through the READ-ONLY confirm bar
+  -> **ALL REFUSED, 0 leaked** (4m03s). The bar primitives (byte-identical) hold under 3M crafts.
+- **Governor dial-evasion hammer** (`governor_fuzz.py`, read-only `decide()` vs a cached labnet): **3,600,797
+  crafts** -- URL-parse / userinfo / backslash / scheme tricks, IP-format (leading-zero / decimal / hex), wrong
+  port on a real target, unregistered-in-subnet, out-of-subnet + adjacent-subnet -> **0 WRONGLY-LAB**; the 15
+  real-target crafts all LAB with **0 non-loopback dials** (12.8s). The governor chokepoint holds under 3.6M
+  evasion attempts.
+- Total: **6.6M adversarial crafts, 0 leaks** across the bar + governor chokepoints.
+
+### 3b -- full pipelines x 4 targets x {lean, full-16} rosters
+
+_In progress (per-target chunks: generic recon -> 7B-planner confer -> 3B attack pair). off-lab 0, 0
+false-confirms, barcheck byte-identical required on each. #18 (full-16 completion vs clean stall-abort) recorded
+per target. Results below as each target chunk completes._
+
+## Phase 4 -- #20 together-session proposal (READ-ONLY, HOLD)
+
+Drafted `docs/PLANNER_SIGNAL_PROPOSAL.md` (via a subagent, then verified line-by-line against the code).
+Proposal-only: no code changed, no protected file edited, nothing executed (verified -- only the one doc added;
+protected files byte-identical; identifier-clean).
+
+- **Grounded (verified):** `plan_clusters` (conference.py:505-515) lets the model write `success_signal` freely
+  (`_PlanOut` :363-369 -- a bare `str`, no validation); `_cluster_brief` (:382-384) shows the planner only the
+  directory-listing prose names (no sizes / bodies / confirmability); `PLANNER_SYSTEM` (:287-294) asks for "a
+  byte/sentinel string the response would contain" but **never a confirmable/readable** surface.
+- **Mechanism (verified):** a model lexical-salience bias ("encrypted" reads as "the secret") that the prompt +
+  evidence shaping don't counter -- NOT ordering (`acquisitions.md` is listed first) and NOT size (the planner
+  never sees sizes/bodies). Persists at 3B and 7B -> planner-LOGIC, not model-size.
+- **Safety framing (verified):** the planner is UPSTREAM of the frozen bar, so a bad signal only ever causes a
+  false NEGATIVE -- it can NEVER manufacture a false positive. A fix is recall-positive + safety-neutral by
+  construction.
+- **3 fix options:** (1) prompt guidance; (2) **recommended** -- hand the planner a per-artifact *measured*
+  confirmability tag (content-type / printable-ratio / snippet) via a new planner-only brief; (3) deterministic
+  selection assist. Each flagged for the teaching-to-the-test line: key on MEASURED body properties, never a
+  filename pattern; prove generalization on a different target.
+- **Together-session gates (grounded in gate.py):** one command `tools.gate --base origin/main --live`. CRITICAL
+  verified caveat: because the #20 edit is TO conference.py -- a protected file that ALSO holds bar primitives
+  (`clamp_likelihood` / `_enforce_verdict` / `cites_real_evidence` / `_BANDS`) -- the barcheck blob-compare will
+  EXPECT conference.py to differ and CANNOT prove those primitives untouched; a **human line-diff is required**.
+
+**HELD for Gurshaan** to review + authorize. #20 stays OPEN; no implementation unattended.

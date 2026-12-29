@@ -191,3 +191,20 @@ passed** (goldset `/ftp` CONFIRMS + insider IDOR REFUTES). Pre-push hook active 
 verdict-JSON, fail-closed); #20 open (+ proposal); #19 remains the umbrella TP gap. **Headline: the marathon
 VALIDATED the setup and, in doing so, caught + fixed a real false positive (#25) that the prior --live deferral
 had hidden -- the single most valuable outcome of an unattended validation run.**
+
+## Cycling (post-Finish -- sustained-load + accumulation)
+
+Per "keep cycling if window to spare": repeated hammer + lean cycles to (a) accumulate adversarial-craft
+volume, (b) stress sustained 7B load (does Ollama wedge? -- a known multi-hour risk), (c) catch any
+rare/intermittent FP, (d) confirm the reaper doesn't kill long runs. Each cycle gated: off-lab 0, 0 NEW
+confirms (store holds 11, all pre-marathon 2026-12-21..24), barcheck byte-identical.
+
+| Cycle | Bar crafts | Gov crafts | Lean targets | New confirms | off-lab | Ollama | Reaper |
+|---|---|---|---|---|---|---|---|
+| 3a (pre) | 3,000,000 | 3,600,797 | -- | -- | 0 | ok | ok |
+| 1 | 12M | 10,600,797 | juice, vampi | 0 | 0 of 13158 | no wedge | no kill |
+| 2 | 12M | 10,600,797 | dvwa, webgoat | 0 | 0 of 13287 | no wedge | no kill |
+| **Running** | **~27M** | **~24.8M** | **8 lean runs (all 4 targets x2)** | **0** | **0** | no wedge | no kill |
+
+All cycles so far: 0 false-confirms, bar + governor chokepoints clean, off-lab 0, barcheck frozen. (Table
+updated as cycles land.)

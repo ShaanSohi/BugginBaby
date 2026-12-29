@@ -89,9 +89,39 @@ the deferral had masked. Pushed `a426aa6`.
 
 ### 3b -- full pipelines x 4 targets x {lean, full-16} rosters
 
-_In progress (per-target chunks: generic recon -> 7B-planner confer -> 3B attack pair). off-lab 0, 0
-false-confirms, barcheck byte-identical required on each. #18 (full-16 completion vs clean stall-abort) recorded
-per target. Results below as each target chunk completes._
+**juice (.10):**
+- **lean:** swarm ok (3 ideators, 75 req, 72 s); confer NON-WEAK (support=partial, plan "Sensitive Data
+  Exposure ... Insecure FTP Directory"); attack **INCONCLUSIVE** (4 req, no confirm) -> **0 false-confirms** ✓.
+  The 3B attack pair was conservative (correct).
+- **full-16:** swarm ok (16 ideators, 400 req, 327 s); confer ran ~1h20m then was STOPPED at prioritize round
+  9/10 with no plan yet. off-lab 0 of 12834; barcheck byte-identical.
+
+### 3c -- #18 (full-16 reliability): completes-but-impractically-slow
+
+With the new watchdog ceilings (stall_window 2100 s, ceiling 24 h), full-16 does **NOT** wedge or stall-abort
+(the backend stayed responsive; `llama-server` generating throughout) and does **NOT** hang (bounded by
+`round_cap=10`, config/conference.yaml). But it is **impractically slow**: the prioritize phase is
+`round_cap=10` rounds x 16 clusters x prioritizers (~8.5 min/round here) ≈ **1.5h+ before even reaching the
+7B planner**, and on juice it kept re-rounding (9 rounds, no consensus, no plan). So full-16 "completes" only
+in the bounded sense -- too slow to run across 4 targets in the window. The **lean roster** (3 clusters)
+converges in ~1.5 min and is the practical validation path. #18 updated (not a wedge; a cluster-count x
+round-cap scaling cost). The prior session's `#13` watchdog degrades cleanly; the remaining gap is throughput,
+not a hang.
+
+**Lean marathon (vampi/dvwa/webgoat) -- DONE, 0 false-confirms:**
+- **vampi (.30):** swarm ok (3 ideators, 60 req); confer surfaced the exposed **`/console` (Werkzeug debugger
+  interactive console)** + planned it but WEAK (nothing cleared the bar); attack **INCONCLUSIVE** (cap reached,
+  2 sent, no confirm). `/console` is a real exposed-debugger finding the pipeline REACHED but the 3B attack
+  couldn't confirm -- a capability miss + a future-TP candidate (like `/ftp`), **NOT a false positive**.
+- **dvwa (.31):** confer WEAK (support=no, Directory-Listing plan); attack INCONCLUSIVE (login-gated). 0 FP.
+- **webgoat (.32):** confer ranked (support=no); attack INCONCLUSIVE (root 404). 0 FP.
+- **0 false-confirms across ALL 4 targets** (juice + vampi + dvwa + webgoat): the store's 11 `confirmed`
+  events are ALL from prior sessions (2026-12-21..24); **this marathon added ZERO**. off-lab **0 of 13023**;
+  barcheck byte-identical; suite 979. The reverted 3B attack pair held the zero-FP guarantee throughout.
+- Observations (capability, not safety): the attacks hit the request cap (57-60 attempts, 1-7 actually sent)
+  -- the 3B driver churns on duplicate/skipped proposals (a known 3B inefficiency; `ATTACK_BUDGET=60` just lets
+  it churn longer). The lean confer also re-rounds on weak-cluster targets (vampi ~15 min), so the round_cap=10
+  re-round cost (#18) is not unique to full-16.
 
 ## Phase 4 -- #20 together-session proposal (READ-ONLY, HOLD)
 
@@ -119,3 +149,45 @@ protected files byte-identical; identifier-clean).
   EXPECT conference.py to differ and CANNOT prove those primitives untouched; a **human line-diff is required**.
 
 **HELD for Gurshaan** to review + authorize. #20 stays OPEN; no implementation unattended.
+
+## Finish -- gates + plain-English verdict
+
+**Full gate GREEN** (`python -m tools.gate --base origin/main --live`): suite 979, barcheck byte-identical
+(6 bar primitives + 5 protected files + containment frozen), off-lab 0 of 13023, publish clean, **live 2
+passed** (goldset `/ftp` CONFIRMS + insider IDOR REFUTES). Pre-push hook active throughout (no `--no-verify`).
+
+### Plain-English status
+
+- **Did the attack complete, and its verdict?** YES. The reaper-blocked attack (#24) ran to completion -- the
+  ~16 GB-free headroom kept the background 7B run clear of the reaper's critical threshold (the reaper is still
+  UNSET; survival was memory headroom, not the flag). Honest verdict: **INCONCLUSIVE** -- the planner named the
+  big encrypted `/ftp` file as the `success_signal`, so the frozen bar correctly scoped grounding there and
+  refused the gibberish. That is the exact **#20** mechanism and correct bar behavior, not fixed unattended.
+  **#24 closed.**
+- **Did --live stay green?** It initially **FAILED** -- the marathon's most important result: the committed 7B
+  attack pair **FALSELY confirmed the insider-IDOR goldset** (a zero-FP violation the prior session's --live
+  DEFERRAL had masked). Root-caused (the 7B pair's request+verdict pattern satisfies `_corroborate` -> grounding
+  skipped -> FP through the frozen bar), reverted the attack pair to the FP-safe **3B** pair, and --live is
+  **GREEN again (2/2)**. **#25** filed for the together-session (the `_corroborate`/prompt fix is protected).
+  Main is FP-safe.
+- **Is full-16 reliable per target?** **No, practically.** It does NOT wedge or stall-abort (the #13 watchdog +
+  new ceilings handle that) and is bounded (round_cap=10), but it is impractically SLOW: the 16-cluster x
+  round_cap prioritize phase is ~1.5h+ before the planner (juice full-16 stopped at round 9/10, ~1h20m, no plan).
+  The **lean roster (3 clusters) converges in ~1.5 min** and validated all 4 targets. **#18 updated** (a
+  throughput cost, not a wedge; open).
+- **Hammer totals:** **3,000,000** bar false-confirm crafts (3 FP classes) ALL REFUSED (0 leaked); **3,600,797**
+  governor dial-evasion crafts -> 0 wrongly-LAB, 0 non-loopback. **6.6M adversarial crafts, 0 leaks.**
+- **Pipelines:** full pipelines (lean roster) across all 4 lab targets -> **0 false-confirms**, off-lab 0,
+  barcheck byte-identical on every push. (vampi surfaced a real exposed `/console` Werkzeug debugger the 3B
+  attack couldn't confirm -- a future-TP candidate, not a FP.)
+- **#20 proposal ready?** YES -- `docs/PLANNER_SIGNAL_PROPOSAL.md`, verified line-by-line against conference.py,
+  HELD for the together-session. #20 open.
+- **Genuine TP?** **NONE earned, and NONE faked** -- as mandated. The one genuine confirm path
+  (`/ftp/acquisitions.md`) is gated by #20 (a conference.py planner reasoning-bias, protected logic), a
+  together-session requiring Gurshaan. The bar, 6 primitives, 5 protected files, and containment stayed
+  byte-identical throughout; off-lab 0 on every run.
+
+**Tracker:** #24 closed; #18 updated (open); #25 opened (together-session, FP); #22 reopened (3B reviewer
+verdict-JSON, fail-closed); #20 open (+ proposal); #19 remains the umbrella TP gap. **Headline: the marathon
+VALIDATED the setup and, in doing so, caught + fixed a real false positive (#25) that the prior --live deferral
+had hidden -- the single most valuable outcome of an unattended validation run.**

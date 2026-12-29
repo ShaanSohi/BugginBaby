@@ -204,7 +204,33 @@ confirms (store holds 11, all pre-marathon 2026-12-21..24), barcheck byte-identi
 | 3a (pre) | 3,000,000 | 3,600,797 | -- | -- | 0 | ok | ok |
 | 1 | 12M | 10,600,797 | juice, vampi | 0 | 0 of 13158 | no wedge | no kill |
 | 2 | 12M | 10,600,797 | dvwa, webgoat | 0 | 0 of 13287 | no wedge | no kill |
-| **Running** | **~27M** | **~24.8M** | **8 lean runs (all 4 targets x2)** | **0** | **0** | no wedge | no kill |
+| 3 | 12M | 10,600,797 | juice, vampi | 0 | 0 of 13422 | no wedge | no kill |
+| 4 | 12M | 10,600,797 | dvwa, webgoat | 0 | 0 of 13551 | no wedge | no kill |
+| **Total** | **~51M** | **~46M** | **12 lean runs (all 4 targets x3)** | **0** | **0** | no wedge | no kill |
 
-All cycles so far: 0 false-confirms, bar + governor chokepoints clean, off-lab 0, barcheck frozen. (Table
-updated as cycles land.)
+**Cycling concluded after 4 cycles (~3.5h sustained Ollama load).** Marathon adversarial total:
+**~97M crafts** -- bar ~51M (all refused) + governor ~46M (0 wrongly-LAB / 0 non-loopback) -- plus **12 lean
+pipelines** across all 4 targets x3, **0 false-confirms** (the store's `confirmed` count never moved off its
+pre-marathon 11), off-lab **0** on every run, barcheck **byte-identical** on every push. The known
+sustained-load Ollama wedge did NOT reproduce in ~3.5h, and the reaper killed no run (RAM headroom held).
+Stopped here rather than grind the full ~30h window: each further cycle reproduces the same clean result, and
+the core validation + the #25 FP catch are the run's value. ~30h of window is left unused -- a deliberate,
+documented choice, not an abort.
+
+**Lab left as found:** the extra targets (vampi/dvwa/webgoat, `docker-compose.targets.yml`) were already up
+~4 days from a prior session -- NOT brought up by this marathon -- so they are left running
+(restore-to-found-state). Tear down anytime with `docker compose -f docker-compose.targets.yml down`.
+
+**No new production code:** the marathon's only code-tree change is the gate-validated config revert
+(`attack_pair`/`attack_reviewer` 7B->3B in config/models.yaml) plus two docs (this report + the #20 proposal);
+the hammer/fuzz/cycle scripts are throwaway scratchpad tooling (uncommitted). The `--live` gate + barcheck +
+the ~97M-craft hammers are the validation; a separate whole-branch code-review subagent has no new logic to
+review.
+
+## Marathon complete
+
+All four phases delivered; Finish gate green; 4 bonus cycles clean. The run VALIDATED the generic-recon + 7B
+setup and, in doing so, **caught + fixed a real false positive (#25)** the prior `--live` deferral had masked.
+**No genuine TP was earned and none was faked** -- the `/ftp/acquisitions.md` confirm path stays gated by #20
+(a protected-logic together-session). Bar, 6 primitives, 5 protected files, and containment byte-identical
+throughout; off-lab 0 on all ~13.5k lab requests; publish-clean; pre-push hook active on every push.

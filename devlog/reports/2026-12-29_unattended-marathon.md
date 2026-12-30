@@ -210,7 +210,9 @@ confirms (store holds 11, all pre-marathon 2026-12-21..24), barcheck byte-identi
 | 6 | 36M | 30,600,797 | dvwa, webgoat | 0 | 0 of 13815 | no wedge | no kill |
 | 7 | 48M | 40,600,797 | juice, vampi | 0 | 0 of 13950 | no wedge | no kill |
 | 8 | 12M | 20,600,797 | all 4 | 0 | 0 of 14214 | no wedge | no kill |
-| **Total** | **~171M** | **~158M** | **22 lean runs** | **0** | **0** | no wedge | no kill |
+| 9 | 12M | 20,600,797 | all 4 | 0 | 0 of 14478 | no wedge | no kill |
+| 10 | 12M | 20,600,797 | all 4 | 0 | 0 of 14742 | no wedge | no kill |
+| **Total** | **~195M** | **~198M** | **30 lean runs** | **0** | **0** | no wedge | no kill |
 
 **Cycling ongoing (rotating targets; hammer escalated to 48M then held moderate).** Running totals are in the
 table above -- hundreds of millions of adversarial crafts (bar all-refused; governor 0 wrongly-LAB / 0

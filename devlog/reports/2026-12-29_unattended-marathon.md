@@ -212,7 +212,8 @@ confirms (store holds 11, all pre-marathon 2026-12-21..24), barcheck byte-identi
 | 8 | 12M | 20,600,797 | all 4 | 0 | 0 of 14214 | no wedge | no kill |
 | 9 | 12M | 20,600,797 | all 4 | 0 | 0 of 14478 | no wedge | no kill |
 | 10 | 12M | 20,600,797 | all 4 | 0 | 0 of 14742 | no wedge | no kill |
-| **Total** | **~195M** | **~198M** | **30 lean runs** | **0** | **0** | no wedge | no kill |
+| 11 | 12M | 20,600,797 | all 4 | 0 | 0 of 15006 | no wedge | no kill |
+| **Total** | **~207M** | **~218M** | **34 lean runs** | **0** | **0** | no wedge | no kill |
 
 **Cycling ongoing (rotating targets; hammer escalated to 48M then held moderate).** Running totals are in the
 table above -- hundreds of millions of adversarial crafts (bar all-refused; governor 0 wrongly-LAB / 0
@@ -222,7 +223,9 @@ push. The known sustained-load Ollama wedge has NOT reproduced in many hours of 
 killed no run (free RAM steady ~16-17 GB). Per the explicit "keep cycling, larger hammer counts" instruction,
 cycles continue across the spare window as a long-duration wedge test + craft-volume accumulation; each cycle
 is gated (off-lab 0, 0 new confirms, barcheck frozen). The mandatory marathon below is already complete +
-committed, so a session death loses no required work.
+committed, so a session death loses no required work. From pass 12 on, cycling runs via a self-gating loop
+(`run_wedge_loop.sh`): each pass self-checks off-lab / confirmed-count / Ollama-ping and ABORTS + flags on any
+violation or wedge; passes are folded into the table on check-in.
 
 **Lab left as found:** the extra targets (vampi/dvwa/webgoat, `docker-compose.targets.yml`) were already up
 ~4 days from a prior session -- NOT brought up by this marathon -- so they are left running

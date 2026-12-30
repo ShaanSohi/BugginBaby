@@ -185,7 +185,10 @@ passed** (goldset `/ftp` CONFIRMS + insider IDOR REFUTES). Pre-push hook active 
 - **Genuine TP?** **NONE earned, and NONE faked** -- as mandated. The one genuine confirm path
   (`/ftp/acquisitions.md`) is gated by #20 (a conference.py planner reasoning-bias, protected logic), a
   together-session requiring Gurshaan. The bar, 6 primitives, 5 protected files, and containment stayed
-  byte-identical throughout; off-lab 0 on every run.
+  byte-identical throughout; off-lab 0 on every run. **(Post-Finish update: bonus cycling later surfaced ONE
+  organic, grounded, low-confidence confirm on vampi `/console` -- a DIFFERENT finding, not the /ftp path --
+  which HALTED cycling and awaits maintainer adjudication as genuine-TP-vs-over-claim; see the HALT section +
+  #26.)**
 
 **Tracker:** #24 closed; #18 updated (open); #25 opened (together-session, FP); #22 reopened (3B reviewer
 verdict-JSON, fail-closed); #20 open (+ proposal); #19 remains the umbrella TP gap. **Headline: the marathon

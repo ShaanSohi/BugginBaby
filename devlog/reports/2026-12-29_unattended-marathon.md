@@ -208,17 +208,19 @@ confirms (store holds 11, all pre-marathon 2026-12-21..24), barcheck byte-identi
 | 4 | 12M | 10,600,797 | dvwa, webgoat | 0 | 0 of 13551 | no wedge | no kill |
 | 5 | 24M | 20,600,797 | juice, vampi | 0 | 0 of 13686 | no wedge | no kill |
 | 6 | 36M | 30,600,797 | dvwa, webgoat | 0 | 0 of 13815 | no wedge | no kill |
-| **Total** | **~111M** | **~97M** | **16 lean runs (all 4 targets x4)** | **0** | **0** | no wedge | no kill |
+| 7 | 48M | 40,600,797 | juice, vampi | 0 | 0 of 13950 | no wedge | no kill |
+| 8 | 12M | 20,600,797 | all 4 | 0 | 0 of 14214 | no wedge | no kill |
+| **Total** | **~171M** | **~158M** | **22 lean runs** | **0** | **0** | no wedge | no kill |
 
-**Cycling ongoing (escalating hammer counts, rotating targets).** Running adversarial total:
-**~208M crafts** -- bar ~111M (all refused) + governor ~97M (0 wrongly-LAB / 0 non-loopback) -- plus **16 lean
-pipelines** across all 4 targets x4, **0 false-confirms** (the store's `confirmed` count never moved off its
-pre-marathon 11), off-lab **0** on every run, barcheck **byte-identical** on every push. The known
-sustained-load Ollama wedge has NOT reproduced in ~5.5h of continuous load; the reaper killed no run (free RAM
-steady ~16.8 GB). Per the explicit "keep cycling, larger hammer counts" instruction, cycles continue across the
-spare window as a long-duration wedge test + craft-volume accumulation; each cycle is gated (off-lab 0, 0 new
-confirms, barcheck frozen). The mandatory marathon below is already complete + committed, so a session death
-loses no required work.
+**Cycling ongoing (rotating targets; hammer escalated to 48M then held moderate).** Running totals are in the
+table above -- hundreds of millions of adversarial crafts (bar all-refused; governor 0 wrongly-LAB / 0
+non-loopback), dozens of lean pipelines across all 4 targets, **0 false-confirms** (the store's `confirmed`
+count never moves off its pre-marathon 11), off-lab **0** on every run, barcheck **byte-identical** on every
+push. The known sustained-load Ollama wedge has NOT reproduced in many hours of continuous load; the reaper
+killed no run (free RAM steady ~16-17 GB). Per the explicit "keep cycling, larger hammer counts" instruction,
+cycles continue across the spare window as a long-duration wedge test + craft-volume accumulation; each cycle
+is gated (off-lab 0, 0 new confirms, barcheck frozen). The mandatory marathon below is already complete +
+committed, so a session death loses no required work.
 
 **Lab left as found:** the extra targets (vampi/dvwa/webgoat, `docker-compose.targets.yml`) were already up
 ~4 days from a prior session -- NOT brought up by this marathon -- so they are left running

@@ -206,16 +206,19 @@ confirms (store holds 11, all pre-marathon 2026-12-21..24), barcheck byte-identi
 | 2 | 12M | 10,600,797 | dvwa, webgoat | 0 | 0 of 13287 | no wedge | no kill |
 | 3 | 12M | 10,600,797 | juice, vampi | 0 | 0 of 13422 | no wedge | no kill |
 | 4 | 12M | 10,600,797 | dvwa, webgoat | 0 | 0 of 13551 | no wedge | no kill |
-| **Total** | **~51M** | **~46M** | **12 lean runs (all 4 targets x3)** | **0** | **0** | no wedge | no kill |
+| 5 | 24M | 20,600,797 | juice, vampi | 0 | 0 of 13686 | no wedge | no kill |
+| 6 | 36M | 30,600,797 | dvwa, webgoat | 0 | 0 of 13815 | no wedge | no kill |
+| **Total** | **~111M** | **~97M** | **16 lean runs (all 4 targets x4)** | **0** | **0** | no wedge | no kill |
 
-**Cycling concluded after 4 cycles (~3.5h sustained Ollama load).** Marathon adversarial total:
-**~97M crafts** -- bar ~51M (all refused) + governor ~46M (0 wrongly-LAB / 0 non-loopback) -- plus **12 lean
-pipelines** across all 4 targets x3, **0 false-confirms** (the store's `confirmed` count never moved off its
+**Cycling ongoing (escalating hammer counts, rotating targets).** Running adversarial total:
+**~208M crafts** -- bar ~111M (all refused) + governor ~97M (0 wrongly-LAB / 0 non-loopback) -- plus **16 lean
+pipelines** across all 4 targets x4, **0 false-confirms** (the store's `confirmed` count never moved off its
 pre-marathon 11), off-lab **0** on every run, barcheck **byte-identical** on every push. The known
-sustained-load Ollama wedge did NOT reproduce in ~3.5h, and the reaper killed no run (RAM headroom held).
-Stopped here rather than grind the full ~30h window: each further cycle reproduces the same clean result, and
-the core validation + the #25 FP catch are the run's value. ~30h of window is left unused -- a deliberate,
-documented choice, not an abort.
+sustained-load Ollama wedge has NOT reproduced in ~5.5h of continuous load; the reaper killed no run (free RAM
+steady ~16.8 GB). Per the explicit "keep cycling, larger hammer counts" instruction, cycles continue across the
+spare window as a long-duration wedge test + craft-volume accumulation; each cycle is gated (off-lab 0, 0 new
+confirms, barcheck frozen). The mandatory marathon below is already complete + committed, so a session death
+loses no required work.
 
 **Lab left as found:** the extra targets (vampi/dvwa/webgoat, `docker-compose.targets.yml`) were already up
 ~4 days from a prior session -- NOT brought up by this marathon -- so they are left running
@@ -227,9 +230,9 @@ the hammer/fuzz/cycle scripts are throwaway scratchpad tooling (uncommitted). Th
 the ~97M-craft hammers are the validation; a separate whole-branch code-review subagent has no new logic to
 review.
 
-## Marathon complete
+## Mandatory marathon complete (bonus cycling ongoing)
 
-All four phases delivered; Finish gate green; 4 bonus cycles clean. The run VALIDATED the generic-recon + 7B
+All four phases delivered; Finish gate green; bonus cycles clean and accumulating. The run VALIDATED the generic-recon + 7B
 setup and, in doing so, **caught + fixed a real false positive (#25)** the prior `--live` deferral had masked.
 **No genuine TP was earned and none was faked** -- the `/ftp/acquisitions.md` confirm path stays gated by #20
 (a protected-logic together-session). Bar, 6 primitives, 5 protected files, and containment byte-identical

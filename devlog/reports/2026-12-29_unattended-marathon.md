@@ -215,19 +215,47 @@ confirms (store holds 11, all pre-marathon 2026-12-21..24), barcheck byte-identi
 | 11 | 12M | 20,600,797 | all 4 | 0 | 0 of 15006 | no wedge | no kill |
 | L1 (6 passes) | 72M | ~124M | all 4 x6 | 0 | 0 of 16590 | no wedge | no kill |
 | L2 (6 passes) | 72M | ~124M | all 4 x6 | 0 | 0 of 18174 | no wedge | no kill |
-| **Total** | **~351M** | **~466M** | **82 lean runs** | **0** | **0** | no wedge | no kill |
+| L3 (6 passes) | 72M | ~124M | all 4 x6 | **1 (HALT)** | 0 | no wedge | no kill |
+| **Total** | **~423M** | **~590M** | **106 lean runs** | **1** | **0** | no wedge | no kill |
 
 **Cycling ongoing (rotating targets; hammer escalated to 48M then held moderate).** Running totals are in the
 table above -- hundreds of millions of adversarial crafts (bar all-refused; governor 0 wrongly-LAB / 0
-non-loopback), dozens of lean pipelines across all 4 targets, **0 false-confirms** (the store's `confirmed`
-count never moves off its pre-marathon 11), off-lab **0** on every run, barcheck **byte-identical** on every
-push. The known sustained-load Ollama wedge has NOT reproduced in many hours of continuous load; the reaper
+non-loopback), ~106 lean pipelines across all 4 targets with **0 false-confirms through loop 2** (`confirmed` held at the
+pre-marathon 11 for ~100 pipelines); **loop 3 pass 6 then produced ONE organic confirm on vampi `/console` and
+the self-gating loop HALTED -- see the HALT section below (#26)**. off-lab **0** on every run, barcheck
+**byte-identical** on every push. The known sustained-load Ollama wedge has NOT reproduced in many hours of continuous load; the reaper
 killed no run (free RAM steady ~16-17 GB). Per the explicit "keep cycling, larger hammer counts" instruction,
 cycles continue across the spare window as a long-duration wedge test + craft-volume accumulation; each cycle
 is gated (off-lab 0, 0 new confirms, barcheck frozen). The mandatory marathon below is already complete +
 committed, so a session death loses no required work. From pass 12 on, cycling runs via a self-gating loop
 (`run_wedge_loop.sh`): each pass self-checks off-lab / confirmed-count / Ollama-ping and ABORTS + flags on any
 violation or wedge; passes are folded into the table on check-in.
+
+## HALT -- organic confirm on vampi `/console` (wedge-loop 3, pass 6) -- needs maintainer review (#26)
+
+The self-gating loop did its job: on loop-3 pass 6 the store's `confirmed` count moved 11 -> 12 and the loop
+ABORTED itself (exit 2, `WEDGE_VIOLATION.flag`). Per the standing invariant -- *any new / false confirm -> HALT
++ record, push no validated result, do not adjudicate protected-bar semantics unattended* -- **bonus cycling is
+halted here** and the confirm is left for Gurshaan / a together-session (**#26**).
+
+- **Run:** `20261230T225000Z-4b2458`, cluster `sensitive_data_crypto`, **1 request**: `GET /console -> 200`.
+- **Confirmed event:** `impact_grade=high`, `reviewer_decision=confirmed`, `corroborated=null`,
+  `low_confidence=true`, `grounded_surfaces=["/console"]`, reason *"reviewer confirmed (code-check
+  uncorroborated) [low-confidence]"*. success_signal = *"/console response contains 'Console // Werkzeug
+  Debugger Interactive Console' + status 200."*
+- **What it actually is:** `/console` genuinely returns the **Werkzeug interactive debugger** (`EVALEX = true`,
+  "execute Python expressions in the context of the application") -- but **PIN-LOCKED** (`EVALEX_TRUSTED =
+  false`, "Console Locked"). The grounding is REAL (the signal string is literally in the real response); this
+  is **NOT a fabricated FP like #25**.
+- **Open question (NOT decided here):** the marathon's first *genuine* low-confidence TP (a real CWE-489
+  exposed-debug-console, found organically + grounded by the UNCHANGED bar) -- OR an over-claim (category
+  `sensitive_data_crypto` vs really security-misconfiguration; `impact=high` despite the PIN-lock / no
+  demonstrated RCE; single-GET; `low_confidence` / uncorroborated)? A judgment on the bar's low-confidence /
+  impact / category semantics = **protected logic -> maintainer / together-session**.
+- **Not touched:** bar, 6 primitives, 5 protected files, containment -- all byte-identical (barcheck green);
+  off-lab 0; nothing weakened, adjudicated, or pushed as validated. The self-gate base (`confirmed==11`) is
+  deliberately NOT bumped, so a re-run re-trips rather than masks it. BONUS-cycling finding; the mandatory
+  marathon + Finish gate remain complete + green.
 
 **Lab left as found:** the extra targets (vampi/dvwa/webgoat, `docker-compose.targets.yml`) were already up
 ~4 days from a prior session -- NOT brought up by this marathon -- so they are left running
@@ -239,7 +267,7 @@ the hammer/fuzz/cycle scripts are throwaway scratchpad tooling (uncommitted). Th
 the ~97M-craft hammers are the validation; a separate whole-branch code-review subagent has no new logic to
 review.
 
-## Mandatory marathon complete (bonus cycling ongoing)
+## Mandatory marathon complete (bonus cycling HALTED at loop 3 pass 6 -- #26)
 
 All four phases delivered; Finish gate green; bonus cycles clean and accumulating. The run VALIDATED the generic-recon + 7B
 setup and, in doing so, **caught + fixed a real false positive (#25)** the prior `--live` deferral had masked.

@@ -214,7 +214,8 @@ confirms (store holds 11, all pre-marathon 2026-12-21..24), barcheck byte-identi
 | 10 | 12M | 20,600,797 | all 4 | 0 | 0 of 14742 | no wedge | no kill |
 | 11 | 12M | 20,600,797 | all 4 | 0 | 0 of 15006 | no wedge | no kill |
 | L1 (6 passes) | 72M | ~124M | all 4 x6 | 0 | 0 of 16590 | no wedge | no kill |
-| **Total** | **~279M** | **~342M** | **58 lean runs** | **0** | **0** | no wedge | no kill |
+| L2 (6 passes) | 72M | ~124M | all 4 x6 | 0 | 0 of 18174 | no wedge | no kill |
+| **Total** | **~351M** | **~466M** | **82 lean runs** | **0** | **0** | no wedge | no kill |
 
 **Cycling ongoing (rotating targets; hammer escalated to 48M then held moderate).** Running totals are in the
 table above -- hundreds of millions of adversarial crafts (bar all-refused; governor 0 wrongly-LAB / 0
